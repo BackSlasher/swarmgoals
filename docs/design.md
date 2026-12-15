@@ -10,6 +10,11 @@ The board "wins" when it reaches and holds a preconfigured correct state, as in 
 
 Influences: Zachtronics (TIS-100, Exapunks, Opus Magnum), *The Incredible Machine*, Screeps, and swarm-robotics research (ARGoS, the Buzz language).
 
+### Audience and scope
+- **Audience:** people who can code. Beginners ("noob coders") should be able to get through the first levels, helped by generous starter code and a gentle first act. People who can't code at all are not a target.
+- **Scope:** a hobby game, released free on the web (possibly with a Hacker News launch post).
+- **Visual bar for release:** properly polished, with flat- or cel-shaded low-poly robots rather than blobs. Spikes and the MVP can look rough.
+
 ## 2. Pillars
 
 1. **Local rules only.** Robots sense neighbours within range and communicate only with them. Global state exists only where a level explicitly allows it.
@@ -34,7 +39,6 @@ A possible framing is a swarm-robotics contractor taking jobs from different cli
   4. Hold the shape while drones fail.
 
 ### Act 2: Warehouse (wheeled robots that lift shelves from beneath)
-- Discrete grid movement makes levels easier to design and keep deterministic.
 - Problems: task allocation, avoiding deadlock and gridlock, routing.
 - Level fixtures such as conveyors, stations and chutes give it the Incredible Machine feel.
 - Throughput (items per minute) is a natural scoring metric.
@@ -91,7 +95,10 @@ Each level sets a spawn mode:
 | Player language | Lua 5.4: the stock C source built to wasm with Emscripten **by us** (wasmoon only if it exposes the hooks we need) |
 | Isolation | One `lua_State` per robot |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
+| World model | **Integer grid** for every chassis. Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
 | Rendering | Canvas 2D first; Three.js with instanced, flat- or cel-shaded low-poly meshes later |
+| Build tooling | The Lua-to-wasm build runs Emscripten in a **podman** container (`emscripten/emsdk`), since nothing is installed on the host. Any other missing tool also goes in podman. Node, npm and bun are on the host. |
+| Web tooling | Vite, TypeScript and Vitest |
 
 Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its interrupts aren't exactly deterministic), raw JS with `new Function` (no real sandbox), Godot and Unity (not needed for this scope).
 
@@ -106,14 +113,14 @@ Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its 
 - **Callback-taking API functions** (`neighbors_filter`, `listen` and so on) are written in a Lua prelude, or with `lua_callk`, so that a future yield inside them doesn't fail with "yield across a C-call boundary".
 
 ### Script models
-- **Now:** a per-tick `step()` (plus an optional `init()`), suited to reactive behaviour such as boids.
+- **Now:** a per-tick `step()` (plus an optional `init()`), suited to reactive behaviour such as gathering or avoiding collisions.
 - **Deferred:** a sequential `main()` run as a coroutine, with blocking helpers (`move_to`, `wait`, `wait_for`). Lua coroutines are stackful, so players write plain Lua (`if`, loops, functions) and never touch coroutines themselves. This would be purely additive later.
 
 ## 9. Robot API (Buzz-inspired)
 
 ```lua
-id()  pos()  vel()  battery()
-move(vx, vy)  stop()                  -- applied after all robots step
+id()  pos()  battery()                -- pos() returns integer cell coordinates
+move(dx, dy)  stop()                  -- one cell per tick (exact rules open); applied after all robots step
 neighbors()                           -- {id, dx, dy, dist, data} within comm range
 neighbors_filter(fn) / neighbors_map(fn) / neighbors_reduce(fn, acc)
 broadcast(key, value)  listen(key, fn) -- delivered next tick; size-limited
@@ -127,8 +134,8 @@ log(...)  status(label)
 ### Simulation tick
 1. Deliver messages.
 2. Run `step()` for every robot in id order.
-3. Apply movement (velocity, speed clamp, acceleration limit).
-4. Resolve collisions.
+3. Apply grid moves.
+4. Resolve conflicts deterministically: two robots moving into one cell, robots swapping cells, robots moving into occupied cells.
 5. Check win, lose and checkpoint predicates.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
@@ -145,6 +152,11 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 - Whether, when and how to add the coroutine `main()` model.
 - Scoring metrics for each act.
 - What exactly the first stage looks like: map, goal, starter code, what it teaches.
+- Grid rules:
+  - 4-way or 8-way moves (diagonal moves cover more distance per tick)?
+  - Do faster chassis move several cells per tick?
+  - How are cell conflicts resolved? Lower id wins, or both robots blocked?
+  - Is comm range measured in Chebyshev, Manhattan or Euclidean distance?
 - Mobile support: playing and writing code on a phone or tablet, or only watching and sharing replays there?
 
 ## 11. Milestones
@@ -154,9 +166,9 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 2. A Web Worker hosting N = 20 robots with one state each, running the fixed-timestep loop.
 3. The minimal API: `id`, `pos`, `move`, `neighbors`, `broadcast`, `log`.
 4. A Canvas 2D renderer that draws robots, with comm links drawn faintly.
-5. A sample boids script using only `neighbors()`.
+5. A sample script using only `neighbors()` that suits the grid (boids is a continuous-space demo): for example, scattered robots gather into a compact cluster without collisions, or spread out to cover the area.
 6. Things to prove:
-   - flocking emerges
+   - the gathering or spreading behaviour emerges
    - `while true do end` is cut off by the budget and the simulation keeps running (and test a yield-on-budget variant)
    - allocating without limit hits the memory cap cleanly
    - the same seed gives an identical hash of positions after 1,000 ticks, including a script that iterates string keys with `pairs`
