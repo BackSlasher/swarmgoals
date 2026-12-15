@@ -1,10 +1,10 @@
 {
   "id": "on-the-beat",
   "act": 1,
-  "order": 3,
+  "order": 6,
   "title": "On the beat",
   "client": "Tidewater Arts Festival",
-  "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nNew on this job: the pad order changes between tests. In Test 1 the drones stand in id order. In the others the ground crew loaded them however they came out of the van, so id() no longer tells you where you start.\n\nAnd the festival's sound desk has no time code for us. Every drone must decide for itself when the whole swarm is ready for the next frame.",
+  "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nAs on every job now, the pad order changes between tests. In Test 1 the drones stand in id order. In the others the ground crew loaded them however they came out of the van, so id() doesn't tell you where you start.\n\nAnd the festival's sound desk has no time code for us. Every drone must decide for itself when the whole swarm is ready for the next frame.",
   "goal": "Show the three frames in order. Each frame's lit pixels are filled with the right colours (drones in dark slots keep their LED off) and held for 10 ticks before the next frame counts.",
   "hints": [
     "plan().frames[k] lists frame k's slots, one per pad column, left to right: {x=, y=, r=, g=, b=}. A slot with r = g = b = 0 is dark.",
