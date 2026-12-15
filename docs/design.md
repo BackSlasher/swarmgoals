@@ -222,3 +222,16 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 
 ### M2
 A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
+
+### M2 status: levels, goals, scoring (draft content)
+- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `testSeeds` and `meta.draft`. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled.
+- **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World loads a generated Lua chunk named `plan` into each drone *before* the player's chunk (`src/engine/plan.ts`). Nothing is prepended to the player's code, and the glue reports error lines from the last-loaded chunk, so line numbers are unchanged. No C or VM changes. Tables are wrapped in read-only proxies (`__index`, `__newindex` raising "plan() data is read-only" at the player's line, `__len`, `__pairs`, protected metatable). Each drone holds its own copy. Calling `plan()` runs one Lua line in the `plan` chunk, which the debugger should ignore (its line hook does not yet filter by chunk).
+- **Side view:** `config.view = "side"` is purely a rendering choice: row 0 is drawn at the bottom. Act 1 levels put the launch pad on row 0, so in code `y` is altitude and grows upwards, with no flipping anywhere in the engine or the API.
+- **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell. Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark.
+- **Sequences and checkpoints:** `{type: "sequence", keyframes: [{label, predicate, holdTicks?}]}`. Keyframes are worked on in order: keyframe k is evaluated only after k-1 has been held, from the next tick. Every keyframe is a checkpoint, and a plain goal is one checkpoint. `GoalState` carries `checkpoint`/`checkpoints`/`checkpointTicks`, the current keyframe and label, and its picture cells (for ghost drawing).
+- **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):
+  - **Code size:** Lua tokens, excluding comments and whitespace. A whole string literal is one token.
+  - **Ticks:** the tick the goal completed, worst case over the test seeds.
+  - **Drones:** the level's count.
+  - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the seeds.
+- **Submit:** `verify` runs the code on every test seed in a second worker (`SimHost` handles the message), streaming `verifyProgress` and then `verifyResult`. Progress, best scores and the player's code are stored in `localStorage` (`src/levels/progress.ts`).
