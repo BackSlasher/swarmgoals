@@ -25,7 +25,7 @@ const verify = (l: Level, source: string) => verifySolution({ level: l.config, s
 
 describe("level registry", () => {
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "on-the-beat"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "on-the-beat"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -77,7 +77,7 @@ describe("level registry", () => {
     const key = (c: { x: number; y: number }, rgb: number[]) => `${c.x},${c.y}:${rgb.join(",")}`;
     type Slot = { x: number; y: number; r: number; g: number; b: number };
     const slotKeys = (slots: Slot[]) => slots.filter((s) => s.r || s.g || s.b).map((s) => key(s, [s.r, s.g, s.b])).sort();
-    for (const id of ["first-light", "crossing-paths", "out-of-the-van"]) {
+    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
@@ -125,6 +125,7 @@ describe("Act 1 with real Lua", () => {
       "first-light": { codeSize: 79, ticks: 18, drones: 8, energy: 204 },
       "crossing-paths": { codeSize: 127, ticks: 99, drones: 12, energy: 755 },
       "out-of-the-van": { codeSize: 80, ticks: 18, drones: 10, energy: 234 },
+      "head-count": { codeSize: 111, ticks: 22, drones: 8, energy: 251 },
       "on-the-beat": { codeSize: 265, ticks: 67, drones: 10, energy: 626 },
     });
   });
@@ -158,6 +159,18 @@ describe("Act 1 with real Lua", () => {
     const r = verify(l, l.starterCode);
     expect(r.tests[0]!.passed).toBe(true);
     expect(r.tests.slice(1).map((s) => s.outcome?.kind)).toEqual(l.tests.slice(1).map(() => "crash"));
+  });
+
+  it("Head count: Out of the van's plan()[x - 2] passes only the one-block test", () => {
+    const l = levelById("head-count")!;
+    const r = verify(l, solution("out_of_the_van"));
+    expect(r.tests.map((s) => s.passed)).toEqual(l.tests.map((t) => t.label === "one block"));
+    // the pad cells used differ between tests
+    const used = l.tests.map((t) => {
+      const s = applyTestCase(l.config, t).level.spawn;
+      return s.mode === "fixed" ? s.cells.map((c) => c.x).sort((a, b) => a - b).join(",") : "";
+    });
+    expect(new Set(used).size).toBe(l.tests.length);
   });
 
   it("On the beat: hard-coding slots by id fails on the shuffled tests", () => {
