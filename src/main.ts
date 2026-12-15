@@ -19,7 +19,7 @@ import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
 import { mascotLabel } from "./ui/animals";
 import { crashSummary, isCodeDeath, primaryCrash, renderCrashReport } from "./ui/crashReport";
-import { type ErrorGroup, errorsKey, groupErrors } from "./ui/diagnostics";
+import { type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
@@ -612,7 +612,7 @@ function renderCrash(snap: WorldSnapshot): void {
 }
 
 function updateErrors(snap: WorldSnapshot): void {
-  const groups = groupErrors(snap.drones);
+  const groups = [...groupErrors(snap.drones), ...groupOverrides(snap.drones)];
   const key = errorsKey(groups);
   if (key === state.errorsKey) return;
   state.errorsKey = key;
@@ -622,7 +622,7 @@ function updateErrors(snap: WorldSnapshot): void {
     ...groups.map((g) => {
       const row = h(
         "div",
-        { class: `problem ${g.kind === "budget" ? "warning" : "error"}`, title: `Drones: ${g.droneIds.join(", ")}` },
+        { class: `problem ${g.kind === "budget" || g.kind === "override" ? "warning" : "error"}`, title: `Drones: ${g.droneIds.join(", ")}` },
         h("span", { class: "where" }, g.line !== null ? `line ${g.line}` : "—"),
         h("span", { class: "what" }, `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}`),
         h("span", { class: "muted" }, `${g.kind}, last tick ${g.lastTick}`),

@@ -11,6 +11,7 @@ import { PLAN_CHUNK, planPrelude } from "./plan";
 import { resolveMoves } from "./resolve";
 import { SpatialHash } from "./spatial";
 import type {
+  MoveOverride,
   Cell,
   CrashReport,
   DeathCause,
@@ -106,6 +107,10 @@ interface Drone {
   /** Intent declared by move()/stop(); survives across ticks only while suspended. */
   ix: number;
   iy: number;
+  /** The move()/stop() call in effect for the tick in progress, or null if none yet. */
+  moveCall: { line: number | null; dx: number; dy: number; stop: boolean } | null;
+  /** Latest move()/stop() call that a later one in the same tick replaced. */
+  lastOverride: MoveOverride | null;
   /** Requested and applied move for the last completed tick (for snapshots). */
   reqX: number;
   reqY: number;
@@ -222,6 +227,8 @@ export class World implements HostBridge {
         log: new Ring(opts.logLines ?? 64),
         events: new Ring(opts.eventLines ?? 32),
         lastError: null,
+        moveCall: null,
+        lastOverride: null,
         outbox: new Map(),
         inbox: EMPTY_INBOX,
         instructionsLastTick: 0,
@@ -245,6 +252,7 @@ export class World implements HostBridge {
         this.stats.fried++;
       }
       d.ix = 0; // intents declared during init() do not carry into tick 1
+      d.moveCall = null;
       d.iy = 0;
     }
   }
@@ -503,6 +511,7 @@ export class World implements HostBridge {
         if (d.state === "idle") {
           d.ix = 0;
           d.iy = 0;
+          d.moveCall = null;
           d.callLine = null;
           d.callFn = "";
         }
@@ -685,14 +694,25 @@ export class World implements HostBridge {
     const cx = clampUnit(dx);
     const cy = clampUnit(dy);
     if (cx !== 0 && cy !== 0) throw new HostError("diagonal moves are not allowed in this level");
+    this.noteMoveCall(d, cx, cy, false);
     d.ix = cx;
     d.iy = cy;
   }
 
   stop(drone: number): void {
     const d = this.drone(drone);
+    this.noteMoveCall(d, 0, 0, true);
     d.ix = 0;
     d.iy = 0;
+  }
+
+  /** "The last move() in a tick wins": remember when a call replaces an earlier one. */
+  private noteMoveCall(d: Drone, dx: number, dy: number, stop: boolean): void {
+    const prev = d.moveCall;
+    if (prev) {
+      d.lastOverride = { tick: this.cur, line: prev.line, dx: prev.dx, dy: prev.dy, byLine: d.callLine, byDx: dx, byDy: dy, byStop: stop };
+    }
+    d.moveCall = { line: d.callLine, dx, dy, stop };
   }
 
   neighbors(drone: number): Neighbor[] {
@@ -787,6 +807,7 @@ export class World implements HostBridge {
         status: d.status,
         alive: this.alive(i),
         lastError: d.lastError,
+        lastOverride: d.lastOverride,
       };
     }
     const links: number[] = [];

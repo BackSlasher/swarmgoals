@@ -2,6 +2,7 @@
 // status, LED, resources, call stack and locals when paused, globals,
 // broadcasts, errors with clickable line links, neighbours and the log.
 
+import { isSilentStay, moveText } from "./diagnostics";
 import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
 import type { LuaValue } from "../vm/types";
 import { animalOf, mascotLabel } from "./animals";
@@ -182,6 +183,13 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     const row = h("div", { class: "insp-lastend", title: "Where this drone's step() last did something: its last API call, or the line it failed at" });
     row.append(le.line !== null ? lineLink(le.line, ctx, le.text) : le.text);
     if (le.code) row.append(": ", h("code", null, le.code.length > 60 ? `${le.code.slice(0, 59)}…` : le.code));
+    el.append(row);
+  }
+
+  const ov = ctx.snapshot?.drones.find((x) => x.id === d.id)?.lastOverride;
+  if (ov) {
+    const row = h("div", { class: `insp-override${isSilentStay(ov) ? " warn" : ""}`, title: "move() and stop() only set this tick's move; a later call in the same tick replaces an earlier one" });
+    row.append(`Tick ${ov.tick}: `, ov.line !== null ? lineLink(ov.line, ctx, `line ${ov.line}`) : "a call", `'s ${moveText(ov.dx, ov.dy)} was replaced by `, ov.byLine !== null ? lineLink(ov.byLine, ctx, `line ${ov.byLine}`) : "a later call", `'s ${moveText(ov.byDx, ov.byDy, ov.byStop)}.`);
     el.append(row);
   }
 

@@ -46,7 +46,7 @@ export const API_DOCS: readonly ApiDoc[] = [
   {
     name: "move",
     signature: "move(dx, dy)",
-    summary: "Ask to move one cell this tick. Applied at the end of the tick, after every drone has run step().",
+    summary: "Set this tick's move: one cell, applied at the end of the tick after every drone has run step(). Calling move() again in the same tick replaces it; it does not add a second move.",
     returns: "nothing",
     notes: [
       "dx and dy are integers, each clamped to -1, 0 or 1; only one may be non-zero (no diagonals).",

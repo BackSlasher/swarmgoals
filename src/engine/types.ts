@@ -165,6 +165,21 @@ export interface DroneEvent {
   line: number | null;
 }
 
+/** A move()/stop() call in a tick that a later move()/stop() in the same tick replaced
+ *  ("the last move() in a tick wins"). Kept per drone until a newer one happens. */
+export interface MoveOverride {
+  tick: number;
+  /** The replaced call: its line and what it asked for. */
+  line: number | null;
+  dx: number;
+  dy: number;
+  /** The call that replaced it; `stop` is true for stop(). */
+  byLine: number | null;
+  byDx: number;
+  byDy: number;
+  byStop: boolean;
+}
+
 export interface LogLine {
   tick: number;
   text: string;
@@ -219,6 +234,8 @@ export interface DroneSnapshot {
   status: string;
   alive: boolean; // false once fried (or memory-dead)
   lastError: DroneEvent | null;
+  /** The drone's latest replaced move()/stop(), if any (see MoveOverride). */
+  lastOverride?: MoveOverride | null;
 }
 
 export interface WorldSnapshot {

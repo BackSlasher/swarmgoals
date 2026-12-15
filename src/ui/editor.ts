@@ -384,8 +384,8 @@ export class CodeEditor {
       diagnostics.push({
         from: line.from,
         to: Math.max(line.from, line.to),
-        severity: g.kind === "budget" ? "warning" : "error",
-        source: g.kind,
+        severity: g.kind === "budget" || g.kind === "override" ? "warning" : "error",
+        source: g.kind === "override" ? "replaced move" : g.kind,
         message: `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}${g.line === null ? " (no line)" : ""} — last at tick ${g.lastTick}`,
         actions: g.droneIds.slice(0, 4).map((id) => ({ name: `drone #${id}`, apply: () => onSelectDrone(id) })),
       });
