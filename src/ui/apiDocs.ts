@@ -25,7 +25,10 @@ export const API_DOCS: readonly ApiDoc[] = [
     signature: "id()",
     summary: "This drone's id. Every drone runs the same program; the id is what tells them apart.",
     returns: "integer, 1 .. number of drones (ids start at 1)",
-    notes: ["Ids never change during a run."],
+    notes: [
+      "Ids never change during a run.",
+      "Each id has a fixed toy animal, shown on the drone: 1 is the duck, 2 the frog, 3 the cat, and so on. It is only decoration; in levels with assigned pixels the tile shows whose pixel it is.",
+    ],
     apply: "id()",
   },
   {
@@ -48,7 +51,8 @@ export const API_DOCS: readonly ApiDoc[] = [
     notes: [
       "dx and dy are integers, each clamped to -1, 0 or 1; only one may be non-zero (no diagonals).",
       "The last move() or stop() in a tick wins. A drone that calls neither stays put.",
-      "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash.",
+      "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash, and ends the run.",
+      "A Lua error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",
     ],
     apply: "move(",
   },
@@ -120,7 +124,11 @@ export const API_DOCS: readonly ApiDoc[] = [
     signature: "plan()",
     summary: "The level's read-only flight plan, the same for every drone (levels that have one).",
     returns: "a read-only table; e.g. in First light plan()[id()] is {x, y, r, g, b}",
-    notes: ["Writing into it raises \"plan() data is read-only\".", "Not defined in levels without a plan."],
+    notes: [
+      "Writing into it raises \"plan() data is read-only\".",
+      "Not defined in levels without a plan.",
+      "Where pixels are assigned (as in Crossing paths), drone n's pixel plan()[n] counts only when drone n fills it.",
+    ],
     apply: "plan()",
   },
   {

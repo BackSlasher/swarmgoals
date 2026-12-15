@@ -30,7 +30,7 @@ Act 1 goals are static pictures, so the player can always see what "right" looks
 4. **Hard-coding is harmless or defeated.** In 1-1 and 1-2 there is one fixed test and a hard-coded table is allowed; it costs tokens. From 1-3 the tests differ in exactly the thing a table would encode.
 5. **Collisions are avoidable locally.** Every level's safe solution uses only what a drone can see within range 2. Where a level has obstacles the plan doesn't describe, `sense()` must exist first (Act 2).
 6. **Every histogram has a story.** Each level description says what a player chasing code size, ticks or energy would try. Where a histogram is flat by construction (ticks in 1-1), that is said, and it is acceptable only in the first levels.
-7. **Each level ships three scripts for the content tests:** the reference solution (passes every test), and at least one named *decoy* (the naive solution, which must fail at least one test). A level whose decoy passes is broken. This is a cheap content-pipeline check and is on the roadmap.
+7. **Each level ships three scripts for the content tests:** the reference solution (passes every test), and at least one named *decoy* (the naive solution, which must fail at least one test). A level whose decoy passes is broken. This is a cheap content-pipeline check, built: see roadmap item 1 and the rule at the top of `test/levels/decoys.test.ts`.
 8. **A job, a client, a joke.** Briefings are two short paragraphs: what the client wants, and what is different this time. New rules (a randomness step, a limit) are announced in the briefing in plain words.
 
 ### 1.3 Difficulty curve
@@ -155,6 +155,7 @@ Summary:
 
 ### 1-2 Crossing paths (existing, revised)
 
+- **Status (2026-12-15):** revised as below, with the designer's mascots in place of the lanterns: each drone carries a toy animal a child picked (drone 1 the duck, 2 the frog, 3 the cat, ...), each mascot has its own spot, and the tile shows it. Pixel *k* is assigned to drone *k*; picture, plan, pad and reference are unchanged. The decoy `reassign-by-pad-order` (the old loophole: non-crossing reassignment, solved in 17 ticks without turn-taking) now fails. Still marked draft.
 - **Client:** Lumen & Daughters.
 - **Briefing draft:** The sunrise went down well. Lumen & Daughters now want a heart for a wedding, twelve drones over the marquee. Each drone carries a paper lantern painted by a guest, and the seating plan says exactly where each lantern hangs: lantern 1 at pixel 1, and so on. The ground crew loaded the pad from both ends at once. Last season a rival flew a file like this straight out and across. The groom still talks about it.
 - **Lesson:** take turns. Every drone starts on the same tick, so a counter of your own is a clock everyone shares, and `id()` gives everyone a different turn.
@@ -184,7 +185,7 @@ Summary:
   - *Naive failure:* the starter (1-1's solution): fly out, then slide. Drones from the two ends meet in the middle of row 6 and the crash report names them.
   - *Second naive failure:* a gap of 1 or 2 with one shared lane. Left-loaded and right-loaded drones meet head-on in the lane.
   - *Optimisation (ticks):* odd ids come from the left and even ids from the right, so the two halves can run in parallel if they never share a lane. Only row 1 is free below the heart's tip, which is the squeeze: the second lane has to go round the outside. Shrinking the gap needs the realisation that following into a vacated cell is legal. Well under half the reference's time should be possible (a guess, not measured). *Code size:* the gap formula is short; the interesting trim is the lane logic. *Energy:* stay dark until parked.
-- **Engine:** NEW assigned picture cells. Everything else exists.
+- **Engine:** assigned picture cells (built; the level now uses them, with toy-animal mascots instead of lanterns in the briefing). Everything else exists.
 - **Difficulty 2.** Beginner 30 min, experienced 8 min.
 
 ---
@@ -839,9 +840,9 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 
 | # | Feature | First needed | Spec | Size |
 |---|---|---|---|---|
-| 1 | Decoy solutions in content tests | all | Each level lists `decoys` beside its reference solution; the level test asserts the reference passes every test and each decoy fails at least one. Test-only; nothing is bundled. | S |
-| 2 | Errors end the run | 1-4 | Already decided in the design doc: a runtime error or memory death ends the run with a report naming the drone and line (today `onError: "skip"`). The decoys in 1-4 and 1-7 rely on it. | S |
-| 3 | Assigned picture cells | 1-2 | Optional `drone: id` on a picture cell; the cell counts only when that drone fills it. The goal ghost shows the id. | S |
+| 1 | ~~Decoy solutions in content tests~~ **Done (2026-12-15)** | all | Decoys live at `src/levels/decoys/<levelId>/<name>.lua` (first line `-- decoy: <reason>`); `test/levels/decoys.test.ts` asserts the reference passes every test and each decoy fails at least one, and a `crash-` decoy ends the run (collision, error or memory) on at least one. Every level needs a decoy. Test-only; nothing is bundled. | S |
+| 2 | ~~Errors end the run~~ **Done (2026-12-15)** | 1-4 | A runtime error or memory death ends the run as a crash (reason `error` or `memory`) with the crash toast naming the drone and line; `onError` defaults to `"end"`. Level-caused deaths have a hook (`DeathCause`), not built. The decoys in 1-4 and 1-7 rely on it. | S |
+| 3 | ~~Assigned picture cells~~ **Done (2026-12-15)** | 1-2 | Optional `drone: id` on a picture cell; the cell counts only when that drone fills it. Each drone id has a fixed toy animal, shown on the drone and on its assigned tile (the ghost); goal progress says "(6, 6) wants the duck (drone 1)". | S |
 | 4 | Per-test overrides | 1-7 | A test may replace `droneCount`, `goal` and `plan` as well as `spawn` and `seed`. Validation runs per test. | S |
 | 5 | Staggered boot | 1-8 | Per-test `boot: [tick per drone]` (by id or by spawn cell). Before its boot tick a drone doesn't run `init()` or `step()`, is dark, occupies its cell, and is listed in `neighbors()` with empty `data` and `booting = true`. The inspector shows "boots at tick N". | S-M |
 | 6 | Level-caused failures | 1-9 | Per-test schedule of deaths: at a tick, or a delay after a checkpoint; victims by id, by cell, or "n random lit drones" from the test seed. A flying victim vanishes. The run continues, and the timeline marks the event. | M |
@@ -878,7 +879,7 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 | 27 | Symmetric match | 3-6 | Win and lose by flag, results across enemy scripts, a match histogram. | M |
 | 28 | Altitude layers (optional) | after 3-6 | A few z layers: high is visible to everyone and clears walls; low uses cover. Only if Act 3 play tests ask for it. | L |
 
-**What to build first:** items 1 to 3 (decoy tests, errors end the run, assigned picture cells) are all small and unlock seven of ten Act 1 levels, including the fix for 1-2. Then 4 and 5 for 1-7 and 1-8, then 6 and 7 for 1-9. The whole of Act 1 costs roughly one M and five S. The first large item is `sense()` with the ground chassis, at the start of Act 2.
+**What to build first:** items 1 to 3 (decoy tests, errors end the run, assigned picture cells) are all small and unlock seven of ten Act 1 levels, including the fix for 1-2. They are done. Then 4 and 5 for 1-7 and 1-8, then 6 and 7 for 1-9. The whole of Act 1 costs roughly one M and five S. The first large item is `sense()` with the ground chassis, at the start of Act 2.
 
 ---
 
