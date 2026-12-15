@@ -1,7 +1,7 @@
 // Engine-side data types. Everything here is plain data (structured-cloneable),
 // so level configs and snapshots can cross the worker boundary unchanged.
 
-import type { LuaErrorInfo, LuaValue, VMLimits } from "../vm/types";
+import type { LocalVar, LuaErrorInfo, LuaValue, PauseReason, StackFrame, VMLimits } from "../vm/types";
 
 /** A grid cell. Integer coordinates. A `z` (altitude layer) will be added later;
  *  all cell <-> index maths goes through src/engine/grid.ts so that is one change. */
@@ -173,6 +173,27 @@ export interface DroneInspect {
   memoryUsed: number;
   instructionsLastTick: number;
   broadcasts: { [key: string]: LuaValue };
+  /** M2 debugger extras. Present while step() is suspended (debugger pause or budget yield). */
+  callStack?: StackFrame[];
+  locals?: LocalVar[];
+  /** Mid-tick only: the move this drone has declared so far in the tick being simulated
+   *  (null if it has not run yet this tick). */
+  tickIntent?: { dx: number; dy: number } | null;
+  /** Set when the simulation is paused at this drone. */
+  paused?: PauseInfo | null;
+}
+
+/** Where the simulation is paused mid-tick (M2 debugger). */
+export interface PauseInfo {
+  /** The tick being simulated (completed ticks + 1). */
+  tick: number;
+  droneId: number;
+  line: number;
+  /** Call depth of the paused frame; 1 = step(). */
+  depth: number;
+  reason: PauseReason;
+  /** Instructions this drone has used so far this tick. */
+  instructions: number;
 }
 
 export type { LuaErrorInfo };

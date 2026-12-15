@@ -2,7 +2,7 @@
 // no Math.random. Drone index i has id i + 1 and is always processed in index order.
 
 import { HostError } from "../vm/types";
-import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepResult } from "../vm/types";
+import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepMode, StepResult } from "../vm/types";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
@@ -18,9 +18,13 @@ import type {
   GoalState,
   LevelConfig,
   LogLine,
+  PauseInfo,
   RunOutcome,
   WorldSnapshot,
 } from "./types";
+
+/** Result of World.advance()/resume(): the tick ended, or a drone paused mid-tick. */
+export type AdvanceResult = { kind: "tick"; outcome: RunOutcome | null } | { kind: "paused"; pause: PauseInfo };
 
 export interface WorldOptions {
   level: LevelConfig;
@@ -207,10 +211,19 @@ export class World implements HostBridge {
 
   // ---------------------------------------------------------------- tick
 
-  /** Simulate one tick. Returns the outcome once the run has ended (no-op afterwards). */
+  /** Simulate one tick. Returns the outcome once the run has ended (no-op afterwards).
+   *  Never stops at breakpoints: debugger pauses are resumed at once, and a tick
+   *  left suspended by advance() is completed. */
   step(): RunOutcome | null {
     if (this.outcome) return this.outcome;
-    const n = this.drones.length;
+    for (;;) {
+      const r = this.advanceTick(false);
+      if (r.kind === "tick") return r.outcome;
+    }
+  }
+
+  /** Tick phase 1: start tick this.tick + 1. */
+  private beginTick(): void {
     this.cur = this.tick + 1;
 
     // 1. Deliver last tick's broadcasts.
@@ -226,28 +239,12 @@ export class World implements HostBridge {
       d.outbox.clear();
     }
 
-    // 2. Run every drone in id order.
-    const toX = new Int32Array(n);
-    const toY = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
-      const d = this.drones[i]!;
-      d.reqX = d.reqY = d.movedX = d.movedY = 0;
-      toX[i] = this.xs[i]!;
-      toY[i] = this.ys[i]!;
-      if (d.state === "fried" || d.state === "dead") continue;
-      if (d.state === "idle") {
-        d.ix = 0;
-        d.iy = 0;
-      }
-      let res: StepResult = d.vm.step();
-      for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.step(); // line pause not driven by the engine yet
-      if (this.applyResult(d, res)) {
-        d.reqX = d.ix;
-        d.reqY = d.iy;
-        toX[i] = this.xs[i]! + d.ix;
-        toY[i] = this.ys[i]! + d.iy;
-      }
-    }
+    // 2. Run every drone in id order: see advanceTick().
+  }
+
+  /** Tick phases 3-5, after every drone has run; toX/toY are the intended cells. */
+  private finishTick(toX: Int32Array, toY: Int32Array): RunOutcome | null {
+    const n = this.drones.length;
 
     // 3. Resolve moves.
     const ids: number[] = new Array(n);
@@ -291,6 +288,149 @@ export class World implements HostBridge {
   run(ticks: number): RunOutcome | null {
     for (let k = 0; k < ticks && !this.outcome; k++) this.step();
     return this.outcome;
+  }
+
+  // ---------------------------------------------------------------- debugger (M2)
+  //
+  // A tick can stop partway through phase 2: when a drone's VM pauses (breakpoint
+  // or single step), advance() returns at once with that drone suspended inside
+  // step(). Drones before it (in id order) have run this tick, later ones have
+  // not. Nothing a drone does is visible to the others before the tick ends
+  // (moves are applied in finishTick, broadcasts are delivered next tick), and
+  // the VM's instruction budget does not depend on time, so a run with pauses
+  // ends in exactly the same state as one without (see world.debug.test.ts).
+
+  /** The tick in progress (phase 2 not finished): next drone index to run and intended cells. */
+  private inTick: { next: number; toX: Int32Array; toY: Int32Array } | null = null;
+  private pausedAt: (PauseInfo & { index: number }) | null = null;
+  private breakpointLines: number[] = [];
+  /** Index of the drone whose VM has a step mode other than "none" (at most one). */
+  private stepping: number | null = null;
+  /** The stepping mode was set by `follow` (pause at the first line), not by a user step. */
+  private steppingFromFollow = false;
+  /** Drone index to pause at its first line the next time it runs: a step command
+   *  ran off the end of its step(), so stepping continues in its next tick. */
+  private follow: number | null = null;
+
+  /** Where the simulation is paused mid-tick, or null. */
+  get paused(): PauseInfo | null {
+    if (!this.pausedAt) return null;
+    const { index: _index, ...p } = this.pausedAt;
+    return p;
+  }
+
+  /** True while a step command waits for its drone to run again in a later tick. */
+  get following(): boolean {
+    return this.follow !== null;
+  }
+
+  /** True between the start of a tick and its end (i.e. paused mid-tick). */
+  get midTick(): boolean {
+    return this.inTick !== null;
+  }
+
+  /** Set the breakpoint lines for every drone. They pause advance(), never step(). */
+  setBreakpoints(lines: readonly number[]): void {
+    this.breakpointLines = [...new Set(lines.filter((l) => Number.isInteger(l) && l > 0))].sort((a, b) => a - b);
+    for (const d of this.drones) d.vm.setBreakpoints?.(this.breakpointLines);
+  }
+
+  get breakpoints(): readonly number[] {
+    return this.breakpointLines;
+  }
+
+  /** Run until the current (or next) tick ends, or until a drone pauses. */
+  advance(): AdvanceResult {
+    return this.advanceTick(true);
+  }
+
+  /** Resume a paused drone with a step mode ("none" = continue), then advance().
+   *  When not paused mid-tick, "into"/"over"/"out" pause drone `droneId` (default:
+   *  the first live drone) at its first line in the next tick. */
+  resume(mode: StepMode, droneId?: number): AdvanceResult {
+    if (this.outcome) return { kind: "tick", outcome: this.outcome };
+    const p = this.pausedAt;
+    if (p) this.setStepping(p.index, mode, false);
+    else if (mode !== "none") {
+      let i = droneId !== undefined ? droneId - 1 : -1;
+      if (!this.drones[i] || !this.alive(i)) i = this.drones.findIndex((_, k) => this.alive(k));
+      this.follow = i >= 0 ? i : null;
+    }
+    return this.advanceTick(true);
+  }
+
+  private setStepping(i: number | null, mode: StepMode, fromFollow: boolean): void {
+    if (this.stepping !== null && this.stepping !== i) this.drones[this.stepping]?.vm.setStepMode?.("none");
+    this.stepping = null;
+    if (i === null) return;
+    this.drones[i]!.vm.setStepMode?.(mode);
+    if (mode !== "none") {
+      this.stepping = i;
+      this.steppingFromFollow = fromFollow;
+    }
+  }
+
+  /** Phase 2, resumable. `breaks`: return on a VM pause instead of resuming it. */
+  private advanceTick(breaks: boolean): AdvanceResult {
+    if (this.outcome) return { kind: "tick", outcome: this.outcome };
+    if (!breaks) {
+      this.setStepping(null, "none", false);
+      this.follow = null;
+    }
+    if (!this.inTick) {
+      this.beginTick();
+      const n = this.drones.length;
+      this.inTick = { next: 0, toX: new Int32Array(n), toY: new Int32Array(n) };
+    }
+    const t = this.inTick;
+    const n = this.drones.length;
+    for (; t.next < n; t.next++) {
+      const i = t.next;
+      const d = this.drones[i]!;
+      let res: StepResult;
+      if (this.pausedAt?.index === i) {
+        this.pausedAt = null;
+        res = d.vm.step();
+      } else {
+        d.reqX = d.reqY = d.movedX = d.movedY = 0;
+        t.toX[i] = this.xs[i]!;
+        t.toY[i] = this.ys[i]!;
+        if (d.state === "fried" || d.state === "dead") {
+          if (this.follow === i) this.follow = null;
+          continue;
+        }
+        if (d.state === "idle") {
+          d.ix = 0;
+          d.iy = 0;
+        }
+        if (this.follow === i) {
+          this.follow = null;
+          this.setStepping(i, "into", true);
+        }
+        res = d.vm.step();
+      }
+      if (res.status === "paused") {
+        if (breaks) {
+          if (res.reason === "breakpoint") this.follow = null; // a breakpoint cancels a pending step
+          this.pausedAt = { index: i, tick: this.cur, droneId: d.id, line: res.line, depth: res.depth, reason: res.reason, instructions: res.instructions };
+          return { kind: "paused", pause: this.paused! };
+        }
+        for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.step();
+      }
+      if (this.stepping === i) {
+        // The stepped drone left step(): keep stepping in its next tick.
+        if (!this.steppingFromFollow) this.follow = i;
+        this.setStepping(null, "none", false);
+      }
+      if (this.applyResult(d, res)) {
+        d.reqX = d.ix;
+        d.reqY = d.iy;
+        t.toX[i] = this.xs[i]! + d.ix;
+        t.toY[i] = this.ys[i]! + d.iy;
+      }
+    }
+    this.inTick = null;
+    return { kind: "tick", outcome: this.finishTick(t.toX, t.toY) };
   }
 
   /** Returns true when the drone's intent should be applied this tick. */
@@ -596,6 +736,27 @@ export class World implements HostBridge {
       memoryUsed,
       instructionsLastTick: d.instructionsLastTick,
       broadcasts,
+      ...this.inspectDebug(i),
     };
+  }
+
+  /** Debugger fields of inspect(): stack and locals while suspended, mid-tick intent. */
+  private inspectDebug(i: number): Pick<DroneInspect, "callStack" | "locals" | "tickIntent" | "paused"> {
+    const d = this.drones[i]!;
+    const out: Pick<DroneInspect, "callStack" | "locals" | "tickIntent" | "paused"> = {};
+    if (this.inTick) {
+      const ran = i < this.inTick.next || this.pausedAt?.index === i;
+      out.tickIntent = ran ? { dx: d.ix, dy: d.iy } : null;
+    }
+    out.paused = this.pausedAt?.index === i ? this.paused : null;
+    if (d.vm.getLocals && (out.paused || d.state === "suspended")) {
+      try {
+        out.callStack = d.vm.getCallStack?.() ?? [];
+        out.locals = d.vm.getLocals();
+      } catch (e) {
+        out.locals = [{ frame: 0, name: "<error>", value: String(e), kind: "local" }];
+      }
+    }
+    return out;
   }
 }

@@ -1,0 +1,157 @@
+// SimHost debugger and rewind commands (M2), with the mock and the real Lua runtime.
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { hex32 } from "../engine/hash";
+import { gatherLevel } from "../engine/levels";
+import { MOCK_PROGRAMS } from "../engine/mockprograms";
+import { MockLuaRuntime } from "../engine/mockvm";
+import { World } from "../engine/world";
+import { loadLuaRuntime } from "../vm/index";
+import type { LuaRuntime } from "../vm/types";
+import { SimHost } from "./host";
+import { type FromWorker, type RuntimeKind, toWorker } from "./protocol";
+
+const gather = readFileSync(new URL("../../scripts/gather.lua", import.meta.url), "utf8");
+
+function env(kind: RuntimeKind) {
+  let t = 0;
+  const timers: { at: number; fn: () => void; id: number }[] = [];
+  let nextId = 1;
+  const out: FromWorker[] = [];
+  let lua: Promise<LuaRuntime> | null = null;
+  const e = {
+    post: (m: FromWorker) => out.push(m),
+    now: () => t,
+    setTimer: (fn: () => void, ms: number) => {
+      const id = nextId++;
+      timers.push({ at: t + ms, fn, id });
+      return id;
+    },
+    clearTimer: (h: unknown) => {
+      const i = timers.findIndex((x) => x.id === h);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    createRuntime: async () => (kind === "mock" ? new MockLuaRuntime(MOCK_PROGRAMS) : (lua ??= loadLuaRuntime())),
+  };
+  const advance = (ms: number) => {
+    const end = t + ms;
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at || a.id - b.id);
+      const next = timers[0];
+      if (!next || next.at > end) break;
+      timers.shift();
+      t = Math.max(t, next.at);
+      next.fn();
+    }
+    t = end;
+  };
+  return { env: e, out, advance };
+}
+
+type Snap = Extract<FromWorker, { type: "snapshot" }>;
+const level = () => ({ ...gatherLevel(20), goal: undefined });
+const lastSnap = (out: FromWorker[]) => out.filter((m): m is Snap => m.type === "snapshot").at(-1)!;
+const last = <T extends FromWorker["type"]>(out: FromWorker[], type: T) => out.filter((m) => m.type === type).at(-1) as Extract<FromWorker, { type: T }> | undefined;
+
+async function freshHash(kind: RuntimeKind, source: string, ticks: number): Promise<string> {
+  const runtime = kind === "mock" ? new MockLuaRuntime(MOCK_PROGRAMS) : await loadLuaRuntime();
+  const w = new World({ level: level(), seed: 4, runtime, source });
+  w.run(ticks);
+  const h = hex32(w.hashState());
+  w.dispose();
+  return h;
+}
+
+describe("SimHost debugger", () => {
+  it("breaks mid-tick at a breakpoint, steps, continues, and ends where a straight run does", async () => {
+    const { env: e, out, advance } = env("lua");
+    const host = new SimHost(e);
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [131] })); // gather.lua: move(...)
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 1000 }));
+    await host.handle(toWorker({ type: "run" }));
+    advance(2000);
+    const p = last(out, "debugPaused")!;
+    expect(p.pause).toMatchObject({ line: 131, reason: "breakpoint", depth: 1 });
+    expect(lastSnap(out).state).toBe("break");
+    expect(lastSnap(out).snapshot.tick).toBe(p.pause.tick - 1);
+    // the inspector follows the paused drone and shows its locals
+    const ins = last(out, "inspectResult")!.drone!;
+    expect(ins.id).toBe(p.pause.droneId);
+    expect(ins.locals!.map((l) => l.name)).toEqual(expect.arrayContaining(["x", "y", "me", "nb", "w"]));
+    // no ticks run while in break
+    advance(1000);
+    expect(lastSnap(out).state).toBe("break");
+
+    // a breakpoint hit by another drone would cancel a step (as in Visual Studio); clear it
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [] }));
+    await host.handle(toWorker({ type: "debug", action: "stepOver" }));
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ line: 132, droneId: p.pause.droneId, reason: "step" });
+    await host.handle(toWorker({ type: "debug", action: "stepInto" }));
+    expect(last(out, "debugPaused")!.pause.line).toBe(135);
+    await host.handle(toWorker({ type: "debug", action: "stepOut" })); // leaves step(): next tick, same drone
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ line: 34, droneId: p.pause.droneId, tick: p.pause.tick + 1 });
+
+    await host.handle(toWorker({ type: "debug", action: "continue" }));
+    expect(lastSnap(out).state).toBe("running");
+    advance(50);
+    await host.handle(toWorker({ type: "pause" }));
+    const s = lastSnap(out);
+    expect(s.state).toBe("paused");
+    expect(s.hash).toBe(await freshHash("lua", gather, s.snapshot.tick));
+  });
+
+  it("step into from a tick boundary pauses the chosen drone at its first line", async () => {
+    const { env: e, out } = env("lua");
+    const host = new SimHost(e);
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "debug", action: "stepInto", droneId: 7 }));
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 1, droneId: 7, line: 34 });
+    await host.handle(toWorker({ type: "step" })); // Step 1 tick finishes the paused tick
+    expect(lastSnap(out)).toMatchObject({ state: "paused", snapshot: { tick: 1 } });
+  });
+});
+
+describe("SimHost rewind", () => {
+  for (const kind of ["mock", "lua"] as const) {
+    it(`rewinding to tick T gives the same state as a fresh run to T (${kind})`, async () => {
+      const source = kind === "mock" ? "mock:gather" : gather;
+      const { env: e, out } = env(kind);
+      const host = new SimHost(e);
+      await host.handle(toWorker({ type: "load", level: level(), source, seed: 4, runtime: kind }));
+      for (let k = 0; k < 40; k++) await host.handle(toWorker({ type: "step" }));
+      expect(lastSnap(out).snapshot.tick).toBe(40);
+      for (const T of [25, 0, 39, 39, 12]) {
+        await host.handle(toWorker({ type: "rewind", tick: T }));
+        expect(last(out, "rewound")).toMatchObject({ tick: T });
+        expect(lastSnap(out).snapshot.tick).toBe(T);
+        expect(lastSnap(out).hash).toBe(await freshHash(kind, source, T));
+      }
+      // forward again from a rewound state matches too
+      for (let k = 0; k < 8; k++) await host.handle(toWorker({ type: "step" }));
+      expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 20));
+      // fast-forward without rebuilding
+      await host.handle(toWorker({ type: "rewind", tick: 30 }));
+      expect(last(out, "rewound")).toMatchObject({ tick: 30, fromTick: 20, resimulated: 10 });
+      expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 30));
+    });
+  }
+
+  it("rewinding from a mid-tick break restarts that tick", async () => {
+    const { env: e, out } = env("lua");
+    const host = new SimHost(e);
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    for (let k = 0; k < 5; k++) await host.handle(toWorker({ type: "step" }));
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [34] }));
+    await host.handle(toWorker({ type: "step" }));
+    expect(lastSnap(out).state).toBe("break");
+    await host.handle(toWorker({ type: "debug", action: "stepOver" }));
+    await host.handle(toWorker({ type: "rewind", tick: 5 }));
+    expect(lastSnap(out)).toMatchObject({ state: "paused", snapshot: { tick: 5 } });
+    expect(lastSnap(out).hash).toBe(await freshHash("lua", gather, 5));
+    // breakpoints survive the rewind
+    await host.handle(toWorker({ type: "step" }));
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 6, droneId: 1, line: 34 });
+  });
+});

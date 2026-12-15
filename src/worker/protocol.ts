@@ -1,13 +1,17 @@
 // Typed message protocol between the UI (main thread) and the simulation worker.
 // Every message carries `v: PROTOCOL_VERSION`; receivers reject other versions.
 
-import type { DroneInspect, LevelConfig, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
 
 export const PROTOCOL_VERSION = 1;
 
 export type RuntimeKind = "mock" | "lua";
 
-export type RunState = "idle" | "running" | "paused" | "ended";
+/** "break": paused mid-tick at a drone's source line by the debugger (see debugPaused). */
+export type RunState = "idle" | "running" | "paused" | "break" | "ended";
+
+/** Debugger commands (M2). continue = run to the next breakpoint (or until "pause"). */
+export type DebugAction = "continue" | "stepInto" | "stepOver" | "stepOut";
 
 // ---------------------------------------------------------------- UI -> worker
 
@@ -28,7 +32,15 @@ export type ToWorker =
   /** Rebuild the world from the last load (same level, source and seed). */
   | { v: number; type: "reset" }
   | { v: number; type: "setSpeed"; ticksPerSecond: number }
-  | { v: number; type: "inspect"; droneId: number | null };
+  | { v: number; type: "inspect"; droneId: number | null }
+  // ---- M2 debugger
+  /** Breakpoint source lines, applied to every drone (and kept across load/reset/rewind). */
+  | { v: number; type: "setBreakpoints"; lines: number[] }
+  /** Step or continue. Outside a mid-tick pause, the step actions pause drone
+   *  `droneId` (default: the first live drone) at its first line next tick. */
+  | { v: number; type: "debug"; action: DebugAction; droneId?: number | null }
+  /** Go to the start of `tick` (0 = initial state) by deterministic re-simulation. */
+  | { v: number; type: "rewind"; tick: number };
 
 // ---------------------------------------------------------------- worker -> UI
 
@@ -54,6 +66,11 @@ export type FromWorker =
     }
   | { v: number; type: "inspectResult"; drone: DroneInspect | null }
   | { v: number; type: "runEnded"; outcome: RunOutcome }
+  // ---- M2 debugger
+  /** The simulation paused mid-tick (state "break"); follows the snapshot. */
+  | { v: number; type: "debugPaused"; pause: PauseInfo }
+  /** A rewind finished: now at `tick`; `resimulated` ticks were re-run in `ms`. */
+  | { v: number; type: "rewound"; tick: number; fromTick: number; resimulated: number; ms: number }
   | { v: number; type: "error"; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
