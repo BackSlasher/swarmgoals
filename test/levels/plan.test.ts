@@ -131,3 +131,28 @@ end`);
     expect(() => planPrelude({ s: "x".repeat(70_000) })).toThrow(/too large/);
   });
 });
+
+describe("plan() proxies outside Lua", () => {
+  it("the inspector shows plan() tables' contents, not an empty proxy", async () => {
+    const w = await world(PLAN, `
+function step()
+  ME = plan()[id()]
+end`);
+    w.step();
+    expect(w.inspect(1)!.globals.ME).toEqual({ x: 2, y: 3, r: 255, g: 0, b: 0 });
+    w.dispose();
+  });
+
+  it("broadcast() sends plan() tables' contents, including nested proxies", async () => {
+    const w = await world(PLAN, `
+function step()
+  broadcast("slot", plan()[id()])
+  broadcast("all", plan())
+end`);
+    w.step();
+    const b = w.inspect(1)!.broadcasts;
+    expect(b.slot).toEqual({ x: 2, y: 3, r: 255, g: 0, b: 0 });
+    expect(b.all).toEqual(PLAN);
+    w.dispose();
+  });
+});

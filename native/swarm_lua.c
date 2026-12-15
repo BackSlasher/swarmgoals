@@ -563,6 +563,35 @@ static lua_Integer seq_len(lua_State *L, int idx) {
   return n;
 }
 
+/*
+ * plan() data reaches scripts as read-only proxies: an empty table whose
+ * metatable's __index is the real table (see src/engine/plan.ts). Encoders
+ * follow such proxies, so broadcast() and the inspector see the data rather
+ * than an empty table. Raw and non-allocating: lua_getmetatable ignores
+ * __metatable, and "__index" is a pre-interned metamethod name, so pushing it
+ * only finds the existing string. Pushes the table to encode (the proxied one,
+ * or a copy of idx); the caller pops it.
+ */
+static void push_unproxied(lua_State *L, int idx) {
+  idx = lua_absindex(L, idx);
+  lua_pushnil(L);
+  if (lua_next(L, idx) != 0) {
+    lua_pop(L, 2);
+    lua_pushvalue(L, idx);
+    return;
+  }
+  if (lua_getmetatable(L, idx)) {
+    lua_pushliteral(L, "__index");
+    lua_rawget(L, -2);
+    if (lua_type(L, -1) == LUA_TTABLE) {
+      lua_remove(L, -2);
+      return;
+    }
+    lua_pop(L, 2);
+  }
+  lua_pushvalue(L, idx);
+}
+
 static void enc_value(lua_State *L, Enc *e, int idx, int depth);
 
 static void enc_table(lua_State *L, Enc *e, int idx, int depth) {
@@ -571,7 +600,9 @@ static void enc_table(lua_State *L, Enc *e, int idx, int depth) {
     if (e->lenient) { enc_str(e, "{...}", 5); return; }
     enc_fail(L, e, "value is nested too deeply (or contains a cycle)");
   }
-  if (!lua_checkstack(L, 4)) enc_fail(L, e, "value is nested too deeply");
+  if (!lua_checkstack(L, 8)) enc_fail(L, e, "value is nested too deeply");
+  push_unproxied(L, idx);
+  idx = lua_gettop(L);
   n = seq_len(L, idx);
   if (n > 0) {
     enc_u8(e, T_ARRAY);
@@ -608,6 +639,7 @@ static void enc_table(lua_State *L, Enc *e, int idx, int depth) {
     }
     if (!e->overflow) memcpy(e->p + count_pos, &count, 4);
   }
+  lua_pop(L, 1); /* the table pushed by push_unproxied */
 }
 
 static void enc_value(lua_State *L, Enc *e, int idx, int depth) {
@@ -1366,6 +1398,9 @@ EMSCRIPTEN_KEEPALIVE int swarm_load(Drone *d, const char *src, int len,
 static void inspect_shallow_table(lua_State *L, Enc *e, int idx) {
   uint32_t count = 0;
   size_t count_pos;
+  if (!lua_checkstack(L, 8)) { enc_str(e, "{...}", 5); return; }
+  push_unproxied(L, idx);
+  idx = lua_gettop(L);
   enc_u8(e, T_OBJECT);
   count_pos = e->len;
   enc_u32(e, 0);
@@ -1387,6 +1422,7 @@ static void inspect_shallow_table(lua_State *L, Enc *e, int idx) {
     count++;
   }
   if (!e->overflow) memcpy(e->p + count_pos, &count, 4);
+  lua_pop(L, 1); /* the table pushed by push_unproxied */
 }
 
 EMSCRIPTEN_KEEPALIVE int swarm_inspect(Drone *d) {

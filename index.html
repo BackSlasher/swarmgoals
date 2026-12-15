@@ -33,6 +33,8 @@
       #brand { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
       #where { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       #topbar .spacer { flex: 1; }
+      #debugReport { width: 26px; height: 26px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; }
+      #debugReport svg { width: 16px; height: 16px; }
       #devControls { display: flex; gap: 8px; align-items: center; }
       #status { font: 12px ui-monospace, monospace; display: flex; gap: 12px; white-space: nowrap; overflow: hidden; color: var(--dim); }
       #status .state-break { color: #f0b72f; font-weight: bold; } #status .state-running { color: #56d364; }
@@ -146,6 +148,9 @@
       <span id="where"></span>
       <span class="spacer"></span>
       <div id="status" aria-live="polite"></div>
+      <button id="debugReport" class="icon" title="Debug report: copy what you're looking at (level, code, drone state) for a bug report" aria-label="Debug report">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5.5 3.2a2.5 2.5 0 0 1 5 0V4h-5zM4 5h8v4.5a4 4 0 0 1-8 0zm3.4 1.2v6.6h1.2V6.2z"/><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" d="M4 7H1.8M14.2 7H12M4 10.5H2M14 10.5h-2M4.6 13l-1.6 1.4M11.4 13l1.6 1.4M5 4.6 3.4 3M11 4.6 12.6 3"/></svg>
+      </button>
       <div id="devControls" class="dev-only">
         <label>Runtime
           <select id="runtime">

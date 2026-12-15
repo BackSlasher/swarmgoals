@@ -26,6 +26,7 @@ import { firstUnsolved, LevelPanel, scoreLine } from "./ui/levelpanel";
 import { GridRenderer } from "./ui/renderer";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
 import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
+import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport";
 import { Toasts } from "./ui/toast";
 import { UiPrefsStore } from "./ui/uiPrefs";
 import type { VerifyReport } from "./verify/verify";
@@ -872,6 +873,57 @@ renderDebugUi();
 requestAnimationFrame(frame);
 
 // For the headless smoke test and for poking around in the console.
+// ---------------------------------------------------------------- debug report
+
+declare const __APP_VERSION__: string;
+
+async function debugReport(): Promise<void> {
+  const context =
+    ctx.kind === "level"
+      ? { kind: "level", id: ctx.level.id, title: ctx.level.title }
+      : ctx.kind === "premade"
+        ? { kind: "premade", id: ctx.premade.id, title: ctx.premade.label }
+        : { kind: "mine", id: ctx.sandbox.id, title: ctx.sandbox.name };
+  const input = {
+    app: __APP_VERSION__,
+    route: location.search + location.hash,
+    context,
+    test: puzzle() ? testTitle(currentTests()[testIndex]!) : null,
+    runState: state.runState,
+    tick: state.snap?.tick ?? null,
+    hash: state.hash,
+    pause: state.pause,
+    selected: state.selected,
+    inspect: state.inspect,
+    code: editor.code,
+    codeMatchesLoaded: editor.code === state.loaded.source,
+    breakpoints: editor.breakpoints,
+    errors: state.errors,
+    lastSubmit: lastResults,
+    snapshot: state.snap,
+    viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+    userAgent: navigator.userAgent,
+  };
+  const text = buildDebugReport(input, new Date().toISOString());
+  const name = reportFileName(input);
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    // Clipboard unavailable (permissions, insecure context): offer the download only.
+  }
+  toasts.show({
+    id: "debug-report",
+    kind: "info",
+    title: copied ? "Debug report copied to the clipboard" : "Couldn't copy the debug report",
+    body: copied ? "Paste it into your bug report, or download it as a file." : "Download it as a file instead.",
+    actions: [{ label: "Download", onClick: () => downloadText(name, text) }],
+    timeoutMs: 10000,
+  });
+}
+$("debugReport").onclick = () => void debugReport();
+
 (window as unknown as { swarm: unknown }).swarm = {
   state,
   editor,
@@ -886,6 +938,7 @@ requestAnimationFrame(frame);
   toasts,
   puzzles: PUZZLES,
   selectTest,
+  debugReport,
   get ctx() {
     return ctx;
   },
