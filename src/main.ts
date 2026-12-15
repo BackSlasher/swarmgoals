@@ -128,6 +128,7 @@ const currentConfig = (): LevelConfig => puzzle()?.config ?? premade()!.make();
 // ---------------------------------------------------------------- worker
 
 const renderer = new GridRenderer(canvas);
+renderer.showLinks = DEV;
 renderer.insets = { top: 8, bottom: 56 };
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
 const send = (body: ToWorkerBody) => worker.postMessage(toWorker(body));
@@ -667,15 +668,27 @@ function updateLastLine(): void {
 
 function renderStatus(): void {
   const parts: HTMLElement[] = [];
-  const span = (text: string, cls = "") => Object.assign(document.createElement("span"), { textContent: text, className: cls });
+  const span = (text: string, cls = "", title = "") =>
+    Object.assign(document.createElement("span"), { textContent: text, className: title ? `${cls} has-tip`.trim() : cls, title });
   const s = state.snap;
   if (s) {
     if (puzzle()) parts.push(span(testTitle(currentTests()[testIndex]!), "test-name"));
-    parts.push(span(`tick ${s.tick}${puzzle() ? `/${puzzle()!.config.maxTicks}` : ""}`), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
+    parts.push(span(`tick ${s.tick}${puzzle() ? `/${puzzle()!.config.maxTicks}` : ""}`, "", puzzle() ? "Simulation ticks so far / the level's time limit. Every drone runs step() once per tick." : "Simulation ticks so far. Every drone runs step() once per tick."), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
     if (s.goal.defined) {
       const g = s.goal;
-      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`));
-      if (g.checkpoint < g.checkpoints) parts.push(span(`hold ${g.heldFor}/${g.holdTicks}`, g.met ? "warn" : ""));
+      const cpTip =
+        g.checkpoints > 1
+          ? `Checkpoints: this goal is a sequence of ${g.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
+          : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
+      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`, "", cpTip));
+      if (g.checkpoint < g.checkpoints)
+        parts.push(
+          span(
+            `hold ${g.heldFor}/${g.holdTicks}`,
+            g.met ? "warn" : "",
+            `Hold: how many ticks in a row the current goal has been met / how many it must stay met. If it breaks, the count restarts at 0.`,
+          ),
+        );
     }
     const st = s.stats;
     if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(span(`errors ${st.errors} budget ${st.budgetEvents} oom ${st.memoryDeaths} fried ${st.fried}`, "warn"));

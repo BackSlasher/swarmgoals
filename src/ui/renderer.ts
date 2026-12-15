@@ -14,6 +14,8 @@ export class GridRenderer {
   pausedDrone: number | null = null;
   /** Side view (light shows): row 0 is drawn at the bottom, so y is altitude. */
   sideView = false;
+  /** Draw every comm link (busy; on in ?dev mode only). */
+  showLinks = false;
   /** Space (CSS px) kept free at the top and bottom of the canvas for overlaid UI. */
   insets = { top: 0, bottom: 0 };
   /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
@@ -80,7 +82,7 @@ export class GridRenderer {
     return this.cur.drones.find((d) => d.x === c.x && d.y === c.y)?.id ?? null;
   }
 
-  /** Selected drone's comm links and neighbours; the drone paused at in the debugger. */
+  /** Selected drone's neighbours (and links when showLinks is on); the drone paused at in the debugger. */
   private drawDebugOverlay(
     s: WorldSnapshot,
     pos: Map<number, { x: number; y: number }>,
@@ -95,21 +97,30 @@ export class GridRenderer {
         if (s.links[i] === sel) nbs.push(s.links[i + 1]!);
         else if (s.links[i + 1] === sel) nbs.push(s.links[i]!);
       }
-      const [sx, sy] = center(sel);
-      ctx.strokeStyle = "rgba(120,190,255,0.85)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      for (const id of nbs) {
-        const [nx, ny] = center(id);
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(nx, ny);
+      // Highlight the neighbours themselves (no lines): a tinted fill plus a clear outline.
+      if (this.showLinks) {
+        const [sx, sy] = center(sel);
+        ctx.strokeStyle = "rgba(120,190,255,0.85)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const id of nbs) {
+          const [nx, ny] = center(id);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(nx, ny);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(120,190,255,0.9)";
-      ctx.lineWidth = 1;
+      const w = Math.max(2, Math.round(cell * 0.08));
       for (const id of nbs) {
         const p = pos.get(id);
-        if (p) ctx.strokeRect(ox + p.x * cell + 0.5, this.rowTop(p.y) + 0.5, cell - 1, cell - 1);
+        if (!p) continue;
+        const x = ox + p.x * cell;
+        const y = this.rowTop(p.y);
+        ctx.fillStyle = "rgba(120,190,255,0.18)";
+        ctx.fillRect(x, y, cell, cell);
+        ctx.strokeStyle = "rgba(120,190,255,0.95)";
+        ctx.lineWidth = w;
+        ctx.strokeRect(x + w / 2, y + w / 2, cell - w, cell - w);
       }
     }
     const pd = this.pausedDrone;
@@ -199,7 +210,8 @@ export class GridRenderer {
       return [ox + (p.x + 0.5) * cell, top(p.y) + 0.5 * cell] as const;
     };
 
-    // comm links
+    // comm links (off by default: too busy; the selected drone's neighbours are highlighted instead)
+    if (this.showLinks) {
     ctx.strokeStyle = "rgba(120,170,255,0.12)";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -210,6 +222,7 @@ export class GridRenderer {
       ctx.lineTo(bx, by);
     }
     ctx.stroke();
+    }
 
     // drones
     const pad = Math.max(1, Math.floor(cell * 0.12));
