@@ -1,0 +1,88 @@
+// Every theme's text tokens pass WCAG AA (4.5:1) against the surfaces they sit
+// on. Translucent surfaces are composited over the lighter end of the page
+// background (the worst case for light text).
+
+import { describe, expect, it } from "vitest";
+import { composite, contrast, parseHex } from "./contrast";
+import { THEMES, cssVars, themeForLevel, DEFAULT_THEME, isThemeId } from "./index";
+import { LEVELS } from "../../levels/index";
+
+const AA = 4.5;
+
+/** The lighter end of the page gradient (the first hex colour in bgGradient). */
+function pageLight(bgGradient: string, bg: string): string {
+  const hexes = bgGradient.match(/#[0-9a-f]{6}\b/gi) ?? [bg];
+  return hexes.map((h) => ({ h, l: parseHex(h).rgb.reduce((a, b) => a + b, 0) })).sort((a, b) => b.l - a.l)[0]!.h;
+}
+
+/** First hex colour of a token that may be a gradient. */
+const firstHex = (v: string) => v.match(/#[0-9a-f]{6,8}\b/i)![0];
+
+export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: number }[] {
+  const t = THEMES[id];
+  const u = t.ui;
+  const c = t.code;
+  const page = pageLight(u.bgGradient, u.bg);
+  const surfaces: Record<string, readonly [number, number, number]> = {
+    "page": composite(page),
+    "panel": composite(page, u.panel),
+    "raised": composite(page, u.panel, u.panelRaised),
+    "surface": composite(u.surface),
+    "well": composite(u.well),
+  };
+  const rows: { pair: string; ratio: number }[] = [];
+  const check = (fg: string, fgName: string, bg: readonly [number, number, number], bgName: string) =>
+    rows.push({ pair: `${fgName} on ${bgName}`, ratio: contrast(parseHex(fg).rgb, bg) });
+  // Every text colour on every surface, except list items ("raised"), which only carry text, muted and the cool accents.
+  for (const [sName, s] of Object.entries(surfaces)) {
+    const keys = sName === "raised" ? (["text", "muted", "accent2", "accent3", "success", "warning"] as const) : (["text", "muted", "accent", "accent2", "accent3", "success", "danger", "warning"] as const);
+    for (const k of keys) check(u[k], `ui.${k}`, s, sName);
+  }
+  for (const k of ["accent", "accent2", "accent3", "accentEnd", "success", "danger", "warning", "text"] as const) check(u.onAccent, "ui.onAccent", composite(u[k]), `ui.${k}`);
+  const codeBgs: Record<string, readonly [number, number, number]> = {
+    "code.bg": composite(c.bg),
+    "pausedLine": composite(c.bg, firstHex(c.pausedLine)),
+    "errorLine": composite(c.bg, firstHex(c.errorLine)),
+    "selection": composite(c.bg, c.selection),
+  };
+  for (const [bName, b] of Object.entries(codeBgs)) {
+    for (const k of ["text", "keyword", "function", "number", "string", "comment", "punctuation", "builtin"] as const) check(c[k], `code.${k}`, b, bName);
+  }
+  check(c.gutterText, "code.gutterText", codeBgs["code.bg"]!, "code.bg");
+  check(c.gutterActiveText, "code.gutterActiveText", codeBgs["pausedLine"]!, "pausedLine");
+  return rows;
+}
+
+describe("theme contrast (WCAG AA)", () => {
+  for (const id of Object.keys(THEMES) as (keyof typeof THEMES)[]) {
+    it(`${id}: text and code tokens reach ${AA}:1`, () => {
+      const rows = contrastTable(id);
+      if (process.env.CONTRAST_TABLE) console.log(rows.map((r) => `${r.ratio.toFixed(2).padStart(6)}  ${r.pair}`).join("\n"));
+      const failing = rows.filter((r) => r.ratio < AA).map((r) => `${r.pair}: ${r.ratio.toFixed(2)}`);
+      expect(failing).toEqual([]);
+    });
+  }
+});
+
+describe("theme registry", () => {
+  it("every level resolves to a known theme; Act 1 and the sandbox use neon-night", () => {
+    for (const l of LEVELS) expect(isThemeId(themeForLevel(l)), l.id).toBe(true);
+    expect(themeForLevel(LEVELS.find((l) => l.act === 1))).toBe("neon-night");
+    expect(themeForLevel(null)).toBe(DEFAULT_THEME);
+    expect(DEFAULT_THEME).toBe("neon-night");
+  });
+
+  it("a level's own theme field wins over its act's; unknown ids fall back", () => {
+    expect(themeForLevel({ act: 1, theme: "neon-night" })).toBe("neon-night");
+    expect(themeForLevel({ act: 1, theme: "no-such-theme" })).toBe("neon-night");
+    expect(themeForLevel({ act: 99 })).toBe(DEFAULT_THEME);
+  });
+
+  it("exposes the tokens as CSS custom properties", () => {
+    const v = cssVars(THEMES["neon-night"]);
+    expect(v["--text"]).toBe("#EFE9FF");
+    expect(v["--panel-raised"]).toBeDefined();
+    expect(v["--code-keyword"]).toBeDefined();
+    expect(v["--font-mono"]).toMatch(/JetBrains Mono/);
+  });
+});

@@ -2,12 +2,12 @@
 // gutter, the debugger's current-line highlight and drone-error diagnostics.
 
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { StreamLanguage, syntaxTree } from "@codemirror/language";
+import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { lua } from "@codemirror/legacy-modes/mode/lua";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip, MatchDecorator, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
 import { API_DOCS, type ApiDoc, apiDoc, apiNameAt } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
@@ -170,26 +170,106 @@ function completeApi(ctx: CompletionContext): CompletionResult | null {
 }
 
 // ---------------------------------------------------------------- theme
+// Colours and fonts are the theme's CSS custom properties (--code-*, --font-*,
+// see src/ui/theme/), so switching themes needs no editor reconfiguration.
+
+const v = (name: string) => `var(--${name})`;
+
+const highlight = HighlightStyle.define([
+  { tag: t.keyword, color: v("code-keyword"), fontWeight: "700" },
+  { tag: [t.number, t.bool, t.null], color: v("code-number") },
+  { tag: [t.string, t.special(t.string)], color: v("code-string") },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: v("code-comment") },
+  { tag: t.standard(t.variableName), color: v("code-builtin") },
+  { tag: t.variableName, color: v("code-text") },
+  { tag: [t.operator, t.punctuation, t.bracket], color: v("code-punctuation") },
+]);
+
+/** Lua keywords: never coloured as calls even when followed by "(". */
+const LUA_KEYWORDS = new Set(["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]);
+const callMark = Decoration.mark({ class: "cm-call" });
+/** Names followed by "(" are calls (move, light, plan, math.floor): the mockup's "function" colour. */
+const callMatcher = new MatchDecorator({
+  regexp: /\b[A-Za-z_][\w.]*(?=\s*\()/g,
+  decorate: (add, from, to, match, view) => {
+    if (LUA_KEYWORDS.has(match[0]) || inCommentOrString(view.state, from)) return;
+    add(from, to, callMark);
+  },
+});
+const callHighlighter = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = callMatcher.createDeco(view);
+    }
+    update(u: ViewUpdate) {
+      this.decorations = callMatcher.updateDeco(u, this.decorations);
+    }
+  },
+  { decorations: (p) => p.decorations },
+);
 
 const pageTheme = EditorView.theme(
   {
-    "&": { height: "100%", fontSize: "12.5px", backgroundColor: "#010409" },
-    ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", lineHeight: "1.45" },
-    ".cm-gutters": { backgroundColor: "#0d1117", borderRight: "1px solid #30363d", color: "#6e7681" },
-    ".cm-activeLineGutter": { backgroundColor: "#161b22" },
-    ".cm-activeLine": { backgroundColor: "#ffffff08" },
-    ".cm-bp-gutter": { width: "16px", cursor: "pointer" },
-    ".cm-bp-gutter .cm-gutterElement": { padding: "0 2px", textAlign: "center" },
-    ".cm-bp-gutter .cm-gutterElement:hover": { backgroundColor: "#ff4d4d22" },
-    ".cm-bp-dot": { color: "#f85149", fontSize: "12px", lineHeight: "1" },
-    ".cm-debug-line": { backgroundColor: "#bb800966 !important", outline: "1px solid #d29922" },
-    ".cm-lastend-line": { backgroundColor: "#1f6feb1c", boxShadow: "inset 3px 0 0 #3b82f6aa" },
+    "&": { height: "100%", fontSize: "13px", backgroundColor: v("code-bg"), color: v("code-punctuation") },
+    ".cm-scroller": { fontFamily: v("font-mono"), lineHeight: "20px", fontVariantLigatures: "none" },
+    ".cm-content": { caretColor: v("code-cursor"), padding: "6px 0" },
+    ".cm-cursor, .cm-dropCursor": { borderLeft: `2px solid ${v("code-cursor")}` },
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: `${v("code-selection")} !important` },
+    ".cm-call": { color: v("code-function") },
+    ".cm-gutters": { backgroundColor: v("code-bg"), border: "none", color: v("code-gutter-text") },
+    ".cm-activeLineGutter": { backgroundColor: "transparent", color: v("code-gutter-active-text") },
+    ".cm-activeLine": { backgroundColor: v("code-active-line") },
+    ".cm-foldGutter .cm-gutterElement": { color: v("code-gutter-text"), padding: "0 2px" },
+    ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 4px", minWidth: "26px" },
+    ".cm-foldPlaceholder": { backgroundColor: "var(--glass-hi)", border: "none", color: v("muted"), borderRadius: "6px", padding: "0 6px" },
+    ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "transparent", outline: `1px solid ${v("accent2")}`, borderRadius: "2px", color: "inherit" },
+    ".cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket": { outline: `1px solid ${v("danger")}`, backgroundColor: "transparent" },
+    ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--accent3) 25%, transparent)", outline: "1px solid color-mix(in srgb, var(--accent3) 60%, transparent)" },
+    ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--accent) 35%, transparent)" },
+    ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--accent2) 14%, transparent)" },
+    // breakpoints
+    ".cm-bp-gutter": { width: "18px", cursor: "pointer" },
+    ".cm-bp-gutter .cm-gutterElement": { padding: "0 2px 0 6px", textAlign: "center" },
+    ".cm-bp-gutter .cm-gutterElement:hover": { backgroundColor: "color-mix(in srgb, var(--code-breakpoint) 18%, transparent)", borderRadius: "0 6px 6px 0" },
+    ".cm-bp-dot": { color: v("code-breakpoint"), fontSize: "12px", lineHeight: "1", textShadow: `0 0 8px ${v("code-breakpoint")}` },
+    // the line the debugger is paused at, and the selected drone's last line
+    ".cm-debug-line": { background: `${v("code-paused-line")} !important`, boxShadow: `inset 3px 0 0 ${v("code-paused-bar")}` },
+    ".cm-lastend-line": { backgroundColor: v("code-last-line"), boxShadow: `inset 3px 0 0 ${v("code-last-bar")}` },
+    // diagnostics
+    ".cm-lintRange-error": { backgroundImage: "none", textDecoration: `underline wavy ${v("danger")}`, textUnderlineOffset: "3px", textDecorationSkipInk: "none" },
+    ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: `underline wavy ${v("warning")}`, textUnderlineOffset: "3px", textDecorationSkipInk: "none" },
+    ".cm-gutter-lint": { width: "14px" },
+    ".cm-gutter-lint .cm-gutterElement": { padding: "0 2px" },
+    ".cm-lint-marker": { width: "10px", height: "10px", marginTop: "5px" },
+    ".cm-lint-marker-error": { content: "none", backgroundImage: "none", backgroundColor: v("danger"), borderRadius: "50%", boxShadow: `0 0 8px ${v("danger")}` },
+    ".cm-lint-marker-warning": { content: "none", backgroundImage: "none", backgroundColor: v("warning"), clipPath: "polygon(50% 0, 100% 100%, 0 100%)" },
+    ".cm-diagnostic": { padding: "6px 10px 6px 12px", fontFamily: v("font-ui"), fontSize: "12.5px", color: v("text") },
+    ".cm-diagnostic-error": { borderLeft: `4px solid ${v("danger")}` },
+    ".cm-diagnostic-warning": { borderLeft: `4px solid ${v("warning")}` },
+    ".cm-diagnosticSource": { color: v("muted"), opacity: "1" },
+    ".cm-diagnosticAction": { backgroundColor: "var(--glass-hi)", border: `1.5px solid ${v("line")}`, color: v("text"), borderRadius: "99px", padding: "1px 10px", marginLeft: "6px", font: "inherit", fontSize: "12px" },
     ".cm-tooltip-lint": { maxWidth: "520px" },
-    ".cm-apidoc": { maxWidth: "420px", padding: "6px 8px", fontFamily: "system-ui, sans-serif", fontSize: "12px", lineHeight: "1.4" },
-    ".cm-apidoc-sig": { fontFamily: "ui-monospace, monospace", fontWeight: "700", color: "#e6edf3", marginBottom: "3px" },
-    ".cm-apidoc-ret": { color: "#7ee787", marginTop: "3px" },
-    ".cm-apidoc ul": { margin: "4px 0 0", paddingLeft: "16px", color: "#8b949e" },
-    ".cm-diagnosticAction": { backgroundColor: "#21262d", border: "1px solid #30363d", color: "#c9d1d9" },
+    // tooltips and the autocomplete popup: opaque surface, rounded, thin border
+    ".cm-tooltip": { backgroundColor: v("surface"), color: v("text"), border: `1.5px solid ${v("line")}`, borderRadius: "14px", boxShadow: "0 10px 30px color-mix(in srgb, var(--well) 80%, transparent)", overflow: "hidden" },
+    ".cm-tooltip .cm-tooltip-arrow:before": { borderTopColor: v("line"), borderBottomColor: v("line") },
+    ".cm-tooltip .cm-tooltip-arrow:after": { borderTopColor: v("surface"), borderBottomColor: v("surface") },
+    ".cm-tooltip-hover": { borderColor: "color-mix(in srgb, var(--accent2) 45%, transparent)" },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: v("font-mono"), fontSize: "12.5px", maxHeight: "15em", padding: "4px" },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "2px 10px 2px 6px", borderRadius: "8px", lineHeight: "20px" },
+    ".cm-tooltip-autocomplete ul li[aria-selected]": { background: "color-mix(in srgb, var(--accent2) 22%, transparent)", color: v("text") },
+    ".cm-completionIcon": { color: v("code-function"), opacity: "1", width: "1.1em", paddingRight: "8px" },
+    ".cm-completionIcon-function:after": { content: "'ƒ'", fontStyle: "normal" },
+    ".cm-completionLabel": { color: v("code-function") },
+    ".cm-completionMatchedText": { textDecoration: "none", color: v("accent3"), fontWeight: "700" },
+    ".cm-completionDetail": { color: v("muted"), fontStyle: "normal", marginLeft: "10px" },
+    ".cm-tooltip.cm-completionInfo": { padding: "0", marginLeft: "4px" },
+    ".cm-apidoc": { maxWidth: "420px", padding: "8px 12px", fontFamily: v("font-ui"), fontSize: "12.5px", lineHeight: "1.45", color: v("text") },
+    ".cm-apidoc-sig": { fontFamily: v("font-mono"), fontWeight: "700", color: v("code-function"), marginBottom: "4px" },
+    ".cm-apidoc-ret": { color: v("success"), marginTop: "4px" },
+    ".cm-apidoc ul": { margin: "4px 0 0", paddingLeft: "16px", color: v("muted") },
+    ".cm-panels": { backgroundColor: v("surface"), color: v("text"), borderColor: v("line") },
+    ".cm-panels input, .cm-panels button": { fontSize: "12px" },
   },
   { dark: true },
 );
@@ -232,7 +312,8 @@ export class CodeEditor {
           apiHover,
           lastLineState,
           EditorState.tabSize.of(2),
-          oneDark,
+          syntaxHighlighting(highlight),
+          callHighlighter,
           pageTheme,
           currentLineState,
           notify,

@@ -36,6 +36,11 @@ export interface LevelFile {
   goal: string;
   /** API notes and nudges shown under the briefing. */
   hints?: string[];
+  /**
+   * Visual theme id (src/ui/theme/), overriding the act's theme. Usually
+   * omitted: each act names its theme in ACT_THEMES. Unknown ids fall back.
+   */
+  theme?: string;
   /** File name of the starter code in src/levels/starter/. */
   starter: string;
   /** The fixed, named test cases; a solution must win every one. */
@@ -73,6 +78,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   str(o.briefing, file, "briefing");
   str(o.goal, file, "goal");
   if (o.hints !== undefined && (!Array.isArray(o.hints) || !o.hints.every((h) => typeof h === "string"))) fail(file, "hints must be an array of strings");
+  if (o.theme !== undefined && (typeof o.theme !== "string" || !ID_RE.test(o.theme))) fail(file, "theme must be a theme id such as \"neon-night\"");
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.lua$/.test(starter)) fail(file, "starter must be a .lua file name in src/levels/starter/");
   const tests = o.tests;

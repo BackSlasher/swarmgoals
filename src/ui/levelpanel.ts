@@ -1,5 +1,6 @@
 // Level select, briefing, Submit and results panel. Plain DOM, no framework.
 // main.ts owns the worker(s) and the editor; this panel only renders and calls back.
+// Styles: src/ui/style/app.css (.lp).
 
 import { SCORE_KEYS, SCORE_LABELS, type Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
@@ -14,31 +15,6 @@ export interface LevelPanelHooks {
   onLoadTest(index: number): void;
 }
 
-const STYLE = `
-.lp { display: flex; flex-direction: column; gap: 8px; }
-.lp .lp-list { display: flex; flex-direction: column; gap: 2px; }
-.lp .lp-section { color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
-.lp .lp-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; padding: 4px 8px; }
-.lp .lp-item.active { border-color: #58a6ff; background: #1f2a3a; }
-.lp .lp-item small { grid-column: 1 / -1; color: #8b949e; font: 11px monospace; }
-.lp .lp-item small:empty { display: none; }
-.lp .lp-solved { color: #56d364; } .lp .lp-unsolved { color: #8b949e; }
-.lp .lp-brief { line-height: 1.45; }
-.lp .lp-brief p { margin: 0 0 6px; }
-.lp .lp-brief ul { margin: 4px 0; padding-left: 18px; color: #8b949e; }
-.lp .lp-title { font-size: 14px; font-weight: 700; } .lp .lp-client { color: #8b949e; }
-.lp .lp-draft { color: #f0b72f; font-size: 11px; }
-.lp .lp-goal { color: #c9d1d9; font-weight: 600; }
-.lp table { border-collapse: collapse; font: 12px monospace; width: 100%; }
-.lp td, .lp th { padding: 1px 6px 1px 0; text-align: left; vertical-align: top; }
-.lp .lp-pass { color: #56d364; } .lp .lp-fail { color: #ff6b6b; }
-.lp .lp-verdict { font-weight: 700; font-size: 14px; }
-.lp .lp-hist { color: #8b949e; font-style: italic; }
-.lp .lp-actions, .lp .sb-actions, .lp .sb-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.lp .sb-actions { padding: 2px 0 4px 8px; } .lp .sb-form { padding: 2px 0 4px 0; } .lp .sb-form input { flex: 1; min-width: 80px; }
-.lp .lp-tests { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .lp .lp-tests > span:first-child { color: #8b949e; }
-.lp tr.lp-load { cursor: pointer; } .lp tr.lp-load:hover td { background: #161b22; text-decoration: underline; }
-`;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -54,6 +30,9 @@ function scoreLine(s: Scores | null): string {
 export interface LevelListItem {
   id: string;
   label: string;
+  /** "1-2" and the title, shown separately. */
+  num: string;
+  title: string;
   solved: boolean;
   active: boolean;
   best: string;
@@ -63,7 +42,7 @@ export interface LevelListItem {
 export function levelListModel(levels: readonly Level[], progress: ProgressMap, activeId: string | null): LevelListItem[] {
   return levels.map((l) => {
     const p: LevelProgress | undefined = progress[l.id];
-    return { id: l.id, label: `${l.act}-${l.order}  ${l.title}`, solved: !!p?.solved, active: l.id === activeId, best: p?.best ? `best: ${scoreLine(p.best)}` : "" };
+    return { id: l.id, label: `${l.act}-${l.order}  ${l.title}`, num: `${l.act}-${l.order}`, title: l.title, solved: !!p?.solved, active: l.id === activeId, best: p?.best ? `best: ${scoreLine(p.best)}` : "" };
   });
 }
 
@@ -78,10 +57,10 @@ export class LevelPanel {
   private readonly briefEl = el("div", { className: "lp-brief" });
   /** Test selector; main.ts renders the buttons into it. */
   readonly testsEl = el("span", { className: "seg" });
-  private readonly testsRow = el("div", { className: "lp-tests" }, el("span", { textContent: "Test" }), this.testsEl);
   private readonly resultsEl = el("div");
-  private readonly submitBtn = el("button", { textContent: "Submit (all tests)", title: "Run your code on every test case and score it" });
-  private readonly resetBtn = el("button", { textContent: "Reset to starter code" });
+  private readonly submitBtn = el("button", { textContent: "Submit", title: "Submit: run your code on every test case and score it" });
+  private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.submitBtn);
+  private readonly resetBtn = el("button", { className: "small lp-reset", textContent: "Reset to starter code" });
   private busy = false;
 
   constructor(
@@ -90,14 +69,13 @@ export class LevelPanel {
     private readonly levels: readonly Level[],
     private readonly hooks: LevelPanelHooks,
   ) {
-    document.head.append(el("style", { textContent: STYLE }));
     listRoot.classList.add("lp");
     root.classList.add("lp");
     this.submitBtn.dataset.role = "submit";
     this.submitBtn.onclick = () => this.active && !this.busy && this.hooks.onSubmit(this.active);
     this.resetBtn.onclick = () => this.active && this.hooks.onResetCode(this.active);
     this.resultsEl.dataset.role = "results";
-    root.append(this.briefEl, this.testsRow, el("div", { className: "lp-actions" }, this.submitBtn, this.resetBtn), this.resultsEl);
+    root.append(this.briefEl, this.testsRow, el("div", { className: "lp-actions" }, this.resetBtn), this.resultsEl);
     this.renderList();
     this.renderBriefing();
   }
@@ -134,7 +112,7 @@ export class LevelPanel {
       const b = el(
         "button",
         { className: "lp-item" + (m.active ? " active" : "") },
-        el("span", { textContent: m.label }),
+        el("span", {}, el("span", { className: "lp-num", textContent: m.num }), m.title),
         el("span", { className: m.solved ? "lp-solved" : "lp-unsolved", textContent: m.solved ? "✓ solved" : "unsolved" }),
         el("small", { textContent: m.best }),
       );
@@ -148,10 +126,10 @@ export class LevelPanel {
   private renderBriefing(): void {
     const l = this.active;
     if (!l) return this.briefEl.replaceChildren();
-    const parts: Node[] = [el("div", {}, el("span", { className: "lp-title", textContent: l.title }), el("div", { className: "lp-client", textContent: `for ${l.client}` }))];
+    const parts: Node[] = [el("div", { className: "lp-client" }, "Job for ", el("b", { textContent: l.client })), el("h3", { className: "lp-title", textContent: l.title })];
     if (l.meta.draft) parts.push(el("div", { className: "lp-draft", textContent: `DRAFT: ${l.meta.note ?? "content awaiting review"}` }));
     for (const para of l.briefing.split(/\n\s*\n/)) parts.push(el("p", { textContent: para }));
-    parts.push(el("p", { className: "lp-goal", textContent: `Goal: ${l.goal}` }));
+    parts.push(el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal));
     if (l.hints?.length) parts.push(el("ul", {}, ...l.hints.map((h) => el("li", { textContent: h }))));
     parts.push(
       el("div", {
@@ -215,6 +193,19 @@ export class LevelPanel {
     this.resultsEl.replaceChildren(head, testsTable, el("div", { textContent: " " }), scores, hist);
     this.renderList();
   }
+}
+
+/** The solved toast's body: "<level>: every test passes." (+ a "new best" badge), then the score pills; new bests are marked in words too. */
+export function solvedBody(levelTitle: string, s: Scores | null, improved: readonly (keyof Scores)[] = []): HTMLElement {
+  const units: Record<keyof Scores, string> = { codeSize: "tok", ticks: "ticks", drones: "drones", energy: "energy" };
+  const sub = el("div", { className: "score-sub" }, `${levelTitle}: every test passes.`);
+  if (improved.length) sub.append(el("span", { className: "best-badge", title: `New best: ${improved.map((k) => SCORE_LABELS[k]).join(", ")}`, textContent: `new best ×${improved.length}` }));
+  if (!s) return el("div", {}, sub);
+  const pills = SCORE_KEYS.map((k) => {
+    const best = improved.includes(k);
+    return el("span", { className: `score-pill${best ? " best" : ""}`, title: `${SCORE_LABELS[k]}${best ? " (new best)" : ""}` }, el("b", { textContent: String(s[k]) }), units[k]);
+  });
+  return el("div", {}, sub, el("div", { className: "score-pills" }, ...pills));
 }
 
 export { scoreLine };

@@ -5,142 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SwarmGoals</title>
     <link rel="icon" href="data:," />
-    <style>
-      :root {
-        color-scheme: dark; font-family: system-ui, sans-serif; font-size: 13px;
-        --bg: #0d1117; --bg2: #161b22; --bg3: #21262d; --line: #30363d; --fg: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
-        --gap: 8px; --side-w: 420px;
-      }
-      * { box-sizing: border-box; }
-      [hidden] { display: none !important; }
-      body { margin: 0; background: var(--bg); color: var(--fg); height: 100vh; display: grid; grid-template-rows: 40px minmax(0, 1fr); overflow: hidden; }
-      button, select, input { background: var(--bg3); color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }
-      button { cursor: pointer; }
-      button:hover:not(:disabled) { background: var(--line); }
-      button:disabled { opacity: 0.4; cursor: default; }
-      button.small { padding: 0 6px; font-size: 11px; }
-      input[type="number"] { width: 70px; }
-      label { display: flex; gap: 4px; align-items: center; }
-      a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
-      .muted { color: #6e7681; } .indent { padding-left: 14px; }
-      .crash { color: #ff6b6b; } .goal { color: #56d364; } .warn { color: #f0b72f; }
-      kbd { font: 10px monospace; color: var(--dim); }
-      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-      body:not(.dev) .dev-only { display: none !important; }
-
-      /* ---------------------------------------------------------- top bar */
-      #topbar { display: flex; align-items: center; gap: 12px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg2); min-width: 0; }
-      #brand { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
-      #where { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-      #topbar .spacer { flex: 1; }
-      #debugReport { width: 26px; height: 26px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; }
-      #debugReport svg { width: 16px; height: 16px; }
-      #devControls { display: flex; gap: 8px; align-items: center; }
-      #status { font: 12px ui-monospace, monospace; display: flex; gap: 12px; white-space: nowrap; overflow: hidden; color: var(--dim); }
-      #status .state-break { color: #f0b72f; font-weight: bold; } #status .state-running { color: #56d364; }
-      #status .test-name { color: var(--fg); }
-
-      /* mode switch: campaign | sandbox */
-      .mode-switch { position: relative; display: inline-flex; align-items: center; width: 64px; height: 26px; padding: 0; border-radius: 13px; background: var(--bg); border: 1px solid var(--line); }
-      .mode-switch .knob { position: absolute; top: 2px; left: 2px; width: 28px; height: 20px; border-radius: 10px; background: #1f6feb; transition: transform 0.18s ease; }
-      .mode-switch[aria-checked="true"] .knob { transform: translateX(30px); background: #b58407; }
-      .mode-switch svg { position: relative; width: 16px; height: 16px; flex: 0 0 30px; }
-      .mode-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-      /* ---------------------------------------------------------- main split */
-      main { display: grid; grid-template-columns: minmax(0, 1fr) 5px var(--side-w); min-height: 0; }
-      #viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
-      #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
-      #splitter { cursor: col-resize; background: var(--line); }
-      #splitter:hover, #splitter.dragging { background: var(--accent); }
-
-      /* controls overlaid along the bottom of the viewport */
-      #controls { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 6px;
-        background: rgba(22, 27, 34, 0.92); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008; max-width: calc(100% - 20px); }
-      .has-tip { cursor: help; text-decoration: underline dotted rgba(139,148,158,0.6); text-underline-offset: 3px; }
-      #controls .speed-icon { width: 16px; height: 16px; color: var(--muted, #8b949e); flex: 0 0 auto; }
-      #controls .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
-      .icon { width: 30px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
-      .icon svg { width: 16px; height: 16px; }
-      #controls.debugging .dbg { border-color: #d29922; }
-      #scrub { width: 180px; min-width: 60px; flex: 1 1 180px; }
-      #timelineLabel { font: 11px monospace; color: var(--dim); min-width: 74px; text-align: right; white-space: nowrap; }
-      #speed { width: 70px; }
-      #speedLabel { font: 11px monospace; color: var(--dim); min-width: 52px; }
-
-      /* toasts over the viewport */
-      #toasts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; width: min(560px, calc(100% - 20px)); pointer-events: none; z-index: 5; }
-      .toast { pointer-events: auto; background: rgba(22, 27, 34, 0.96); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 8px 10px; box-shadow: 0 6px 20px #000a; animation: toast-in 0.18s ease-out; }
-      .toast.crash-toast { border-left-color: #ff3b3b; background: rgba(42, 18, 21, 0.97); }
-      .toast.success { border-left-color: #56d364; } .toast.failure { border-left-color: #f0b72f; } .toast.info { border-left-color: var(--accent); }
-      .toast-title { font-weight: 700; } .crash-toast .toast-title { color: #ff8b8b; } .toast.success .toast-title { color: #56d364; font-size: 15px; }
-      .toast-body { margin-top: 3px; } .toast-body:empty { display: none; }
-      .toast-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; } .toast-actions:empty { display: none; }
-      .toast-close { float: right; border: none; background: none; color: var(--dim); padding: 0 2px; }
-      @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-
-      #crashReport ul { margin: 4px 0; padding-left: 18px; }
-      #crashReport li { margin: 2px 0; }
-      .crash-title { color: #ff6b6b; font-weight: bold; }
-      .crash-buttons { display: flex; gap: 6px; margin: 4px 0; }
-      .crash-item { margin-top: 4px; }
-
-      /* ---------------------------------------------------------- right column */
-      #side { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
-      #editorPane { flex: 1 1 45%; min-height: 160px; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
-      #editorBar { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--line); min-height: 30px; flex-wrap: wrap; background: var(--bg2); }
-      #editorBar .title { font-weight: 600; color: var(--dim); text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
-      #editorBar .spacer { flex: 1; }
-      #debugLocation { font: 11px monospace; color: #f0b72f; }
-      #editor { flex: 1; min-height: 0; overflow: hidden; }
-      #problems { max-height: 20%; overflow: auto; border-top: 1px solid var(--line); font: 12px monospace; }
-      #problems:empty { display: none; }
-      .problem { padding: 2px 8px; cursor: pointer; display: flex; gap: 8px; }
-      .problem:hover { background: var(--bg2); }
-      .problem .where { color: var(--accent); min-width: 56px; }
-      .problem.error .what { color: #ff7b72; } .problem.warning .what { color: #f0b72f; }
-
-      #panels { flex: 0 1 auto; max-height: 58%; overflow-y: auto; min-height: 0; }
-      .panel { border-bottom: 1px solid var(--line); }
-      .panel-head { display: flex; align-items: center; gap: 6px; width: 100%; border: none; border-radius: 0; background: var(--bg2); padding: 6px 10px; text-align: left;
-        font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); position: sticky; top: 0; z-index: 1; }
-      .panel-head-row { display: flex; align-items: center; gap: 8px; background: var(--bg2); padding-right: 8px; }
-      .panel-head-row .panel-head { flex: 1; }
-      .panel-head-row .mode-switch { flex: 0 0 auto; transform: scale(0.85); }
-      .panel-head .chev { display: inline-block; transition: transform 0.15s; font-size: 9px; }
-      .panel.collapsed .panel-head .chev { transform: rotate(-90deg); }
-      .panel-head .count { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: normal; }
-      .panel-body { padding: var(--gap) 10px; }
-      .panel.collapsed .panel-body { display: none; }
-
-      .seg { display: inline-flex; flex-wrap: wrap; } .seg:empty { display: none; }
-      .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; }
-      .seg button.active { background: #1f2a3a; border-color: var(--accent); position: relative; }
-      .seg button.failed { color: #ff7b72; } .seg button.passed { color: #56d364; }
-
-      fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0; padding: 6px 8px; }
-      legend { color: var(--dim); }
-      #inspector { font: 12px ui-monospace, monospace; }
-      .insp-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 13px; }
-      .led { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #484f58; }
-      .pill { font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--line); }
-      .pill-paused { background: #9e6a03; color: #fff; } .pill-fried, .pill-dead { background: #6e2b2b; } .pill-thinking { background: #1f4b7a; }
-      .insp-sec { margin-top: 8px; }
-      .insp-sec h4 { margin: 0 0 3px; font: 11px system-ui, sans-serif; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
-      .insp-lastend { margin: 4px 0; padding: 3px 6px; border-left: 3px solid #3b82f6aa; background: #1f6feb14; }
-      .insp-lastend code { color: var(--fg); }
-      table.kv { border-collapse: collapse; width: 100%; }
-      table.kv th { text-align: left; font-weight: normal; color: var(--dim); padding: 1px 8px 1px 0; vertical-align: top; white-space: nowrap; width: 1%; }
-      table.kv td { padding: 1px 0; word-break: break-word; }
-      table.vars { margin-left: 14px; width: calc(100% - 14px); }
-      .frame-head { color: var(--dim); white-space: pre; } .frame-head.top { color: #f0b72f; }
-      .bar { position: relative; background: var(--bg2); border: 1px solid var(--line); border-radius: 3px; height: 15px; }
-      .bar-fill { position: absolute; inset: 0 auto 0 0; background: #1f6feb55; } .bar-fill.hot { background: #da363399; }
-      .bar span { position: relative; padding: 0 4px; font-size: 11px; line-height: 15px; }
-      .insp-error { margin-top: 6px; padding: 4px; border-left: 3px solid #ff6b6b; background: #2a1215; }
-      .ev { padding: 1px 0; } .ev-error, .ev-load, .ev-memory { color: #ff7b72; } .ev-budget, .ev-suspended { color: #f0b72f; }
-      .log { max-height: 220px; overflow: auto; background: #010409; border: 1px solid var(--line); padding: 3px; }
-    </style>
+    <meta name="theme-color" content="#241457" />
+    <link rel="preload" href="/fonts/outfit/Outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/fredoka/Fredoka-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jetbrains-mono/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- All styles: src/ui/style/app.css; colours and fonts come from the theme (src/ui/theme/). -->
+    <link rel="stylesheet" href="/src/ui/style/app.css" />
   </head>
   <body>
     <header id="topbar">
@@ -167,36 +37,36 @@
         <canvas id="view"></canvas>
         <div id="toasts"></div>
         <div id="controls" role="toolbar" aria-label="Simulation controls">
-          <button id="run" class="icon" title="Run (F5)" aria-label="Run">▶</button>
-          <button id="pause" class="icon" title="Pause (F6)" aria-label="Pause">⏸</button>
+          <button id="run" class="icon" title="Run (F5)" aria-label="Run"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M6.5 4.5l9 5.5-9 5.5z"/></svg></button>
+          <button id="pause" class="icon" title="Pause (F6)" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><rect fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" x="5" y="4.5" width="3" height="11" rx=".6"/><rect fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" x="12" y="4.5" width="3" height="11" rx=".6"/></svg></button>
           <button id="step" class="icon" title="Step one tick (F8)" aria-label="Step one tick">
-            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M3 3l7 5-7 5zM11 3h2v10h-2z"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M5 4.5l8 5.5-8 5.5z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15.5 4.5v11"/></svg>
           </button>
-          <button id="reset" class="icon" title="Reset: load the code and go back to tick 0 (Shift+F5)" aria-label="Reset">⟲</button>
+          <button id="reset" class="icon" title="Reset: load the code and go back to tick 0 (Shift+F5)" aria-label="Reset"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15.6 10.4a5.6 5.6 0 1 1-1.7-4.4"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14.6 2.6v3.8h-3.8"/></svg></button>
           <span class="sep"></span>
           <button id="dbgContinue" class="icon dbg" title="Continue to the next breakpoint (F5)" aria-label="Continue">
-            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M2 3h2v10H2zM6 3l8 5-8 5z"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 4.5v11"/><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M8 4.5l8 5.5-8 5.5z"/></svg>
           </button>
           <button id="dbgOver" class="icon dbg" title="Step over (F10)" aria-label="Step over">
-            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M3 9a5 5 0 0 1 10 0"/><path fill="currentColor" d="M14.5 6.5 13 10l-3-2.2z"/><circle cx="8" cy="13" r="1.8" fill="currentColor"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M3.6 11.2a6.4 6.4 0 0 1 12.2-1.6"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M16.6 5.2v4.6H12"/><circle cx="10" cy="16.2" r="1.9" fill="currentColor"/></svg>
           </button>
           <button id="dbgInto" class="icon dbg" title="Step into (F11). Not paused: pause the selected drone at its first line next tick" aria-label="Step into">
-            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M8 1.5v7"/><path fill="currentColor" d="M4.5 6.5h7L8 10.5z"/><circle cx="8" cy="13.5" r="1.8" fill="currentColor"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M10 2.8v8.4M6.4 8l3.6 3.6L13.6 8"/><circle cx="10" cy="16.2" r="1.9" fill="currentColor"/></svg>
           </button>
           <button id="dbgOut" class="icon dbg" title="Step out (Shift+F11)" aria-label="Step out">
-            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M8 11V4"/><path fill="currentColor" d="M4.5 5.5h7L8 1.5z"/><circle cx="8" cy="13.5" r="1.8" fill="currentColor"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M10 11.6V3M6.4 6.4L10 2.8l3.6 3.6"/><circle cx="10" cy="16.2" r="1.9" fill="currentColor"/></svg>
           </button>
           <button id="clearBps" class="icon" title="Remove all breakpoints (toggle one: click the gutter or F9)" aria-label="Clear breakpoints">
-            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="#f85149"/><path stroke="#fff" stroke-width="1.6" d="M2 14 14 2"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.2" fill="var(--danger)"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3.5 16.5 16.5 3.5"/></svg>
           </button>
           <span class="sep"></span>
           <button id="stepBack" class="icon" title="Back one tick (Shift+F8)" aria-label="Back one tick">
-            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M13 3 6 8l7 5zM3 3h2v10H3z"/></svg>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4.8 4.5v11"/><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M15.5 4.5l-8 5.5 8 5.5z"/></svg>
           </button>
           <input id="scrub" type="range" min="0" max="0" value="0" title="Timeline: drag to rewind or replay up to the furthest tick reached" aria-label="Timeline" />
           <span id="timelineLabel"></span>
           <span class="sep"></span>
-          <svg class="speed-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 11.5 11 6.5"/><circle cx="8" cy="11.5" r="1.3" fill="currentColor"/></svg>
+          <svg class="speed-icon" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3 14.5a7 7 0 1 1 14 0"/><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M10 14.5 13.6 8.4"/><circle cx="10" cy="14.5" r="1.9" fill="currentColor"/></svg>
           <input id="speed" type="range" min="0" max="100" value="33" title="Speed (ticks per second)" aria-label="Speed" />
           <span id="speedLabel"></span>
         </div>
