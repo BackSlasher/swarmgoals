@@ -4,7 +4,7 @@
 // ticks run per second; it never reaches the simulation.
 
 import { hex32 } from "../engine/hash";
-import { World } from "../engine/world";
+import { World, type WorldCheckpoint } from "../engine/world";
 import type { LuaRuntime } from "../vm/types";
 import type { PauseInfo } from "../engine/types";
 import type { StepMode } from "../vm/types";
@@ -24,6 +24,10 @@ export const SNAPSHOT_INTERVAL_MS = 16;
 const SLICE_MS = 12;
 const INSPECT_INTERVAL_MS = 200;
 export const MAX_TPS = 10_000;
+/** Rewind checkpoints: first interval in ticks, and the memory budget. When the
+ *  checkpoints outgrow the budget, every other one is dropped and the interval doubles. */
+export const CHECKPOINT_INTERVAL = 25;
+export const CHECKPOINT_BUDGET_BYTES = 192 * 1024 * 1024;
 
 type LoadMsg = Extract<ToWorker, { type: "load" }>;
 
@@ -43,6 +47,9 @@ export class SimHost {
   private dirty = false;
   private loadSeq = 0;
   private breakpoints: number[] = [];
+  /** Rewind checkpoints of the current world, ascending by tick (Lua runtime only). */
+  private checkpoints: WorldCheckpoint[] = [];
+  private checkpointInterval = CHECKPOINT_INTERVAL;
 
   constructor(private readonly env: HostEnv) {}
 
@@ -109,6 +116,7 @@ export class SimHost {
     this.runtimeKind = msg.runtime;
     this.world = new World({ level: msg.level, seed: msg.seed, runtime, source: msg.source });
     this.world.setBreakpoints(this.breakpoints);
+    this.resetCheckpoints();
     this.send({ type: "ready", runtime: this.runtimeKind, droneCount: this.world.droneCount, seed: this.world.seed, loadErrors: this.world.loadErrors() });
     this.sendSnapshot();
     this.sendInspect();
@@ -258,8 +266,10 @@ export class SimHost {
     this.afterTicks(true);
   }
 
-  /** Rewind (or fast-forward) to the start of `target` by re-simulating from tick 0
-   *  with the same level, source and seed; forward targets just run on. */
+  /** Rewind (or fast-forward) to the state after `target` ticks. With checkpoints
+   *  (Lua runtime): restore the latest one at or before `target` and re-simulate
+   *  the rest. Without (mock runtime): rebuild the world and re-simulate from tick 0.
+   *  Forward targets reachable from the current state just run on. */
   private async rewind(target: number): Promise<void> {
     const load = this.lastLoad;
     let world = this.world;
@@ -268,26 +278,63 @@ export class SimHost {
     const fromTick = world.tick;
     target = Math.max(0, Math.floor(Number.isFinite(target) ? target : 0));
     const start = this.env.now();
-    let resimulated = 0;
-    if (target < world.tick || world.midTick) {
+    let checkpointTick: number | null = null;
+    const canRunOn = !world.midTick && world.tick <= target;
+    const cp = this.checkpoints.filter((c) => c.tick <= target).at(-1);
+    if (cp && !(canRunOn && world.tick >= cp.tick)) {
+      world.restore(cp);
+      checkpointTick = cp.tick;
+    } else if (!canRunOn) {
       const seq = this.loadSeq;
       const runtime = await this.env.createRuntime(load.runtime);
       if (seq !== this.loadSeq) return;
       world.dispose();
       world = this.world = new World({ level: load.level, seed: load.seed, runtime, source: load.source });
+      this.resetCheckpoints();
+      checkpointTick = 0;
     }
     // Re-simulate without breakpoints: they would only pause and resume.
     world.setBreakpoints([]);
-    while (world.tick < target && !world.outcome) {
-      world.step();
-      resimulated++;
-    }
+    const ticksBefore = world.tick;
+    while (world.tick < target && !world.outcome) world.step();
+    const resimulated = world.tick - ticksBefore;
     world.setBreakpoints(this.breakpoints);
     const ms = this.env.now() - start;
     this.state = world.outcome ? "ended" : world.tick === 0 ? "idle" : "paused";
     this.sendSnapshot();
-    this.send({ type: "rewound", tick: world.tick, fromTick, resimulated, ms });
+    this.send({ type: "rewound", tick: world.tick, fromTick, resimulated, ms, checkpointTick, checkpoints: this.checkpoints.length });
     this.sendInspect();
+  }
+
+  private resetCheckpoints(): void {
+    this.checkpoints = [];
+    this.checkpointInterval = CHECKPOINT_INTERVAL;
+    const world = this.world;
+    if (!world?.canCheckpoint) return;
+    world.onTickEnd = () => this.maybeCheckpoint();
+    this.maybeCheckpoint(); // tick 0
+  }
+
+  private maybeCheckpoint(): void {
+    const world = this.world;
+    if (!world || world.midTick || world.tick % this.checkpointInterval !== 0) return;
+    const t = world.tick;
+    const cps = this.checkpoints;
+    let i = cps.length;
+    while (i > 0 && cps[i - 1]!.tick > t) i--;
+    if (i > 0 && cps[i - 1]!.tick === t) return; // already have it (re-simulating after a rewind)
+    const cp = world.checkpoint();
+    if (!cp) return;
+    cps.splice(i, 0, cp);
+    let bytes = cps.reduce((n, c) => n + c.byteLength, 0);
+    while (bytes > CHECKPOINT_BUDGET_BYTES && cps.length > 1) {
+      this.checkpointInterval *= 2;
+      this.checkpoints = cps.filter((c) => c.tick % this.checkpointInterval === 0);
+      cps.length = 0;
+      cps.push(...this.checkpoints);
+      this.checkpoints = cps;
+      bytes = cps.reduce((n, c) => n + c.byteLength, 0);
+    }
   }
 
   private sendSnapshot(): void {

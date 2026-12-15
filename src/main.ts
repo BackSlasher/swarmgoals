@@ -98,7 +98,7 @@ const state = {
   pause: null as PauseInfo | null,
   /** Furthest tick reached since the last load: the timeline's end. */
   maxTick: 0,
-  lastRewind: null as { ms: number; resimulated: number } | null,
+  lastRewind: null as { ms: number; resimulated: number; checkpointTick: number | null } | null,
   /** Source and level of the world the worker is running. */
   loaded: { source: "", levelIndex: -1 },
   limits: null as { instructionBudget: number; memoryCap: number } | null,
@@ -140,7 +140,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       renderInspectorPanel();
       break;
     case "rewound":
-      state.lastRewind = { ms: m.ms, resimulated: m.resimulated };
+      state.lastRewind = { ms: m.ms, resimulated: m.resimulated, checkpointTick: m.checkpointTick };
       state.message = null;
       renderTimeline();
       break;
@@ -347,7 +347,9 @@ function renderTimeline(): void {
   const tick = state.snap?.tick ?? 0;
   scrub.max = String(Math.max(state.maxTick, tick));
   if (!state.scrubbing) scrub.value = String(tick);
-  const rw = state.lastRewind ? ` · last rewind ${state.lastRewind.resimulated} ticks in ${state.lastRewind.ms.toFixed(0)} ms` : "";
+  const lr = state.lastRewind;
+  const from = lr?.checkpointTick === null ? "" : ` from tick ${lr?.checkpointTick}`;
+  const rw = lr ? ` · rewind: ${lr.resimulated} ticks${from} in ${lr.ms.toFixed(0)} ms` : "";
   timelineLabel.textContent = `tick ${tick} / ${state.maxTick}${rw}`;
   $<HTMLButtonElement>("stepBack").disabled = tick === 0 && state.runState !== "break";
 }

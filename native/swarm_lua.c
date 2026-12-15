@@ -1533,3 +1533,16 @@ EMSCRIPTEN_KEEPALIVE int swarm_debug_info(Drone *d) {
   g_inspect_len = e.len;
   return 1;
 }
+
+/* ------------------------------------------------------------------------ */
+/* Checkpoints                                                               */
+/* ------------------------------------------------------------------------ */
+
+/* End of the used part of linear memory (static data, stack and heap: the
+ * current program break). Linear memory [0, end) holds every drone's state,
+ * so copying it, and later copying it back while no wasm code is running, is
+ * a complete checkpoint of all VMs in this module (src/vm/index.ts
+ * Runtime.snapshot/restore). */
+extern void *sbrk(intptr_t increment); /* not <unistd.h>: its R_OK clashes with ours */
+
+EMSCRIPTEN_KEEPALIVE double swarm_heap_end(void) { return (double)(uintptr_t)sbrk(0); }

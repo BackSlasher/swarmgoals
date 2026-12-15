@@ -190,3 +190,46 @@ describe("debugger determinism (real Lua)", () => {
     w.dispose();
   });
 });
+
+describe("World checkpoints (real Lua)", () => {
+  it("restore() returns to exactly the checkpointed state, repeatedly, and from mid-tick", async () => {
+    const level = { ...gatherLevel(20), goal: undefined };
+    const w = await makeWorld(level, 9);
+    w.run(10);
+    const cp = w.checkpoint()!;
+    expect(cp.tick).toBe(10);
+    const at10 = fingerprint(w);
+    w.run(15);
+    const at25 = fingerprint(w);
+    w.restore(cp);
+    expect(fingerprint(w)).toEqual(at10);
+    w.run(15);
+    expect(fingerprint(w)).toEqual(at25);
+    // from a mid-tick pause with a drone suspended inside step()
+    w.setBreakpoints([131, 41]);
+    for (let k = 0; k < 30 && w.advance().kind !== "paused"; k++);
+    expect(w.midTick).toBe(true);
+    w.restore(cp);
+    expect(w.midTick).toBe(false);
+    expect(w.paused).toBeNull();
+    expect(w.breakpoints).toEqual([]);
+    expect(fingerprint(w)).toEqual(at10);
+    w.run(15);
+    expect(fingerprint(w)).toEqual(at25);
+    // a straight run from scratch agrees
+    const fresh = await makeWorld(level, 9);
+    fresh.run(25);
+    expect(fresh.hashState()).toBe(at25.hash);
+  });
+
+  it("refuses foreign checkpoints and mid-tick checkpoints", async () => {
+    const level = { ...gatherLevel(5), goal: undefined };
+    const a = await makeWorld(level, 1);
+    const b = await makeWorld(level, 1);
+    const cp = a.checkpoint()!;
+    expect(() => b.restore(cp)).toThrow(/another world/);
+    a.setBreakpoints([34]);
+    a.advance();
+    expect(() => a.checkpoint()).toThrow(/tick boundary/);
+  });
+});

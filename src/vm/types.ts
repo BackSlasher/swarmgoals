@@ -149,9 +149,22 @@ export interface DroneVMOptions {
   host: HostBridge;
 }
 
+/** Opaque copy of a runtime's VM state (M2 rewind checkpoints). */
+export interface RuntimeSnapshot {
+  /** Memory it holds, for checkpoint budgeting. */
+  readonly byteLength: number;
+}
+
 /** One LuaRuntime per worker: owns the wasm module; creates many DroneVMs. */
 export interface LuaRuntime {
   createDroneVM(opts: DroneVMOptions): DroneVM;
+  /** Optional (M2 rewind): capture the state of every DroneVM this runtime hosts.
+   *  Call only while no VM call is in progress. */
+  snapshot?(): RuntimeSnapshot;
+  /** Put every VM back into the state of `snapshot`. Valid only while exactly the
+   *  same VMs exist as when it was taken (none created or disposed since);
+   *  throws otherwise. Afterwards the VMs behave exactly as they did then. */
+  restore?(snapshot: RuntimeSnapshot): void;
 }
 
 /** Implemented by src/vm/index.ts. Works in browsers, workers and Node (for tests/benchmarks). */

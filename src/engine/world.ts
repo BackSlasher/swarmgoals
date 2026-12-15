@@ -2,7 +2,7 @@
 // no Math.random. Drone index i has id i + 1 and is always processed in index order.
 
 import { HostError } from "../vm/types";
-import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepMode, StepResult } from "../vm/types";
+import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "../vm/types";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
@@ -25,6 +25,34 @@ import type {
 
 /** Result of World.advance()/resume(): the tick ended, or a drone paused mid-tick. */
 export type AdvanceResult = { kind: "tick"; outcome: RunOutcome | null } | { kind: "paused"; pause: PauseInfo };
+
+/** A complete copy of a World at a tick boundary (see World.checkpoint). Opaque. */
+export interface WorldCheckpoint {
+  readonly tick: number;
+  /** Approximate memory held (dominated by the VM memory copy). */
+  readonly byteLength: number;
+}
+
+interface CheckpointData extends WorldCheckpoint {
+  owner: World;
+  js: Record<string, unknown>;
+  vm: RuntimeSnapshot;
+}
+
+/** Deep copy of plain simulation data. Frozen objects (inboxes, broadcast values)
+ *  are immutable and shared; `keep` objects (VMs, the runtime, the level) are
+ *  shared by reference; functions are shared. Class instances keep their prototype. */
+function cloneState(v: unknown, keep: (o: object) => boolean): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (keep(v) || Object.isFrozen(v)) return v;
+  if (ArrayBuffer.isView(v)) return (v as unknown as { slice(): unknown }).slice();
+  if (Array.isArray(v)) return v.map((x) => cloneState(x, keep));
+  if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, cloneState(x, keep)]));
+  if (v instanceof Set) return new Set([...v].map((x) => cloneState(x, keep)));
+  const out = Object.create(Object.getPrototypeOf(v) as object) as Record<string, unknown>;
+  for (const k of Object.keys(v)) out[k] = cloneState((v as Record<string, unknown>)[k], keep);
+  return out;
+}
 
 export interface WorldOptions {
   level: LevelConfig;
@@ -122,6 +150,7 @@ function clampByte(v: number): number {
 
 export class World implements HostBridge {
   readonly level: NormalizedLevel;
+  private readonly runtime: LuaRuntime;
   readonly seed: number;
   /** Number of completed ticks. Tick numbers start at 1. */
   tick = 0;
@@ -142,6 +171,7 @@ export class World implements HostBridge {
   constructor(opts: WorldOptions) {
     this.level = normalizeLevel(opts.level);
     this.seed = opts.seed >>> 0;
+    this.runtime = opts.runtime;
     this.maxLinks = opts.maxLinks ?? 4000;
     const { grid, config } = this.level;
     const rng = Xoshiro128ss.fromSeed(this.seed);
@@ -312,6 +342,9 @@ export class World implements HostBridge {
    *  ran off the end of its step(), so stepping continues in its next tick. */
   private follow: number | null = null;
 
+  /** Called after every completed tick, at the tick boundary (SimHost takes rewind checkpoints here). */
+  onTickEnd: (() => void) | null = null;
+
   /** Where the simulation is paused mid-tick, or null. */
   get paused(): PauseInfo | null {
     if (!this.pausedAt) return null;
@@ -368,6 +401,45 @@ export class World implements HostBridge {
       this.stepping = i;
       this.steppingFromFollow = fromFollow;
     }
+  }
+
+  // ---------------------------------------------------------------- checkpoints (M2 rewind)
+
+  /** True if checkpoint() works: the runtime can snapshot its VMs (the Lua runtime can, the mock cannot). */
+  get canCheckpoint(): boolean {
+    return !!(this.runtime.snapshot && this.runtime.restore);
+  }
+
+  /** Capture the whole simulation, JS state and VM memory, at a tick boundary.
+   *  Null if the runtime cannot snapshot. The JS state is copied generically
+   *  (every own field), so fields added later are included automatically as
+   *  long as they hold plain data. */
+  checkpoint(): WorldCheckpoint | null {
+    if (this.inTick) throw new Error("World.checkpoint: only at a tick boundary");
+    if (!this.runtime.snapshot || !this.runtime.restore) return null;
+    const vm = this.runtime.snapshot();
+    const keep = this.keepByReference();
+    const js: Record<string, unknown> = {};
+    for (const k of Object.keys(this)) js[k] = cloneState((this as unknown as Record<string, unknown>)[k], keep);
+    const cp: CheckpointData = { tick: this.tick, byteLength: vm.byteLength + 200 * this.drones.length, owner: this, js, vm };
+    return cp;
+  }
+
+  /** Go back (or forward) to a checkpoint taken from this World. Works mid-tick too:
+   *  the partial tick is discarded. Breakpoints revert to those of the checkpoint. */
+  restore(checkpoint: WorldCheckpoint): void {
+    const cp = checkpoint as CheckpointData;
+    if (cp.owner !== this) throw new Error("World.restore: checkpoint belongs to another world");
+    this.runtime.restore!(cp.vm);
+    const keep = this.keepByReference();
+    const self = this as unknown as Record<string, unknown>;
+    for (const k of Object.keys(cp.js)) self[k] = cloneState(cp.js[k], keep);
+  }
+
+  private keepByReference(): (o: object) => boolean {
+    const shared = new Set<object>([this.runtime, this.level]);
+    for (const d of this.drones) shared.add(d.vm);
+    return (o) => shared.has(o);
   }
 
   /** Phase 2, resumable. `breaks`: return on a VM pause instead of resuming it. */
@@ -430,7 +502,9 @@ export class World implements HostBridge {
       }
     }
     this.inTick = null;
-    return { kind: "tick", outcome: this.finishTick(t.toX, t.toY) };
+    const outcome = this.finishTick(t.toX, t.toY);
+    this.onTickEnd?.();
+    return { kind: "tick", outcome };
   }
 
   /** Returns true when the drone's intent should be applied this tick. */

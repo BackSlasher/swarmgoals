@@ -69,8 +69,9 @@ export type FromWorker =
   // ---- M2 debugger
   /** The simulation paused mid-tick (state "break"); follows the snapshot. */
   | { v: number; type: "debugPaused"; pause: PauseInfo }
-  /** A rewind finished: now at `tick`; `resimulated` ticks were re-run in `ms`. */
-  | { v: number; type: "rewound"; tick: number; fromTick: number; resimulated: number; ms: number }
+  /** A rewind finished: now at `tick`; `resimulated` ticks were re-run in `ms`, starting
+   *  from the checkpoint at `checkpointTick` (0 = rebuilt from scratch; null = ran on from the current state). */
+  | { v: number; type: "rewound"; tick: number; fromTick: number; resimulated: number; ms: number; checkpointTick: number | null; checkpoints: number }
   | { v: number; type: "error"; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

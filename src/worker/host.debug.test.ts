@@ -133,10 +133,44 @@ describe("SimHost rewind", () => {
       expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 20));
       // fast-forward without rebuilding
       await host.handle(toWorker({ type: "rewind", tick: 30 }));
-      expect(last(out, "rewound")).toMatchObject({ tick: 30, fromTick: 20, resimulated: 10 });
+      // mock: runs on from 20; lua: restores the checkpoint at 25 (taken on the way to 40)
+      expect(last(out, "rewound")).toMatchObject(kind === "mock" ? { tick: 30, fromTick: 20, resimulated: 10, checkpointTick: null } : { tick: 30, fromTick: 20, resimulated: 5, checkpointTick: 25 });
       expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 30));
     });
   }
+
+  it("lua: rewinds restore checkpoints, so address-dependent scripts rewind exactly", async () => {
+    // pairs() order over table keys depends on heap addresses; a rebuilt World in a
+    // reused heap would not reproduce it, a restored checkpoint does.
+    const src = [
+      "function step()",
+      "  local set, order = {}, {}",
+      "  for i = 1, 12 do set[{n = i}] = i end",
+      "  for _, v in pairs(set) do order[#order + 1] = v end",
+      "  log(table.concat(order, ','))",
+      "  junk = {}",
+      "end",
+    ].join("\n");
+    const { env: e, out } = env("lua");
+    const host = new SimHost(e);
+    await host.handle(toWorker({ type: "load", level: level(), source: src, seed: 4, runtime: "lua" }));
+    const seen = new Map<number, { hash: string; log: string[] }>();
+    await host.handle(toWorker({ type: "inspect", droneId: 3 }));
+    for (let k = 0; k < 60; k++) {
+      await host.handle(toWorker({ type: "step" }));
+      const tick = lastSnap(out).snapshot.tick;
+      seen.set(tick, { hash: lastSnap(out).hash, log: last(out, "inspectResult")!.drone!.log.map((l) => l.text) });
+    }
+    expect(new Set(seen.get(60)!.log).size).toBeGreaterThan(1);
+    for (const T of [7, 33, 50, 26, 60, 1]) {
+      await host.handle(toWorker({ type: "rewind", tick: T }));
+      const r = last(out, "rewound")!;
+      expect(r.checkpointTick).toBe(Math.floor(T / 25) * 25);
+      expect(r.resimulated).toBe(T % 25);
+      expect(lastSnap(out).hash).toBe(seen.get(T)!.hash);
+      expect(last(out, "inspectResult")!.drone!.log.map((l) => l.text)).toEqual(seen.get(T)!.log);
+    }
+  });
 
   it("rewinding from a mid-tick break restarts that tick", async () => {
     const { env: e, out } = env("lua");

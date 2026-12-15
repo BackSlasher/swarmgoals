@@ -18,6 +18,7 @@ import {
   type LuaRuntime,
   type LuaValue,
   type LocalVar,
+  type RuntimeSnapshot,
   type StackFrame,
   type StepMode,
   type StepResult,
@@ -250,6 +251,12 @@ function toInt(v: number, what: string): number {
   return Math.trunc(v);
 }
 
+interface WasmSnapshot extends RuntimeSnapshot {
+  bytes: Uint8Array;
+  handles: string;
+  nextHandle: number;
+}
+
 class Runtime implements LuaRuntime {
   readonly mod: LuaWasmModule;
   private readonly drones = new Map<number, Drone>();
@@ -281,6 +288,25 @@ class Runtime implements LuaRuntime {
 
   forget(handle: number): void {
     this.drones.delete(handle);
+  }
+
+  /** Copy linear memory up to the program break: every drone's Lua state, the
+   *  allocator's state and the glue's buffers. */
+  snapshot(): RuntimeSnapshot {
+    const end = this.mod._swarm_heap_end();
+    const snap: WasmSnapshot = { byteLength: end, bytes: this.mod.HEAPU8.slice(0, end), handles: [...this.drones.keys()].join(","), nextHandle: this.nextHandle };
+    return snap;
+  }
+
+  restore(snapshot: RuntimeSnapshot): void {
+    const s = snapshot as WasmSnapshot;
+    if (!(s.bytes instanceof Uint8Array)) throw new Error("LuaRuntime.restore: not a snapshot of this runtime");
+    if (s.handles !== [...this.drones.keys()].join(",") || s.nextHandle !== this.nextHandle) {
+      throw new Error("LuaRuntime.restore: drones were created or disposed since the snapshot");
+    }
+    // Memory never shrinks, so the snapshot always fits. Bytes past its end are
+    // beyond the restored program break: unused until the allocator reuses them.
+    this.mod.HEAPU8.set(s.bytes, 0);
   }
 
   /** Read the Result record written by the last swarm_* call. */
