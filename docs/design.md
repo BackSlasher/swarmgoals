@@ -55,7 +55,7 @@ A possible framing is a swarm-robotics contractor taking jobs from different cli
 - The opponent AI is written in the **same Lua API**, which dogfoods the API and keeps matches deterministic.
 - Possible long tail after launch: async PvP between player solutions, Screeps-style, where every match is a replay.
 
-These are candidates. Any of them may be cut, merged or reordered.
+These are candidates. Any of them may be cut, merged or reordered. The draft level-by-level progression for all three acts, with the engine backlog it implies, is in [levels-plan.md](levels-plan.md).
 
 ## 4. Robots, programs and groups
 
