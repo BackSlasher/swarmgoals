@@ -92,7 +92,7 @@ Each level sets a spawn mode:
 |---|---|
 | Platform | Browser |
 | Game code | TypeScript |
-| Player language | Lua 5.4: the stock C source built to wasm with Emscripten **by us** (wasmoon only if it exposes the hooks we need) |
+| Player language | Lua 5.4 (5.4.9): the stock C source built to wasm with Emscripten **by us**. Stay on 5.4 for now and evaluate 5.5 before a public release; switching mostly touches `native/`. Idea for beginners: a sandbox mode that rejects reads and writes of undeclared globals after `init()`, which catches typos. |
 | Isolation | One `lua_State` per robot |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
 | World model | **Integer grid** for every chassis. Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
