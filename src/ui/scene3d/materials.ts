@@ -146,7 +146,7 @@ export function tileMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: AdditiveBlending,
+    blending: NormalBlending, // over the purple floor, additive would wash lime and yellow out to white
     vertexShader: /* glsl */ `
       attribute vec3 aColor;
       attribute float aFilled;
@@ -177,7 +177,7 @@ export function tileMaterial(): ShaderMaterial {
         float held = line + 0.42 + glow * 0.35;
         float pad = line + 0.04 + glow * 0.2;  // aFilled < 0: launch pad slot, a solid neon outline
         float a = vFilled < 0.0 ? pad : mix(waiting, held, vFilled);
-        gl_FragColor = vec4(vColor * a, 1.0);
+        gl_FragColor = vec4(vColor, clamp(a, 0.0, 1.0));
       }
     `,
   });
