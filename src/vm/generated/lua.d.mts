@@ -1,0 +1,29 @@
+// Hand-written types for the Emscripten output (lua.mjs, built by
+// native/build.sh). Keep in sync with EXPORTS in that script.
+
+export interface LuaWasmModule {
+  HEAPU8: Uint8Array;
+  _swarm_new(handle: number, memCap: number, seed: number, budget: number, yieldMode: number): number;
+  _swarm_free(drone: number): void;
+  _swarm_load(drone: number, src: number, len: number, name: number): number;
+  _swarm_step(drone: number): number;
+  _swarm_set_line_pause(drone: number, on: number): void;
+  _swarm_inspect(drone: number): number;
+  _swarm_inspect_ptr(): number;
+  _swarm_inspect_len(): number;
+  _swarm_mem(drone: number): number;
+  _swarm_result(): number;
+  _swarm_res_reserve(n: number): number;
+  _malloc(n: number): number;
+  _free(ptr: number): void;
+}
+
+export interface LuaWasmModuleArgs {
+  /** Called synchronously from wasm for every host-API call. */
+  swarmHostCall(handle: number, op: number, argsPtr: number, argsLen: number): number;
+  wasmBinary?: ArrayBuffer | Uint8Array;
+  locateFile?(path: string, prefix: string): string;
+}
+
+declare function createLuaModule(args: LuaWasmModuleArgs): Promise<LuaWasmModule>;
+export default createLuaModule;

@@ -189,5 +189,35 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
    - a line hook can pause and resume a drone mid-`step`
    - time per tick at 20, 100 and 500 robots
 
+**Status: done (2026-12-15).** `test/integration/m1.test.ts` runs the checks with real Lua.
+- Lua 5.4.9, built with `emscripten/emsdk:7.0.5` in podman (`native/build.sh`), with byte-identical rebuilds. The built wasm is committed in `src/vm/generated/`.
+- `gather.lua` and `firefly.lua` reach their goals on every seed tested. In the browser, gather reaches its goal at tick 29.
+- An infinite loop costs exactly one budget event per drone per tick, and the run continues. Memory hogs die cleanly at the cap.
+- The state hash after 1,000 ticks is identical for the same seed and differs between seeds.
+- The line pause works, and stepping into called functions works too (VM tests).
+- The budget is exact to one instruction. Instruction counts are the same with and without the debugger.
+- Maths runs in wasm (musl libm, not JS `Math`) and is bit-identical between V8 and JavaScriptCore.
+- Performance with real Lua running `gather.lua` (Node):
+
+  | Robots | ms per tick |
+  |---|---|
+  | 20 | 0.6 |
+  | 100 | 6.2 |
+  | 500 | 38 |
+
+  The VM microbenchmark (8 neighbours, trivial step) runs at about 10 µs per drone. Gather's cost is dominated by marshalling `neighbors()`: with range 4 there are many neighbours, each with a `data` table. 500 robots fit into 20 ticks per second, but with little headroom; optimising this comes later.
+- **Known gaps:**
+  - The sign of NaN may differ between CPUs, so `tostring(0/0)` could differ.
+  - `pairs()` order over table or function keys depends on heap addresses.
+  - Lua patterns can use CPU without counting instructions; this needs a patch to `lstrlib.c`.
+  - Not yet tested in Firefox or Safari.
+  - The glue reads and writes some Lua internals to work around two hook-yield problems in 5.4.9; see `native/swarm_lua.c`.
+- **Spike decisions awaiting review:**
+  - Drone ids start at 1.
+  - Fried drones appear in `neighbors()`, with empty data.
+  - In yield budget mode, a pending move applies on the tick `step()` completes.
+  - `random_in_zone` spawns have an opt-in `connected` flag that redraws them deterministically until the swarm starts comm-connected.
+  - The sandbox removes `warn`, `utf8` and `string.dump`, and `setmetatable` rejects `__gc`.
+
 ### M2
 A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.

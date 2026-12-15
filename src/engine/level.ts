@@ -108,6 +108,30 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
 }
 
 /** Place config.droneCount drones. Deterministic from rng. Result index i = drone index i. */
+const MAX_SPAWN_ATTEMPTS = 1000;
+
+/** True when every cell can reach every other through hops of Chebyshev distance <= range. */
+export function commConnected(cells: Cell[], range: number): boolean {
+  if (cells.length === 0) return true;
+  const seen = new Uint8Array(cells.length);
+  const queue = [0];
+  seen[0] = 1;
+  let reached = 1;
+  while (queue.length > 0) {
+    const a = cells[queue.pop()!]!;
+    for (let j = 0; j < cells.length; j++) {
+      if (seen[j]) continue;
+      const b = cells[j]!;
+      if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= range) {
+        seen[j] = 1;
+        reached++;
+        queue.push(j);
+      }
+    }
+  }
+  return reached === cells.length;
+}
+
 export function placeSpawns(level: NormalizedLevel, rng: Xoshiro128ss): Cell[] {
   const { config, grid, blocked } = level;
   const n = config.droneCount;
@@ -139,14 +163,22 @@ export function placeSpawns(level: NormalizedLevel, rng: Xoshiro128ss): Cell[] {
     const candidates: number[] = [];
     for (let i = 0; i < mark.length; i++) if (mark[i]) candidates.push(i);
     if (candidates.length < n) throw new LevelError(`spawn zones have ${candidates.length} free cells for ${n} drones`);
-    // Partial Fisher-Yates: the first n entries become the picks.
-    for (let k = 0; k < n; k++) {
-      const j = k + rng.nextInt(candidates.length - k);
-      const t = candidates[k]!;
-      candidates[k] = candidates[j]!;
-      candidates[j] = t;
+    const draw = (): Cell[] => {
+      // Partial Fisher-Yates: the first n entries become the picks.
+      for (let k = 0; k < n; k++) {
+        const j = k + rng.nextInt(candidates.length - k);
+        const t = candidates[k]!;
+        candidates[k] = candidates[j]!;
+        candidates[j] = t;
+      }
+      return candidates.slice(0, n).map((i) => grid.cellOf(i));
+    };
+    if (!spawn.connected) return draw();
+    for (let attempt = 0; attempt < MAX_SPAWN_ATTEMPTS; attempt++) {
+      const cells = draw();
+      if (commConnected(cells, config.comm.range)) return cells;
     }
-    return candidates.slice(0, n).map((i) => grid.cellOf(i));
+    throw new LevelError(`could not place a comm-connected swarm in ${MAX_SPAWN_ATTEMPTS} attempts; make the spawn zone denser`);
   }
   throw new LevelError(`unknown spawn mode ${(spawn as { mode: string }).mode}`);
 }

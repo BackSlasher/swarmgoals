@@ -67,3 +67,6 @@ export function toWorker(body: ToWorkerBody): ToWorker {
 export function fromWorker(body: FromWorkerBody): FromWorker {
   return { v: PROTOCOL_VERSION, ...body } as FromWorker;
 }
+
+/** Runtime the UI selects on startup. Lives here (not in runtime.ts) so the main thread doesn't bundle the wasm. */
+export const DEFAULT_RUNTIME: RuntimeKind = "lua";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HostError } from "../vm/types";
-import { LevelError, normalizeLevel, placeSpawns } from "./level";
+import { commConnected, LevelError, normalizeLevel, placeSpawns } from "./level";
 import { DEFAULT_VM_LIMITS, fireflyLevel, gatherLevel } from "./levels";
 import { MOCK_PROGRAMS } from "./mockprograms";
 import { MockBudgetExceeded, MockLuaRuntime, MockOutOfMemory, type MockApi, type MockProgram } from "./mockvm";
@@ -50,6 +50,31 @@ describe("level validation", () => {
 });
 
 describe("spawn placement", () => {
+  it("connected: true only yields comm-connected swarms, deterministically", () => {
+    const sparse = (seed: number, connected: boolean): Cell[] =>
+      placeSpawns(
+        normalizeLevel({
+          ...level([]),
+          droneCount: 8,
+          comm: { range: 2, latency: 1 },
+          spawn: { mode: "random_in_zone", zones: [{ x: 0, y: 0, w: 14, h: 14 }], connected },
+        }),
+        Xoshiro128ss.fromSeed(seed),
+      );
+    let unconnectedSeen = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      if (!commConnected(sparse(seed, false), 2)) unconnectedSeen++;
+      const cells = sparse(seed, true);
+      expect(commConnected(cells, 2)).toBe(true);
+      expect(cells).toEqual(sparse(seed, true));
+    }
+    expect(unconnectedSeen).toBeGreaterThan(0); // the option actually matters here
+  });
+  it("commConnected uses Chebyshev hops", () => {
+    expect(commConnected([{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 4, y: 0 }], 2)).toBe(true);
+    expect(commConnected([{ x: 0, y: 0 }, { x: 3, y: 0 }], 2)).toBe(false);
+  });
+
   const zoned = (seed: number, n = 30): Cell[] => {
     const cfg: LevelConfig = {
       ...level([]),

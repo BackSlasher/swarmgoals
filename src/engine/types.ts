@@ -20,7 +20,12 @@ export interface Rect {
 
 export type SpawnConfig =
   | { mode: "fixed"; cells: Cell[] }
-  | { mode: "random_in_zone"; zones: Rect[] };
+  | {
+      mode: "random_in_zone";
+      zones: Rect[];
+      /** Redraw (deterministically) until every drone can reach every other through comm range. */
+      connected?: boolean;
+    };
 
 export type MoveMode = "4way" | "8way";
 

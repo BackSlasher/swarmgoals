@@ -8,7 +8,7 @@ import { fireflyLevel, gatherLevel, sandboxLevel } from "./engine/levels";
 import type { LevelConfig, WorldSnapshot } from "./engine/types";
 import { describeOutcome, formatInspect } from "./ui/inspector";
 import { GridRenderer } from "./ui/renderer";
-import { type FromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorkerBody, toWorker } from "./worker/protocol";
+import { DEFAULT_RUNTIME, type FromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorkerBody, toWorker } from "./worker/protocol";
 
 const LEVELS: { label: string; make: () => LevelConfig; program: string; script: string }[] = [
   { label: "Gather (20)", make: () => gatherLevel(20), program: "gather", script: "gather" },
@@ -38,6 +38,7 @@ const scriptNote = $<HTMLSpanElement>("scriptNote");
 for (const [i, l] of LEVELS.entries()) levelSel.add(new Option(l.label, String(i)));
 for (const p of PROGRAMS) programSel.add(new Option(p, p));
 for (const s of Object.keys(SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
+runtimeSel.value = DEFAULT_RUNTIME;
 
 const renderer = new GridRenderer(canvas);
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
