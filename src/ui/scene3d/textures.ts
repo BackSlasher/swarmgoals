@@ -2,6 +2,7 @@
 // "SOLVED!" floor sign. Built once per renderer.
 
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter } from "three";
+import { animalAtlas } from "../animals";
 
 const FONT_STACK = `"Fredoka", "Outfit", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif`;
 
@@ -70,5 +71,16 @@ export function solvedTexture(text = "SOLVED!"): CanvasTexture {
   const t = new CanvasTexture(out);
   t.minFilter = LinearMipmapLinearFilter;
   t.anisotropy = 4;
+  return t;
+}
+
+/** The animal stickers (src/ui/animals.ts) as a texture. */
+export function animalTexture(): CanvasTexture {
+  const t = new CanvasTexture(animalAtlas()!);
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.anisotropy = 4;
+  t.premultiplyAlpha = false;
   return t;
 }

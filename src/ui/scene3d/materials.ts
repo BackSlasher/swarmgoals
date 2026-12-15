@@ -430,3 +430,44 @@ export function decalMaterial(map: Texture): ShaderMaterial {
 export function setVec(u: { value: unknown }, hex: string): void {
   (u.value as Vector3).set(...rgb01(hex));
 }
+
+/**
+ * Animal stickers from the animal atlas (src/ui/animals.ts): toppers on drones,
+ * place cards and faint icons on assigned tiles. aIcon = slot index; aColor =
+ * rgb tint (multiplied) and alpha. Slots are `cols` x `rows`, left to right, top to bottom.
+ */
+export function iconMaterial(atlas: Texture, cols: number, rows: number, depthTest = true): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest,
+    blending: NormalBlending,
+    side: DoubleSide,
+    uniforms: { uAtlas: { value: atlas }, uGrid: { value: [cols, rows] } },
+    vertexShader: /* glsl */ `
+      attribute float aIcon;
+      attribute vec4 aColor;
+      uniform vec2 uGrid;
+      varying vec2 vUv;
+      varying vec4 vColor;
+      void main() {
+        float col = mod(aIcon, uGrid.x);
+        float row = floor(aIcon / uGrid.x);
+        vUv = vec2((col + uv.x) / uGrid.x, 1.0 - (row + 1.0 - uv.y) / uGrid.y);
+        vColor = aColor;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uAtlas;
+      varying vec2 vUv;
+      varying vec4 vColor;
+      void main() {
+        vec4 t = texture2D(uAtlas, vUv);
+        float a = t.a * vColor.a;
+        if (a <= 0.02) discard;
+        gl_FragColor = vec4(t.rgb * vColor.rgb, a);
+      }
+    `,
+  });
+}

@@ -80,6 +80,15 @@ describe("level registry", () => {
     kfs.forEach((k, i) => expect(slotKeys(frames[i]!)).toEqual(cellsOf(k.predicate).map((c) => key(c, c.color)).sort()));
   });
 
+  it("Crossing paths assigns every pixel to the drone whose plan entry it is (binding)", () => {
+    const l = levelById("crossing-paths")!;
+    const cells = (l.config.goal!.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
+    const plan = l.config.plan as unknown as { x: number; y: number }[];
+    expect(cells.map((c) => c.drone)).toEqual(plan.map((_, i) => i + 1));
+    cells.forEach((c) => expect({ x: c.x, y: c.y }).toEqual({ x: plan[c.drone! - 1]!.x, y: plan[c.drone! - 1]!.y }));
+    expect(l.hints!.join(" ")).not.toMatch(/any drone may fill/i);
+  });
+
   it("validation names the file and the problem", () => {
     const good = JSON.parse(JSON.stringify(levelById("first-light")!));
     expect(() => validateLevelFile({ ...good, id: "Bad Id" }, "x.json")).toThrow(/x\.json: id/);

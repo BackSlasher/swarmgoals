@@ -8,10 +8,13 @@
 //   keyframe is a checkpoint. A plain goal is a sequence of one.
 // - Fried and memory-dead drones are ignored by every predicate (they are
 //   obstacles, not performers); a target cell occupied by one is not filled.
+// - A picture cell with a `drone` id (assigned cell) is filled only by that
+//   drone; a wrong drone there does not count (and must be dark, like any
+//   drone that fills no cell).
 //
 // Pure functions over a read-only view of the world: no clocks, no randomness.
 
-import type { GoalConfig, GoalPredicate, GoalState, PictureCell, Rect, RGB } from "./types";
+import type { GoalConfig, GoalPredicate, GoalState, PictureCell, Rect, RGB, WrongDrone } from "./types";
 
 export class GoalError extends Error {}
 
@@ -65,6 +68,7 @@ function validatePredicate(p: GoalPredicate, width: number, height: number, wher
     case "picture": {
       if (!Array.isArray(p.cells) || p.cells.length === 0) throw new GoalError(`${where}: picture needs at least one cell`);
       const seen = new Set<number>();
+      const assigned = new Set<number>();
       for (const c of p.cells) {
         if (!isInt(c.x) || !isInt(c.y) || c.x < 0 || c.y < 0 || c.x >= width || c.y >= height) {
           throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}) is off the map`);
@@ -73,6 +77,11 @@ function validatePredicate(p: GoalPredicate, width: number, height: number, wher
         if (seen.has(k)) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}) is listed twice`);
         seen.add(k);
         checkColor(c.color, `${where} cell (${c.x}, ${c.y})`);
+        if (c.drone !== undefined) {
+          if (!isInt(c.drone) || c.drone < 1) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}): drone must be a drone id (a positive integer)`);
+          if (assigned.has(c.drone)) throw new GoalError(`${where}: drone ${c.drone} is assigned to two picture cells`);
+          assigned.add(c.drone);
+        }
       }
       if (p.tolerance !== undefined && (!isInt(p.tolerance) || p.tolerance < 0 || p.tolerance > 255)) {
         throw new GoalError(`${where}: tolerance must be an integer 0-255`);
@@ -131,30 +140,62 @@ function inRect(x: number, y: number, r: Rect): boolean {
   return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
-/** Picture: every target cell holds a live drone showing (about) its colour;
- *  every other live drone inside the frame (default: the whole map) is dark. */
-function evalPicture(p: Extract<GoalPredicate, { type: "picture" }>, v: GoalView, live: number[]): boolean {
+/** How far a picture is from being met. */
+export interface PictureProgress {
+  met: boolean;
+  /** Target cells holding the right drone (if assigned) showing (about) the right colour. */
+  filled: number;
+  /** Assigned cells held by another live drone (capped at MAX_WRONG_REPORTED). */
+  wrongDrone: WrongDrone[];
+}
+
+export const MAX_WRONG_REPORTED = 16;
+
+/** Picture: every target cell holds a live drone showing (about) its colour, and
+ *  the assigned drone where the cell names one; every other live drone inside the
+ *  frame (default: the whole map) is dark. A drone on someone else's cell is
+ *  "other": it must be dark too. */
+export function pictureProgress(p: Extract<GoalPredicate, { type: "picture" }>, v: GoalView, live: number[]): PictureProgress {
   const occupant = new Map<number, number>();
   for (const i of live) occupant.set(v.ys[i]! * v.width + v.xs[i]!, i);
   const tol = p.tolerance ?? DEFAULT_COLOR_TOLERANCE;
   const used = new Set<number>();
+  let filled = 0;
+  const wrongDrone: WrongDrone[] = [];
   for (const c of p.cells) {
     const i = occupant.get(c.y * v.width + c.x);
-    if (i === undefined || !colorMatches(v.led(i), c.color, tol)) return false;
+    if (i === undefined) continue;
+    if (c.drone !== undefined && i + 1 !== c.drone) {
+      if (wrongDrone.length < MAX_WRONG_REPORTED) wrongDrone.push({ x: c.x, y: c.y, want: c.drone, have: i + 1 });
+      continue;
+    }
+    if (!colorMatches(v.led(i), c.color, tol)) continue;
     used.add(i);
+    filled++;
   }
-  const darkMax = p.darkMax ?? DEFAULT_DARK_MAX;
-  for (const i of live) {
-    if (used.has(i)) continue;
-    if (p.frame && !inRect(v.xs[i]!, v.ys[i]!, p.frame)) continue;
-    if (!isDark(v.led(i), darkMax)) return false;
+  let met = filled === p.cells.length;
+  if (met) {
+    const darkMax = p.darkMax ?? DEFAULT_DARK_MAX;
+    for (const i of live) {
+      if (used.has(i)) continue;
+      if (p.frame && !inRect(v.xs[i]!, v.ys[i]!, p.frame)) continue;
+      if (!isDark(v.led(i), darkMax)) {
+        met = false;
+        break;
+      }
+    }
   }
-  return true;
+  return { met, filled, wrongDrone };
+}
+
+function livingIndices(v: GoalView): number[] {
+  const live: number[] = [];
+  for (let i = 0; i < v.n; i++) if (v.alive(i)) live.push(i);
+  return live;
 }
 
 export function evalPredicate(p: GoalPredicate, v: GoalView): boolean {
-  const live: number[] = [];
-  for (let i = 0; i < v.n; i++) if (v.alive(i)) live.push(i);
+  const live = livingIndices(v);
   if (live.length === 0) return false;
   switch (p.type) {
     case "cluster": {
@@ -179,7 +220,7 @@ export function evalPredicate(p: GoalPredicate, v: GoalView): boolean {
     case "connected":
       return v.commConnected(live);
     case "picture":
-      return evalPicture(p, v, live);
+      return pictureProgress(p, v, live).met;
     case "sequence":
       throw new GoalError("evalPredicate: a sequence is tracked by GoalTracker, not evaluated directly");
   }
@@ -195,6 +236,8 @@ export class GoalTracker {
   private heldFor = 0;
   private met = false;
   private readonly reached: number[] = [];
+  /** Picture keyframes: progress at the last evaluation. */
+  private progress: PictureProgress | null = null;
 
   constructor(goal: GoalConfig) {
     this.frames = keyframesOf(goal);
@@ -208,7 +251,14 @@ export class GoalTracker {
   update(v: GoalView, tick: number): boolean {
     if (this.done) return false;
     const f = this.frames[this.k]!;
-    this.met = evalPredicate(f.predicate, v);
+    if (f.predicate.type === "picture") {
+      const live = livingIndices(v);
+      this.progress = live.length ? pictureProgress(f.predicate, v, live) : { met: false, filled: 0, wrongDrone: [] };
+      this.met = this.progress.met;
+    } else {
+      this.progress = null;
+      this.met = evalPredicate(f.predicate, v);
+    }
     this.heldFor = this.met ? this.heldFor + 1 : 0;
     if (this.heldFor >= f.holdTicks) {
       this.reached.push(tick);
@@ -216,6 +266,7 @@ export class GoalTracker {
       if (this.done) return true;
       this.heldFor = 0;
       this.met = false;
+      this.progress = null;
     }
     return false;
   }
@@ -237,6 +288,7 @@ export class GoalTracker {
       label: f.label ?? null,
       targets,
       frame,
+      ...(targets ? { filled: this.progress?.filled ?? 0, wrongDrone: this.progress ? [...this.progress.wrongDrone] : [] } : {}),
     };
   }
 }

@@ -17,6 +17,7 @@ import { ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
+import { mascotLabel } from "./ui/animals";
 import { crashSummary, isCodeDeath, primaryCrash, renderCrashReport } from "./ui/crashReport";
 import { type ErrorGroup, errorsKey, groupErrors } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
@@ -710,6 +711,24 @@ function renderStatus(): void {
           ? `Checkpoints: this goal is a sequence of ${g.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
           : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
       parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`, g.checkpoint >= g.checkpoints ? "good" : "", cpTip));
+      if (g.targets && g.filled !== undefined && g.checkpoint < g.checkpoints) {
+        const assigned = g.targets.some((c) => c.drone !== undefined);
+        parts.push(
+          span(
+            `pixels ${g.filled}/${g.targets.length}`,
+            "",
+            assigned
+              ? "Pixels of the picture filled by their own drone (its mascot is on the tile) showing the right colour. A drone on someone else's pixel doesn't count."
+              : "Pixels of the picture filled by a drone showing the right colour.",
+          ),
+        );
+        const wrong = g.wrongDrone ?? [];
+        if (wrong.length) {
+          const w = wrong[0]!;
+          const more = wrong.length > 1 ? ` (+${wrong.length - 1} more)` : "";
+          parts.push(span(`(${w.x}, ${w.y}) wants ${mascotLabel(w.want)}, not ${mascotLabel(w.have)}${more}`, "warn wrong-drone", "This pixel is assigned to one drone; another drone there doesn't count."));
+        }
+      }
       if (g.checkpoint < g.checkpoints)
         parts.push(
           span(

@@ -4,6 +4,21 @@
 
 import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
 import type { LuaValue } from "../vm/types";
+import { animalOf, mascotLabel } from "./animals";
+
+/** Drone `id`'s mascot and, when the goal assigns picture cells, its own cell and
+ *  whether it is there: "the duck · its spot (6, 6): in place", "... on (7, 5), which wants the cat (drone 3)". */
+export function describeMascot(id: number, x: number, y: number, snap: WorldSnapshot | null): string {
+  const name = `the ${animalOf(id).name}`;
+  const targets = snap?.goal.targets ?? [];
+  if (!targets.some((c) => c.drone !== undefined)) return name;
+  const mine = targets.find((c) => c.drone === id);
+  const here = targets.find((c) => c.x === x && c.y === y);
+  const spot = mine ? `its spot (${mine.x}, ${mine.y})` : "no spot in this picture";
+  if (mine && mine.x === x && mine.y === y) return `${name} · ${spot}: in place`;
+  if (here?.drone !== undefined) return `${name} · ${spot}; now on (${x}, ${y}), which wants ${mascotLabel(here.drone)}`;
+  return `${name} · ${spot}`;
+}
 
 export interface InspectorContext {
   snapshot: WorldSnapshot | null;
@@ -153,6 +168,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     kv([
       ["action", describeAction(d)],
       ["status()", d.status ? JSON.stringify(d.status) : "—"],
+      ["mascot", describeMascot(d.id, d.x, d.y, ctx.snapshot)],
       ["LED", `rgb(${r}, ${g}, ${b})`],
       ["instructions", bar(d.paused ? d.paused.instructions : d.instructionsLastTick, ctx.limits?.instructionBudget, d.paused ? "so far" : "last tick")],
       ["memory", bar(d.memoryUsed, ctx.limits?.memoryCap, "B")],

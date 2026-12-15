@@ -29,6 +29,7 @@ import {
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Cell, DroneSnapshot, WorldSnapshot } from "../../engine/types";
+import { ATLAS_COLS, ATLAS_ROWS, animalIndex, animalsOverride, showAnimals } from "../animals";
 import type { Renderer } from "../rendererApi";
 import {
   cameraBasis,
@@ -51,6 +52,7 @@ import {
   fieldMaterial,
   flatInstancedMaterial,
   groundMaterial,
+  iconMaterial,
   radialMaterial,
   rimGlowMaterial,
   setVec,
@@ -60,7 +62,7 @@ import {
 import { NEON_NIGHT, rgb01, type ScenePalette } from "./palette";
 import { InstancePool } from "./pool";
 import { Scenery } from "./scenery";
-import { digitAtlas, displayFontReady, solvedTexture } from "./textures";
+import { animalTexture, digitAtlas, displayFontReady, solvedTexture } from "./textures";
 import { heldTargets, neighboursOf, SnapshotTimeline } from "./timeline";
 
 ColorManagement.enabled = false; // colours are display values throughout the scene
@@ -122,6 +124,14 @@ export class SceneRenderer implements Renderer {
   private readonly shadows: InstancePool;
   private readonly markers: InstancePool; // rings, bursts (additive)
   private readonly links: LineSegments;
+  /** Animal stickers standing on the drones' top faces (billboards). */
+  private readonly toppers: InstancePool;
+  /** Place cards: the wanted animal at the near corner of an occupied assigned tile, drawn over its drone. */
+  private readonly cards: InstancePool;
+  /** Animal stickers lying faintly on empty assigned tiles. */
+  private readonly tileIcons: InstancePool;
+  /** Toy animals: automatic, or forced with ?animals=on|off. */
+  animals: "auto" | "on" | "off" = animalsOverride();
 
   private _selected: number | null = null;
   private _paused: number | null = null;
@@ -200,6 +210,15 @@ export class SceneRenderer implements Renderer {
       new Matrix4().makeBasis(new Vector3(...b.right), new Vector3(...b.up), new Vector3(...b.back)),
     );
     this.halos = new InstancePool(this.world, bill, radialMaterial(AdditiveBlending), { aColor: 4, aRing: 4 }, 64, 8);
+
+    // animal stickers: billboards standing on their bottom edge, and flat floor decals
+    const stand = new PlaneGeometry(1, 1)
+      .translate(0, 0.5, 0)
+      .applyMatrix4(new Matrix4().makeBasis(new Vector3(...b.right), new Vector3(...b.up), new Vector3(...b.back)));
+    const animals = animalTexture();
+    this.toppers = new InstancePool(this.world, stand, iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS), { aIcon: 1, aColor: 4 }, 64, 9);
+    this.cards = new InstancePool(this.world, stand, iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS, false), { aIcon: 1, aColor: 4 }, 16, 10);
+    this.tileIcons = new InstancePool(this.world, flat(), iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS), { aIcon: 1, aColor: 4 }, 16, 2);
 
     this.links = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
     this.links.renderOrder = 7;
@@ -498,6 +517,23 @@ export class SceneRenderer implements Renderer {
     for (const c of s.crash ?? []) for (const q of c.cells) tile(q.x, q.y, rgb01(p.crash), 0.8, 0.04);
     t.end();
 
+    // faint animals on empty assigned tiles (occupied ones get a place card in buildDrones)
+    const ti = this.tileIcons;
+    ti.begin();
+    if (this.animalsOn(s)) {
+      const occupied = new Set<number>();
+      for (const d of s.drones) if (d.alive) occupied.add(d.y * s.width + d.x);
+      for (const c of s.goal.targets ?? []) {
+        if (c.drone === undefined || occupied.has(c.y * s.width + c.x)) continue;
+        const { X, Z } = cellToWorld(c.x, c.y, s.width, s.height);
+        const i = ti.add();
+        ti.setTS(i, X, 0.005, Z, 0.66, 1, 0.66);
+        ti.set("aIcon", i, animalIndex(c.drone));
+        ti.set("aColor", i, 1, 1, 1, 0.7);
+      }
+    }
+    ti.end();
+
     const o = this.obstacles;
     o.begin();
     const oc = rgb01(p.obstacle);
@@ -509,6 +545,46 @@ export class SceneRenderer implements Renderer {
       o.set("aInfo", i, 0, 0);
     }
     o.end();
+  }
+
+  /** Animals are drawn when the level assigns cells or has few drones, and cells are big enough to read them. */
+  private animalsOn(s: WorldSnapshot): boolean {
+    if (this.frustum.k < 14 && this.animals !== "on") return false;
+    return showAnimals(s.drones.length, !!s.goal.targets?.some((c) => c.drone !== undefined), this.animals);
+  }
+
+  /** Toppers on drones, place cards (and a crash-coloured ring when the wrong drone is there) on occupied assigned tiles. */
+  private buildAnimals(s: WorldSnapshot, where: Map<number, { X: number; Z: number; hover: number }>): void {
+    const T = this.toppers;
+    const C = this.cards;
+    T.begin();
+    C.begin();
+    if (this.animalsOn(s)) {
+      const top = DRONE_SIZE;
+      for (const d of s.drones) {
+        const q = where.get(d.id)!;
+        const i = T.add();
+        // standing on the far-left corner of the top face, clear of the id in the middle
+        T.setTS(i, q.X - 0.2, q.hover + top - 0.02, q.Z - 0.27, 0.46, 0.46, 0.46);
+        T.set("aIcon", i, animalIndex(d.id));
+        T.set("aColor", i, 1, 1, 1, d.alive ? 1 : 0.55);
+      }
+      const at = new Map<number, DroneSnapshot>();
+      for (const d of s.drones) if (d.alive) at.set(d.y * s.width + d.x, d);
+      for (const c of s.goal.targets ?? []) {
+        if (c.drone === undefined) continue;
+        const d = at.get(c.y * s.width + c.x);
+        if (!d) continue;
+        const { X, Z } = cellToWorld(c.x, c.y, s.width, s.height);
+        const i = C.add();
+        // a place card at the tile's near-right corner, in front of the drone
+        C.setTS(i, X + 0.36, 0.01, Z + 0.42, 0.38, 0.38, 0.38);
+        C.set("aIcon", i, animalIndex(c.drone));
+        C.set("aColor", i, 1, 1, 1, 1);
+      }
+    }
+    T.end();
+    C.end();
   }
 
   /** Drones and everything that follows them: bodies, rotors, halos, glow pools, shadows, markers, links. */
@@ -572,6 +648,7 @@ export class SceneRenderer implements Renderer {
     }
     for (const pool of [B, R, Hh, P, S]) pool.end();
     this.picks = picks;
+    this.buildAnimals(s, where);
     this.buildMarkers(s, where, now, crashT);
     this.buildLinks(s, where);
   }
@@ -603,6 +680,13 @@ export class SceneRenderer implements Renderer {
     if (pd !== null && where.has(pd)) {
       const q = where.get(pd)!;
       ring(q.X, 0.016, q.Z, 1.34, p.paused, 1, 0.13, 12, 0);
+    }
+    // assigned tiles held by the wrong drone: a crash-coloured ring around the place card
+    if (this.animalsOn(s)) {
+      for (const w of s.goal.wrongDrone ?? []) {
+        const { X, Z } = cellToWorld(w.x, w.y, s.width, s.height);
+        ring(X + 0.36, 0.02, Z + 0.42, 0.56, p.crash, 0.95, 0.24);
+      }
     }
     for (const d of s.drones) {
       if (d.lastError && d.alive && d.lastError.tick === s.tick) {

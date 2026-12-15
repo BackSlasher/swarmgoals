@@ -71,6 +71,14 @@ function crashText(c: CrashReport): string {
   }
 }
 
+/** "; 9/12 pixels right, (7,5) wants drone 1 but has drone 3" for an unfinished picture. */
+function pictureText(goal: GoalState): string {
+  if (!goal.targets || goal.filled === undefined || goal.checkpoint >= goal.checkpoints) return "";
+  const w = goal.wrongDrone?.[0];
+  const wrong = w ? `, (${w.x},${w.y}) wants drone ${w.want} but has drone ${w.have}${goal.wrongDrone!.length > 1 ? ` (+${goal.wrongDrone!.length - 1} more)` : ""}` : "";
+  return `; ${goal.filled}/${goal.targets.length} pixels right${wrong}`;
+}
+
 export function describeRun(outcome: RunOutcome | null, goal: GoalState): string {
   const cp = goal.defined && goal.checkpoints > 1 ? `; reached ${describeCheckpoints(goal)}` : "";
   if (!outcome) return `did not finish${cp}`;
@@ -78,7 +86,7 @@ export function describeRun(outcome: RunOutcome | null, goal: GoalState): string
     case "goal":
       return `goal at tick ${outcome.tick}`;
     case "timeout":
-      return `time limit (${outcome.tick} ticks) reached${cp}`;
+      return `time limit (${outcome.tick} ticks) reached${cp}${pictureText(goal)}`;
     case "crash":
       return `crash at tick ${outcome.tick}: ${outcome.crashes.map(crashText).join("; ")}${cp}`;
   }
