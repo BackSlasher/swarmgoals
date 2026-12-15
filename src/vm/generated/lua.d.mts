@@ -28,7 +28,8 @@ export interface LuaWasmModule {
 
 export interface LuaWasmModuleArgs {
   /** Called synchronously from wasm for every host-API call. */
-  swarmHostCall(handle: number, op: number, argsPtr: number, argsLen: number): number;
+  /** line: the player's source line making the call (-1 if unknown). */
+  swarmHostCall(handle: number, op: number, argsPtr: number, argsLen: number, line: number): number;
   wasmBinary?: ArrayBuffer | Uint8Array;
   locateFile?(path: string, prefix: string): string;
 }

@@ -42,6 +42,10 @@ export interface HostBridge {
   light(drone: number, r: number, g: number, b: number): void;
   status(drone: number, label: string): void;
   log(drone: number, text: string): void;
+  /** Optional: called just before every host-API call with the player's source
+   *  line making it (null if unknown) and the API function's name. Lets the
+   *  engine report where a drone's step() last did something. Must not throw. */
+  callSite?(drone: number, line: number | null, fn: string): void;
 }
 
 export type BudgetMode =

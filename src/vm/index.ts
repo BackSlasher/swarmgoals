@@ -56,6 +56,8 @@ const OP_ID = 0,
   OP_STATUS = 7,
   OP_LOG = 8;
 
+const OP_NAMES = ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log"];
+
 const T_NIL = 0,
   T_FALSE = 1,
   T_TRUE = 2,
@@ -343,10 +345,11 @@ class Runtime implements LuaRuntime {
   }
 
   /** The single wasm import: dispatch a host-API call. Never throws. */
-  readonly hostCall = (handle: number, op: number, argsPtr: number, argsLen: number): number => {
+  readonly hostCall = (handle: number, op: number, argsPtr: number, argsLen: number, line: number): number => {
     const drone = this.drones.get(handle);
     try {
       if (!drone) throw new Error(`no drone with handle ${handle}`);
+      drone.callSite(line, op);
       this.dec.reset(this.mod.HEAPU8.subarray(argsPtr, argsPtr + argsLen));
       const args = this.dec.args();
       this.enc.reset();
@@ -389,6 +392,10 @@ class Drone implements DroneVM {
     private readonly drone: number,
     private readonly host: HostBridge,
   ) {}
+
+  callSite(line: number, op: number): void {
+    this.host.callSite?.(this.drone, line > 0 ? line : null, OP_NAMES[op] ?? "?");
+  }
 
   dispatch(op: number, args: LuaValue[], out: Encoder): void {
     const h = this.host;
@@ -576,8 +583,8 @@ class Drone implements DroneVM {
 export const loadLuaRuntime: LoadLuaRuntime = async () => {
   let runtime: Runtime | undefined;
   const mod = await createLuaModule({
-    swarmHostCall: (handle, op, argsPtr, argsLen) =>
-      runtime ? runtime.hostCall(handle, op, argsPtr, argsLen) : HOST_INTERNAL,
+    swarmHostCall: (handle, op, argsPtr, argsLen, line) =>
+      runtime ? runtime.hostCall(handle, op, argsPtr, argsLen, line) : HOST_INTERNAL,
   });
   runtime = new Runtime(mod);
   return runtime;

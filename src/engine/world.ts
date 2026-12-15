@@ -23,6 +23,7 @@ import type {
   PauseInfo,
   RGB,
   RunOutcome,
+  StepEnd,
   WorldSnapshot,
 } from "./types";
 
@@ -118,6 +119,10 @@ interface Drone {
   /** Broadcasts from the previous tick, visible to neighbours this tick. */
   inbox: { [key: string]: LuaValue };
   instructionsLastTick: number;
+  /** Last host-API call of the step() in progress (see HostBridge.callSite). */
+  callLine: number | null;
+  callFn: string;
+  lastEnd: StepEnd | null;
 }
 
 const EMPTY_INBOX: { [key: string]: LuaValue } = Object.freeze({}) as { [key: string]: LuaValue };
@@ -217,6 +222,9 @@ export class World implements HostBridge {
         outbox: new Map(),
         inbox: EMPTY_INBOX,
         instructionsLastTick: 0,
+        callLine: null,
+        callFn: "",
+        lastEnd: null,
       });
     }
     this.goal = config.goal ? new GoalTracker(config.goal) : null;
@@ -489,6 +497,8 @@ export class World implements HostBridge {
         if (d.state === "idle") {
           d.ix = 0;
           d.iy = 0;
+          d.callLine = null;
+          d.callFn = "";
         }
         if (this.follow === i) {
           this.follow = null;
@@ -525,6 +535,7 @@ export class World implements HostBridge {
   /** Returns true when the drone's intent should be applied this tick. */
   private applyResult(d: Drone, res: StepResult): boolean {
     if ("instructions" in res) d.instructionsLastTick = res.instructions;
+    d.lastEnd = this.stepEnd(d, res);
     switch (res.status) {
       case "ok":
         d.state = "idle";
@@ -559,6 +570,23 @@ export class World implements HostBridge {
       case "dead":
         this.kill(d, "dead");
         return false;
+    }
+  }
+
+  private stepEnd(d: Drone, res: StepResult): StepEnd | null {
+    switch (res.status) {
+      case "ok":
+        return { tick: this.cur, kind: "call", line: d.callLine, fn: d.callFn || undefined };
+      case "suspended":
+      case "budget":
+        return { tick: this.cur, kind: "budget", line: res.line };
+      case "paused":
+        return { tick: this.cur, kind: "error", line: res.line };
+      case "error":
+      case "memory":
+        return { tick: this.cur, kind: "error", line: res.error.line };
+      case "dead":
+        return d.lastEnd;
     }
   }
 
@@ -696,6 +724,13 @@ export class World implements HostBridge {
     this.drone(drone).status = String(label ?? "").slice(0, MAX_STATUS);
   }
 
+  callSite(drone: number, line: number | null, fn: string): void {
+    const d = this.drones[drone];
+    if (!d) return;
+    d.callLine = line;
+    d.callFn = fn;
+  }
+
   log(drone: number, text: string): void {
     this.drone(drone).log.push({ tick: this.cur, text: String(text).slice(0, MAX_LOG_TEXT) });
   }
@@ -802,6 +837,7 @@ export class World implements HostBridge {
       memoryUsed,
       instructionsLastTick: d.instructionsLastTick,
       broadcasts,
+      lastEnd: d.lastEnd,
       ...this.inspectDebug(i),
     };
   }

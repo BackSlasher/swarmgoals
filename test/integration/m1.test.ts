@@ -68,7 +68,7 @@ describe("M1 with real Lua", () => {
     console.log(`state hash after 1000 ticks: seed 42 = ${a.toString(16)} (twice), seed 43 = ${c.toString(16)}`);
     expect(a).toBe(b);
     expect(a).not.toBe(c);
-  });
+  }, 30_000); // 3000 ticks of real Lua: ~5 s on a loaded machine
 
   it("perf: time per tick with real Lua (gather.lua)", async () => {
     for (const n of [20, 100, 500]) {

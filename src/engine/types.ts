@@ -234,6 +234,19 @@ export interface DroneInspect {
   tickIntent?: { dx: number; dy: number } | null;
   /** Set when the simulation is paused at this drone. */
   paused?: PauseInfo | null;
+  /** Where this drone's last completed step() ended its work (null before its first tick). */
+  lastEnd: StepEnd | null;
+}
+
+/** Where a drone's step() ended its work in a tick: the line of its last
+ *  host-API call ("call"; line null = it made none), or the line it errored
+ *  or ran out of budget at. Reported only for the Lua runtime. */
+export interface StepEnd {
+  tick: number;
+  kind: "call" | "error" | "budget";
+  line: number | null;
+  /** "call": the API function, e.g. "move". */
+  fn?: string;
 }
 
 /** Where the simulation is paused mid-tick (M2 debugger). */

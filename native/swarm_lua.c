@@ -120,7 +120,7 @@ enum {
 
 /* Implemented in native/swarm_lib.js. Writes its result (or error message)
  * through swarm_res_reserve(). Must never call back into Lua. */
-extern int swarm_host_call(int handle, int op, const uint8_t *args, int len);
+extern int swarm_host_call(int handle, int op, const uint8_t *args, int len, int line);
 
 /* ------------------------------------------------------------------------ */
 /* Drone                                                                     */
@@ -739,13 +739,30 @@ static const char *const op_names[] = {
  * line for HostError; marks the drone for an uncatchable engine error for any
  * other JS exception. JS frames are never unwound by longjmp: by the time we
  * raise, swarm_host_call has returned. */
+/* The player's source line that made this host call: the innermost Lua frame
+ * of the player's chunk (skipping C frames such as pcall), or -1. Used by the
+ * inspector's "last tick ended at line N". lua_getstack/lua_getinfo("Sl")
+ * only read the stack and the function prototypes (no allocation, no Lua
+ * instructions), so this cannot perturb the simulation. Cost: a few
+ * frame walks plus a line-info lookup, well under a microsecond. */
+#define CALL_SITE_MAX_LEVELS 8
+static int call_site_line(lua_State *L, Drone *d) {
+  lua_Debug ar;
+  int level;
+  for (level = 1; level <= CALL_SITE_MAX_LEVELS && lua_getstack(L, level, &ar); level++) {
+    if (!lua_getinfo(L, "Sl", &ar) || ar.currentline <= 0) continue;
+    if (strcmp(ar.source, d->chunkname) == 0) return ar.currentline;
+  }
+  return -1;
+}
+
 static int call_host(lua_State *L, int op, Enc *args) {
   Drone *d = drone_of(L);
   int rc, count, i;
   Dec r;
   if (args->overflow) return luaL_error(L, "%s: argument too large", op_names[op]);
   g_res_len = 0;
-  rc = swarm_host_call(d->handle, op, args->p, (int)args->len);
+  rc = swarm_host_call(d->handle, op, args->p, (int)args->len, call_site_line(L, d));
   if (rc == HOST_ERROR) {
     luaL_where(L, 1);
     lua_pushlstring(L, (const char *)g_res, g_res_len);
