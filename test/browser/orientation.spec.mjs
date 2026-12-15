@@ -39,6 +39,11 @@ async function clickCanvas(page, x, y) {
 }
 
 test.describe("y-up orientation", () => {
+  // These checks read pixels of the 2D schematic canvas: start in the 2D view.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("swarmgoals.ui.v1", JSON.stringify({ view: "2d" })));
+  });
+
   test("First light: drones start on the bottom row, the chevron lies above them", async ({ page, openApp, shot }) => {
     await openApp("first-light");
     await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("first-light");

@@ -23,7 +23,7 @@ import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel, scoreLine } from "./ui/levelpanel";
-import { GridRenderer } from "./ui/renderer";
+import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
 import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
 import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport";
@@ -128,7 +128,13 @@ const currentConfig = (): LevelConfig => puzzle()?.config ?? premade()!.make();
 
 // ---------------------------------------------------------------- worker
 
-const renderer = new GridRenderer(canvas);
+// 3D scene by default, 2D schematic on request (V or the corner button) or without WebGL.
+const renderer = new RendererSwitch(canvas, {
+  mode: prefs.get().view,
+  save: (view) => prefs.update({ view }),
+  create3d: async (c) => new (await import("./ui/scene3d/SceneRenderer")).SceneRenderer(c),
+  notify: (body) => toasts.show({ id: "view-3d", kind: "info", title: "2D view", body, timeoutMs: 8000 }),
+});
 renderer.showLinks = DEV;
 renderer.insets = { top: 8, bottom: 56 };
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
@@ -846,6 +852,7 @@ window.addEventListener(
     else if (e.key === "F11" && e.shiftKey) debug("stepOut");
     else if (e.key === "F11") debug("stepInto");
     else if (e.key === "F9") editor.toggleBreakpointAtCursor();
+    else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !isTypingTarget(e.target)) renderer.toggle();
     else handled = false;
     if (handled) {
       e.preventDefault(); // F5 would reload, F11 would go full screen

@@ -51,6 +51,13 @@
       main { display: grid; grid-template-columns: minmax(0, 1fr) 5px var(--side-w); min-height: 0; }
       #viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
       #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+      /* 3D scene canvas (under #view, which stays on top, transparent, for clicks) and the 3D/2D toggle */
+      .view3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .view-toggle { position: absolute; top: 10px; right: 10px; z-index: 4; display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px;
+        background: rgba(22, 27, 34, 0.85); border: 1px solid var(--line); font: 600 11px/1 system-ui, sans-serif; cursor: pointer; }
+      .view-toggle span { padding: 4px 7px; border-radius: 999px; color: var(--dim); }
+      .view-toggle[data-mode="3d"] span[data-mode="3d"], .view-toggle[data-mode="2d"] span[data-mode="2d"] { background: var(--accent); color: #0d1117; }
+      .view-toggle:disabled { cursor: not-allowed; opacity: 0.6; }
       #splitter { cursor: col-resize; background: var(--line); }
       #splitter:hover, #splitter.dragging { background: var(--accent); }
 

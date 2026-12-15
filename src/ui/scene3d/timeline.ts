@@ -1,0 +1,119 @@
+// Snapshot timeline for the 3D view: the current snapshot, where each drone was
+// drawn when it arrived (so glides chain smoothly), and the crash / solved
+// effect clocks. Same semantics as the 2D renderer. Pure: no DOM, no WebGL.
+
+import type { DroneSnapshot, WorldSnapshot } from "../../engine/types";
+
+export interface Pos {
+  x: number;
+  y: number;
+}
+
+/** smoothstep easing of the glide fraction. */
+export function ease(a: number): number {
+  const t = Math.min(1, Math.max(0, a));
+  return t * t * (3 - 2 * t);
+}
+
+export class SnapshotTimeline {
+  cur: WorldSnapshot | null = null;
+  private prevPos = new Map<number, Pos>();
+  private arrivedAt = 0;
+  private glideMs = 100;
+  /** Crash effect: start time and the drones involved. */
+  crashFx: { key: string; start: number; drones: Set<number> } | null = null;
+  /** Goal reached: start time of the celebration. */
+  solvedFx: { key: string; start: number } | null = null;
+  /** Launch pad cells (the strip the drones started on), when they started in one row. */
+  pad: Pos[] = [];
+  private padKey = "";
+  /** Bumped on every push, so the renderer knows to rebuild static layers. */
+  version = 0;
+
+  push(snap: WorldSnapshot, now: number, glideMs: number): void {
+    const cur = this.cur;
+    const sameWorld = !!cur && cur.width === snap.width && cur.drones.length === snap.drones.length && snap.tick > cur.tick;
+    const from = new Map<number, Pos>();
+    if (sameWorld) for (const d of cur.drones) from.set(d.id, this.pos(d, now));
+    this.prevPos = from;
+    this.cur = snap;
+    const o = snap.outcome;
+    if (o?.kind === "crash") {
+      const key = `${o.tick}:${snap.width}x${snap.height}`;
+      if (this.crashFx?.key !== key) this.crashFx = { key, start: now, drones: new Set(o.crashes.flatMap((c) => c.drones)) };
+    } else this.crashFx = null;
+    if (o?.kind === "goal") {
+      const key = `${o.tick}:${snap.width}x${snap.height}`;
+      if (this.solvedFx?.key !== key) this.solvedFx = { key, start: now };
+    } else this.solvedFx = null;
+    this.updatePad(snap);
+    this.arrivedAt = now;
+    this.glideMs = Math.max(1, glideMs);
+    this.version++;
+  }
+
+  /** Where drone `d` of the current snapshot is drawn at `now`. */
+  pos(d: DroneSnapshot, now: number): Pos {
+    const p = this.prevPos.get(d.id);
+    if (!p) return { x: d.x, y: d.y };
+    const e = ease((now - this.arrivedAt) / this.glideMs);
+    return { x: p.x + (d.x - p.x) * e, y: p.y + (d.y - p.y) * e };
+  }
+
+  /** True while drones are still gliding towards the current snapshot. */
+  gliding(now: number): boolean {
+    return this.prevPos.size > 0 && now - this.arrivedAt < this.glideMs;
+  }
+
+  /** The pad: at tick 0, if every drone sits in one row, that row's span [min x .. max x]. Kept for the same world. */
+  private updatePad(s: WorldSnapshot): void {
+    const key = `${s.width}x${s.height}:${s.drones.length}`;
+    if (s.tick !== 0) {
+      if (key !== this.padKey) this.pad = [];
+      return;
+    }
+    this.padKey = key;
+    this.pad = padCells(s.drones);
+  }
+}
+
+/** The launch pad strip for tick-0 drone positions: one row from the leftmost to the rightmost drone, or none. */
+export function padCells(drones: readonly { x: number; y: number }[]): Pos[] {
+  if (drones.length === 0) return [];
+  const y = drones[0]!.y;
+  if (drones.some((d) => d.y !== y)) return [];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const d of drones) {
+    lo = Math.min(lo, d.x);
+    hi = Math.max(hi, d.x);
+  }
+  if (hi - lo + 1 > drones.length * 2) return []; // scattered along the row: not a pad
+  const out: Pos[] = [];
+  for (let x = lo; x <= hi; x++) out.push({ x, y });
+  return out;
+}
+
+/** Cells of a picture target held by a live drone showing its colour (per-channel tolerance, default 40). */
+export function heldTargets(s: WorldSnapshot, tolerance = 40): Set<number> {
+  const held = new Set<number>();
+  const t = s.goal.targets;
+  if (!t) return held;
+  const at = new Map<number, DroneSnapshot>();
+  for (const d of s.drones) if (d.alive) at.set(d.y * s.width + d.x, d);
+  t.forEach((c, i) => {
+    const d = at.get(c.y * s.width + c.x);
+    if (d && d.led.every((v, k) => Math.abs(v - c.color[k]!) <= tolerance)) held.add(i);
+  });
+  return held;
+}
+
+/** Ids of the selected drone's comm neighbours. */
+export function neighboursOf(links: readonly number[], sel: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < links.length; i += 2) {
+    if (links[i] === sel) out.push(links[i + 1]!);
+    else if (links[i + 1] === sel) out.push(links[i]!);
+  }
+  return out;
+}

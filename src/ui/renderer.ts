@@ -7,6 +7,7 @@
 // for every level.
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
+import type { Renderer } from "./rendererApi";
 
 /** Where the grid sits on the canvas (CSS px): cell size, top-left corner, size in cells. */
 export interface GridLayout {
@@ -30,7 +31,7 @@ export function cellAt(px: number, py: number, l: GridLayout): { x: number; y: n
   return { x, y };
 }
 
-export class GridRenderer {
+export class GridRenderer implements Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private cur: WorldSnapshot | null = null;
   private arrivedAt = 0;
