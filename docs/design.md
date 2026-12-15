@@ -144,6 +144,8 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 - The default behaviour when the CPU budget is exceeded: skip, fry, or yield and continue.
 - Whether, when and how to add the coroutine `main()` model.
 - Scoring metrics for each act.
+- What exactly the first stage looks like: map, goal, starter code, what it teaches.
+- Mobile support: playing and writing code on a phone or tablet, or only watching and sharing replays there?
 
 ## 11. Milestones
 
