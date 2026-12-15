@@ -1,5 +1,5 @@
 -- Crossing paths
--- This is what worked for the sunrise: climb, then slide across.
+-- This is what worked for the sunrise: fly out, then slide across.
 -- Run it once and watch what happens to the middle of the arc.
 --
 -- plan()[id()] is this drone's pixel: {x=, y=, r=, g=, b=}

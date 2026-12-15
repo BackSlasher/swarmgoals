@@ -6,9 +6,9 @@
 // - `maxTicks` is the time limit, `vm` the CPU (instructions per tick) and
 //   memory limits;
 // - `plan` is the read-only data every drone reads with plan();
-// - `view: "side"` draws y as altitude (y = 0 at the bottom). The engine itself
-//   never flips anything: pos() y grows upwards in side-view levels simply
-//   because the launch pad is row 0 and the renderer draws row 0 at the bottom.
+// - the grid is a horizontal plane: x grows to the right, y grows forward (away
+//   from the viewer). Act 1 launch pads are row 0, the near edge. There is no
+//   per-level view: the renderer draws every level with y upwards on screen.
 
 import { LevelError, normalizeLevel, placeSpawns } from "../engine/level";
 import { Xoshiro128ss } from "../engine/prng";

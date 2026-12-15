@@ -24,18 +24,18 @@ beforeAll(async () => {
 const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime });
 
 describe("level registry", () => {
-  it("loads Act 1 in order, all marked as drafts, side view, with plan data", () => {
+  it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
     expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "on-the-beat"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
-      expect(l.config.view).toBe("side");
+      expect(l.config).not.toHaveProperty("view");
       expect(l.config.plan).toBeDefined();
       expect(l.tests.map((t) => t.name)).toEqual(l.tests.map((_, i) => `Test ${i + 1}`));
       expect(l.starterCode.length).toBeGreaterThan(0);
     }
   });
 
-  it("launch pads are row 0 (y is altitude), in every test", () => {
+  it("launch pads are row 0, the near edge (y grows forward), in every test", () => {
     for (const l of LEVELS) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;

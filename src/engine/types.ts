@@ -3,7 +3,8 @@
 
 import type { LocalVar, LuaErrorInfo, LuaValue, PauseReason, StackFrame, VMLimits } from "../vm/types";
 
-/** A grid cell. Integer coordinates. A `z` (altitude layer) will be added later;
+/** A grid cell on the horizontal plane: x grows to the right, y grows forward
+ *  (away from the viewer). Integer coordinates. A `z` (altitude layer) may be added later;
  *  all cell <-> index maths goes through src/engine/grid.ts so that is one change. */
 export interface Cell {
   x: number;
@@ -107,8 +108,6 @@ export interface LevelConfig {
   goal?: GoalConfig;
   /** Read-only data every drone can read with plan() (a "show file"). Same for every drone. */
   plan?: LuaValue;
-  /** "side": y is altitude and is drawn upwards (y = 0 at the bottom). Default "top". Rendering only. */
-  view?: "top" | "side";
 }
 
 export type CrashReason =

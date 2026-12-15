@@ -603,7 +603,6 @@ function load(): void {
   const cfg = currentConfig();
   const source = runtimeKind() === "mock" ? `mock:${programSel.value}` : editor.code;
   state.loaded = { source };
-  renderer.sideView = cfg.view === "side";
   state.limits = { instructionBudget: cfg.vm.instructionBudget, memoryCap: cfg.vm.memoryCap };
   state.message = null;
   state.pause = null;
@@ -942,6 +941,7 @@ $("debugReport").onclick = () => void debugReport();
   get ctx() {
     return ctx;
   },
+  renderer,
   get puzzle() {
     return puzzle();
   },

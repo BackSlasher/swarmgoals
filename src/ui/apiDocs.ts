@@ -35,7 +35,7 @@ export const API_DOCS: readonly ApiDoc[] = [
     returns: "x, y (two integers)",
     notes: [
       "Use it as `local x, y = pos()`.",
-      "In Act 1's side view y is altitude: the launch pad is y = 0 and y grows upwards.",
+      "Drones fly on a flat grid: x grows to the right and y grows forward, away from the pad (up on screen). In Act 1 the launch pad is the near row, y = 0.",
       "The position changes only at the end of a tick, after every drone has run step().",
     ],
     apply: "pos()",
@@ -95,7 +95,7 @@ export const API_DOCS: readonly ApiDoc[] = [
   {
     name: "status",
     signature: "status(label)",
-    summary: "Set a short label shown in the inspector and crash reports, e.g. status(\"climbing\").",
+    summary: "Set a short label shown in the inspector and crash reports, e.g. status(\"heading out\").",
     returns: "nothing",
     notes: ["Kept until changed; at most 40 characters are shown. status() clears it."],
     apply: "status(",

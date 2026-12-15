@@ -1,7 +1,34 @@
 // Canvas 2D grid renderer. Reads snapshots only; interpolates drone positions
 // between the previous and current snapshot so movement glides.
+//
+// The grid is a horizontal plane seen from above: x grows to the right and y
+// grows forward, away from the viewer. Row 0 (the launch pad in Act 1) is the
+// near edge, so it is drawn at the bottom and y increases upwards on screen,
+// for every level.
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
+
+/** Where the grid sits on the canvas (CSS px): cell size, top-left corner, size in cells. */
+export interface GridLayout {
+  cell: number;
+  ox: number;
+  oy: number;
+  width: number;
+  height: number;
+}
+
+/** Screen y (CSS px) of the top edge of grid row `y`: y grows upwards on screen, row 0 at the bottom. */
+export function rowTop(y: number, l: GridLayout): number {
+  return l.oy + (l.height - 1 - y) * l.cell;
+}
+
+/** The grid cell under a canvas-relative CSS pixel position, or null off the grid. Inverse of rowTop(). */
+export function cellAt(px: number, py: number, l: GridLayout): { x: number; y: number } | null {
+  const x = Math.floor((px - l.ox) / l.cell);
+  const y = l.height - 1 - Math.floor((py - l.oy) / l.cell);
+  if (x < 0 || y < 0 || x >= l.width || y >= l.height) return null;
+  return { x, y };
+}
 
 export class GridRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -12,8 +39,6 @@ export class GridRenderer {
   selected: number | null = null;
   /** Drone the debugger is paused at (drawn with an amber marker). */
   pausedDrone: number | null = null;
-  /** Side view (light shows): row 0 is drawn at the bottom, so y is altitude. */
-  sideView = false;
   /** Draw every comm link (busy; on in ?dev mode only). */
   showLinks = false;
   /** Space (CSS px) kept free at the top and bottom of the canvas for overlaid UI. */
@@ -27,9 +52,14 @@ export class GridRenderer {
   private oy = 0;
   private rows = 0;
 
-  /** Screen y (CSS px) of the top edge of grid row `y` (fractional for interpolation). */
+  /** Screen y (CSS px) of the top edge of grid row `y` (fractional for interpolation). Row 0 is at the bottom. */
   private rowTop(y: number): number {
-    return this.oy + (this.sideView ? this.rows - 1 - y : y) * this.cell;
+    return rowTop(y, this.layout());
+  }
+
+  /** The current grid layout (CSS px), for the pure mapping helpers below. */
+  layout(): GridLayout {
+    return { cell: this.cell, ox: this.ox, oy: this.oy, width: this.cur?.width ?? 0, height: this.rows };
   }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -69,11 +99,7 @@ export class GridRenderer {
   /** Map a canvas-relative CSS pixel position to a cell. */
   cellAt(px: number, py: number): { x: number; y: number } | null {
     if (!this.cur) return null;
-    const x = Math.floor((px - this.ox) / this.cell);
-    const r = Math.floor((py - this.oy) / this.cell);
-    const y = this.sideView ? this.cur.height - 1 - r : r;
-    if (x < 0 || y < 0 || x >= this.cur.width || y >= this.cur.height) return null;
-    return { x, y };
+    return cellAt(px, py, this.layout());
   }
 
   droneAt(px: number, py: number): number | null {
@@ -183,11 +209,7 @@ export class GridRenderer {
     ctx.fillStyle = "#4b5563";
     for (let i = 0; i < s.obstacles.length; i += 2) ctx.fillRect(ox + s.obstacles[i]! * cell, top(s.obstacles[i + 1]!), cell, cell);
 
-    // side view: the launch pad row and the goal's ghost pixels
-    if (this.sideView) {
-      ctx.fillStyle = "rgba(255,255,255,0.04)";
-      ctx.fillRect(ox, top(0), cell * s.width, cell);
-    }
+    // the goal's ghost pixels and frame
     this.drawGoal(s, top);
 
     // crash cells
@@ -269,7 +291,7 @@ export class GridRenderer {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + d.idx * cell * 0.9, cy + (this.sideView ? -d.idy : d.idy) * cell * 0.9);
+        ctx.lineTo(cx + d.idx * cell * 0.9, cy - d.idy * cell * 0.9);
         ctx.stroke();
       }
     }
@@ -352,7 +374,7 @@ export class GridRenderer {
       ctx.strokeStyle = "rgba(255,255,255,0.12)";
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
-      const y0 = this.sideView ? top(g.frame.y + g.frame.h - 1) : top(g.frame.y);
+      const y0 = top(g.frame.y + g.frame.h - 1); // the frame's far row is its top edge on screen
       ctx.strokeRect(ox + g.frame.x * cell + 0.5, y0 + 0.5, g.frame.w * cell - 1, g.frame.h * cell - 1);
       ctx.setLineDash([]);
     }

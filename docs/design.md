@@ -36,7 +36,7 @@ A possible framing is a swarm-robotics contractor taking jobs from different cli
 
 ### Act 1: Light shows (tutorial, quadcopters)
 - The goal is easy to read (match the picture), and a solved level is itself a show worth sharing.
-- Viewed side-on as a **vertical 2D plane** (x and altitude), which gives quadcopters without needing 3D.
+- The drones fly on a **horizontal plane**, like every chassis: left and right (x) and forward and back (y), at one fixed altitude. The show is laid out flat over the harbour or the field, and the audience watches from a raised viewpoint, so the pixel pictures read from above. The launch pad is the row of cells at the near edge, y = 0.
 - New actuator: `light(r, g, b)`.
 - A rough progression:
   1. Move to fixed points.
@@ -100,6 +100,7 @@ Each level sets a spawn mode:
 - **Crashes:** a burst at the crash cells, the crashed drones pulsing red until the crash is gone, and a toast naming the root cause ("Crash at tick 42: drones 3 and 7 both moved into (5, 4)") with **Rewind 5 ticks**, **Inspect** and the detailed report. Reset, a load, a test or level switch and a rewind to before the crash clear it.
 - **Editor help:** hovering an API name shows its signature, description and return values; the same entries feed autocompletion. They live in one data file, `src/ui/apiDocs.ts`, for a later in-game manual.
 - **Where step() ended:** between ticks (paused or idle), the selected drone's last `step()` is shown as a faint line highlight and in the inspector ("last tick ended at line 14: `move(1, 0)`"): the line of its last API call, or where it errored or ran out of budget. The VM glue reports the caller's line on every host call (`lua_getstack`/`lua_getinfo("Sl")`, no allocation; no measurable cost on gather at 30 and 500 drones), and the World keeps it per drone (`DroneInspect.lastEnd`).
+- **Orientation:** the 2D view draws every level, campaign and sandbox alike, as the flat grid seen from above: x to the right, y forward (away from the viewer), so y grows upwards on screen and row 0 is the bottom row. There is no per-level view setting.
 - **Release views (design note):** the release has **two toggleable views** that read the same snapshots: the 3D isometric view as the default, and a polished top-down 2D **schematic view** for hard puzzles (exact cells, no occlusion, clearer links and labels). Today's Canvas renderer is the seed of the schematic view.
 
 ### Debugger implementation (M2)
@@ -116,8 +117,10 @@ Each level sets a spawn mode:
 | Player language | Lua 5.4 (5.4.9): the stock C source built to wasm with Emscripten **by us**. Stay on 5.4 for now and evaluate 5.5 before a public release; switching mostly touches `native/`. Idea for beginners: a sandbox mode that rejects reads and writes of undeclared globals after `init()`, which catches typos. |
 | Isolation | One `lua_State` per robot |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
-| World model | **Integer grid** for every chassis. Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
-| Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed isometric or slightly tilted orthographic camera, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. Two toggleable views: 3D isometric (default) and a top-down 2D schematic view for hard puzzles, grown from today's Canvas renderer (see section 7). |
+| World model | **Integer grid** for every chassis, lying flat: drones move on a **horizontal plane** (x right, y forward), never up and down in y. Altitude, if it comes, is a separate extension of a few discrete z layers (see *Robot deaths*), not y. |
+| Orientation (decided) | The grid is a horizontal plane. The release camera is an **isometric view looking down** at it; the 2D schematic view looks straight down, with y upwards on screen. Act 1 was first drafted as a vertical side-on plane (y as altitude); that was dropped so that every act, and the later z layers, share one plane. |
+| Grid positions | Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
+| Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed isometric (or slightly tilted orthographic) camera looking down at the flat grid, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. Two toggleable views: 3D isometric (default) and a top-down 2D schematic view for hard puzzles, grown from today's Canvas renderer (see section 7). |
 | Build tooling | The Lua-to-wasm build runs Emscripten in a **podman** container (`emscripten/emsdk`), since nothing is installed on the host. Any other missing tool also goes in podman. Node, npm and bun are on the host. |
 | Web tooling | Vite, TypeScript and Vitest |
 
@@ -140,8 +143,8 @@ Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its 
 ## 9. Robot API (Buzz-inspired)
 
 ```lua
-id()  pos()  battery()                -- pos() returns integer cell coordinates
-move(dx, dy)  stop()                  -- one cell per tick (exact rules open); applied after all robots step
+id()  pos()  battery()                -- pos() returns integer cell coordinates: x right, y forward
+move(dx, dy)  stop()                  -- one cell per tick on the horizontal plane; applied after all robots step
 neighbors()                           -- live robots in comm range (radio): {id, dx, dy, dist, data}; dead robots don't transmit
 neighbors_filter(fn) / neighbors_map(fn) / neighbors_reduce(fn, acc)
 broadcast(key, value)  listen(key, fn) -- delivered next tick; size-limited
@@ -177,11 +180,11 @@ log(...)  status(label)
 - **Deaths caused by the player's code end the run.** These are bugs: collisions, runtime errors and hitting the memory cap. Going over the CPU budget is not a death: the robot skips the tick or continues on the next one, depending on the level.
 - **Deaths caused by the level are a mechanic, and the run continues.** Examples: a turret, random failures injected at seeded times, an empty battery, and the CTF enemy. They reward robust swarm logic over hard-coded plans. Goals in these levels tolerate some loss, e.g. "show at least 90% of the picture", which makes spare robots a strategy.
 - **What happens to the body depends on the chassis:**
-  - A flying robot falls to the ground and disappears from the grid.
+  - A flying robot drops out of the show and disappears from the grid.
   - A ground robot leaves a **wreck**: an obstacle in its cell, visible to `sense()` but not to `neighbors()`.
 - **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `math.random` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
-- **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
+- **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers stacked over the horizontal (x, y) plane; y stays forward, never altitude. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
   - Keeping the door open costs almost nothing now. Lua ignores extra return values, so `pos()` can later return `x, y, z` and `local x, y = pos()` still works. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
@@ -254,7 +257,7 @@ A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and
 ### M2 status: levels, goals, scoring (draft content)
 - **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `tests` and `meta.draft`. Each test is `{name, label?, seed?, spawn?}`. `spawn` replaces the level's spawn (for example an explicit `fixed` cell list), and `seed` defaults to 1. Names must be unique, and every test's spawn must place. First light and Crossing paths have one test each. On the beat has five, with pad orders frozen as explicit lists: in id order, three shuffles, and reversed. Sandbox demos run one implicit test; `?seed=N` in the URL overrides its seed, for development only. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled.
 - **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World loads a generated Lua chunk named `plan` into each drone *before* the player's chunk (`src/engine/plan.ts`). Nothing is prepended to the player's code, and the glue reports error lines from the last-loaded chunk, so line numbers are unchanged. No C or VM changes. Tables are wrapped in read-only proxies (`__index`, `__newindex` raising "plan() data is read-only" at the player's line, `__len`, `__pairs`, protected metatable). Each drone holds its own copy. Calling `plan()` runs one Lua line in the `plan` chunk, which the debugger should ignore (its line hook does not yet filter by chunk).
-- **Side view:** `config.view = "side"` is purely a rendering choice: row 0 is drawn at the bottom. Act 1 levels put the launch pad on row 0, so in code `y` is altitude and grows upwards, with no flipping anywhere in the engine or the API.
+- **Orientation:** there is no per-level view. Every level is a horizontal plane drawn with y upwards on screen (row 0 at the bottom). Act 1 levels put the launch pad on row 0, the near edge, so in code `y` grows forward, away from the pad, with no flipping anywhere in the engine or the API. (An earlier draft had `config.view = "side"`, with y as altitude; it was removed.)
 - **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell. Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark.
 - **Sequences and checkpoints:** `{type: "sequence", keyframes: [{label, predicate, holdTicks?}]}`. Keyframes are worked on in order: keyframe k is evaluated only after k-1 has been held, from the next tick. Every keyframe is a checkpoint, and a plain goal is one checkpoint. `GoalState` carries `checkpoint`/`checkpoints`/`checkpointTicks`, the current keyframe and label, and its picture cells (for ghost drawing).
 - **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):

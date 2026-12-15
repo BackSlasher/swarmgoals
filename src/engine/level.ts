@@ -96,7 +96,6 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
       throw new LevelError((e as Error).message);
     }
   }
-  if (config.view !== undefined && config.view !== "top" && config.view !== "side") throw new LevelError('view must be "top" or "side"');
 
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {

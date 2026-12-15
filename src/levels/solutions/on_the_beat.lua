@@ -1,7 +1,7 @@
 -- On the beat: reference solution.
 --
 -- Slots: every frame has one slot per pad column, so each drone takes the
--- slot in its own column and only ever moves up or down. No two drones can
+-- slot in its own column and only ever moves forward or back. No two drones can
 -- meet, whatever order they were loaded in.
 --
 -- Timing: "streak" counts how many ticks in a row this drone has been in

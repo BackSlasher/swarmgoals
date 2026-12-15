@@ -1,5 +1,5 @@
 -- First light: reference solution.
--- Climb to the pixel's altitude, then slide sideways into it.
+-- Fly forward to the pixel's row, then slide sideways into it.
 
 function step()
   local me = plan()[id()]

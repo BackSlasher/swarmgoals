@@ -4,11 +4,11 @@
   "order": 1,
   "title": "First light",
   "client": "Lumen & Daughters, event lighting",
-  "briefing": "Lumen & Daughters have booked their first drone show with us: a sunrise chevron over the harbour at dawn. Eight quadcopters, one pixel each.\n\nOur intern wrote the flight software. The drones climb beautifully. They also stop exactly above the launch pad, which is not where the client's pixels are. Please finish it before the client sees the rehearsal.",
+  "briefing": "Lumen & Daughters have booked their first drone show with us: a sunrise chevron laid out over the harbour at dawn, for the guests watching from the clifftop terrace. Eight quadcopters, one pixel each.\n\nOur intern wrote the flight software. The drones fly out beautifully. They also stop in a neat line straight ahead of the launch pad, which is not where the client's pixels are. Please finish it before the client sees the rehearsal.",
   "goal": "Every pixel of the chevron is filled by a drone showing its colour, held for 10 ticks.",
   "hints": [
     "plan()[id()] is this drone's own pixel: {x=, y=, r=, g=, b=}.",
-    "pos() returns x, y. y is altitude: 0 is the launch pad and it grows upwards.",
+    "pos() returns x, y. x grows to the right; y grows forward, away from the launch pad, which is y = 0.",
     "move(dx, dy) moves one cell per tick, along one axis at a time.",
     "This job has a single test: the pad is loaded the same way every time."
   ],
@@ -17,7 +17,6 @@
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "First light",
-    "view": "side",
     "width": 16,
     "height": 12,
     "droneCount": 8,

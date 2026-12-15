@@ -4,7 +4,7 @@
   "order": 2,
   "title": "Crossing paths",
   "client": "Lumen & Daughters, event lighting",
-  "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nTheir choreographer numbered the pixels the way you read a page, top row first, left to right, and the ground crew numbered the drones as they loaded the pad from both ends at once: 1 on the far left, 2 on the far right, 3 next to 1, and so on. Last season a rival contractor flew a file like this straight up and across. The groom still talks about it.\n\nThe show file is final. Get everyone into the heart without anyone touching.",
+  "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nTheir choreographer numbered the pixels the way you read a page, farthest row first, left to right, and the ground crew numbered the drones as they loaded the pad from both ends at once: 1 on the far left, 2 on the far right, 3 next to 1, and so on. Last season a rival contractor flew a file like this straight out and across. The groom still talks about it.\n\nThe show file is final. Get everyone into the heart without anyone touching.",
   "goal": "Every pixel of the heart is filled by a drone showing its colour, held for 10 ticks. Any collision ends the show.",
   "hints": [
     "plan()[id()] is this drone's pixel, as before. (Any drone may fill any pixel, if you would rather choose your own.)",
@@ -16,7 +16,6 @@
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "Crossing paths",
-    "view": "side",
     "width": 16,
     "height": 10,
     "droneCount": 12,
