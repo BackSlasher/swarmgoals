@@ -140,20 +140,18 @@ log(...)  status(label)
 ### Movement and conflicts
 - **Moves:** start with 4-way moves; 8-way is the target. Diagonals add corner-cutting and diagonal-crossing rules, so they come second. Comm and sensor range use Chebyshev distance once moves are 8-way, so that range matches movement.
 - **Speed:** one cell per tick. Faster or slower chassis, and bigger or smaller robots, are a later stage.
-- **Resolution is symmetric and does not depend on id order.** A lower-id-wins rule would hand players a hidden global priority, which goes against the local-rules pillar. Every robot declares an intended target cell, then:
-  - Two or more robots claiming the same cell are all **bumped** (none of them moves).
-  - A robot moving into a wall or obstacle is bumped.
-  - Two robots swapping cells (passing through each other) are both bumped.
-  - A robot moving into a cell whose occupant stays put is bumped. This repeats until nothing changes, so a blocked robot also blocks the queue behind it.
-  - Following works: a robot can move into a cell that its occupant leaves in the same tick (a train of robots).
-  - Longer rotations (A→B→C→A) are allowed for now, since no two robots pass through each other.
-- **What a bump means** is set per level (or per chassis):
-  - `bump`: the move is cancelled and the robot is told about it. This is friendly for early levels.
-  - `damage`: hits are counted, and N hits destroy the robot.
-  - `destroy`: a collision destroys both robots, as in real life. This is used in later and light-show levels, where it is also dramatic.
-  - Bumps are a scoring and penalty metric either way.
-- **Robots must sense their own bumps** locally, for example with `bumped()`, which returns the blocked direction, or with an event.
-- **Symmetric bumping creates a deliberate puzzle.** Two identical programs chasing the same cell will bump forever (livelock). Breaking the symmetry, with `id()` or `math.random` backoff as in Ethernet, is a lesson worth a level of its own.
+- **Collisions end the run.** There is no bump or partial-damage mechanic. Every robot declares an intended target cell, and any of the following is a crash that fails the run:
+  - Two or more robots moving into the same cell.
+  - A robot moving into a wall, an obstacle or the edge of the map.
+  - Two robots swapping cells (passing through each other).
+  - A robot moving into a cell whose occupant stays put. This repeats until nothing changes, so a crash can propagate along a queue of robots.
+- **Allowed:**
+  - Following: a robot may move into a cell that its occupant leaves in the same tick (a train of robots).
+  - Longer rotations (A→B→C→A), since no two robots pass through each other.
+- The rules are symmetric and don't depend on id order: there is never a "winner" in a conflict.
+- **A crash is a debugging moment, not just a fail screen.** The UI should name the tick and the robots involved, show where they were heading, and offer to rewind a few ticks and jump to each robot's code.
+- **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this.
+- **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `math.random` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
@@ -170,7 +168,7 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 - Whether, when and how to add the coroutine `main()` model.
 - Scoring metrics for each act.
 - What exactly the first stage looks like: map, goal, starter code, what it teaches.
-- Grid rules still open: diagonal corner-cutting and crossing rules for 8-way moves; whether rotations should also bump; what a bump costs (battery, score); the exact form of `bumped()`.
+- Grid rules still open: diagonal corner-cutting and crossing rules for 8-way moves (diagonal crossings will likely count as collisions); whether rotations should also count as collisions.
 - Mobile support: playing and writing code on a phone or tablet, or only watching and sharing replays there?
 
 ## 11. Milestones
