@@ -121,10 +121,10 @@ Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its 
 ```lua
 id()  pos()  battery()                -- pos() returns integer cell coordinates
 move(dx, dy)  stop()                  -- one cell per tick (exact rules open); applied after all robots step
-neighbors()                           -- {id, dx, dy, dist, data} within comm range
+neighbors()                           -- live robots in comm range (radio): {id, dx, dy, dist, data}; dead robots don't transmit
 neighbors_filter(fn) / neighbors_map(fn) / neighbors_reduce(fn, acc)
 broadcast(key, value)  listen(key, fn) -- delivered next tick; size-limited
-sense()                               -- obstacles and targets in sensor range
+sense()                               -- physical sensing in sensor range: walls, trees, map edge, wrecks, targets
 stigmergy.put(k, v) / stigmergy.get(k) -- spreads hop by hop, eventually consistent
 swarm.join(g) / swarm.leave(g) / swarm.in_group(g)
 log(...)  status(label)
@@ -150,7 +150,14 @@ log(...)  status(label)
   - Longer rotations (A→B→C→A), since no two robots pass through each other.
 - The rules are symmetric and don't depend on id order: there is never a "winner" in a conflict.
 - **A crash is a debugging moment, not just a fail screen.** The UI should name the tick and the robots involved, show where they were heading, and offer to rewind a few ticks and jump to each robot's code.
-- **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this.
+- **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this. Live robots are seen through `neighbors()`; static things (walls, trees, the map edge, wrecks) through `sense()`.
+
+### Robot deaths
+- **Deaths caused by the player's code end the run.** These are bugs: collisions, runtime errors and hitting the memory cap. Going over the CPU budget is not a death: the robot skips the tick or continues on the next one, depending on the level.
+- **Deaths caused by the level are a mechanic, and the run continues.** Examples: a turret, random failures injected at seeded times, an empty battery, and the CTF enemy. They reward robust swarm logic over hard-coded plans. Goals in these levels tolerate some loss, e.g. "show at least 90% of the picture", which makes spare robots a strategy.
+- **What happens to the body depends on the chassis:**
+  - A flying robot falls to the ground and disappears from the grid.
+  - A ground robot leaves a **wreck**: an obstacle in its cell, visible to `sense()` but not to `neighbors()`.
 - **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `math.random` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
 - **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
@@ -214,7 +221,7 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
   - The glue reads and writes some Lua internals to work around two hook-yield problems in 5.4.9; see `native/swarm_lua.c`.
 - **Spike decisions:**
   - Drone ids start at 1 (confirmed).
-  - Fried drones appear in `neighbors()`, with empty data. A fried drone is not a crash: it stays in its cell as an obstacle and the run continues. It must stay visible, or a crash into it could not be avoided using local information.
+  - ~~Fried drones appear in `neighbors()`.~~ Superseded by *Robot deaths*. To implement after M2: errors and memory deaths end the run, `neighbors()` lists only live robots, and `sense()` is added.
   - Still awaiting review:
     - In yield budget mode, a pending move applies on the tick `step()` completes.
     - `random_in_zone` spawns have an opt-in `connected` flag that redraws them deterministically until the swarm starts comm-connected.
