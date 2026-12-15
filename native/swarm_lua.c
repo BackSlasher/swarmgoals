@@ -129,6 +129,13 @@ extern int swarm_host_call(int handle, int op, const uint8_t *args, int len);
 enum { KILL_NONE = 0, KILL_BUDGET, KILL_MEMORY, KILL_ENGINE };
 enum { Y_NONE = 0, Y_BUDGET, Y_LINE };
 
+/* Debugger step modes (swarm_set_step). The line hook is installed while a
+ * step mode is active or any breakpoint is set; otherwise only the count hook
+ * runs. A breakpoint line pauses regardless of the step mode. */
+enum { STEP_NONE = 0, STEP_INTO = 1, STEP_OVER = 2, STEP_OUT = 3 };
+enum { PAUSE_STEP = 1, PAUSE_BREAKPOINT = 2 };
+#define BP_MAX_LINE (1 << 20)
+
 typedef struct Drone {
   lua_State *L;   /* main thread: only glue code runs here */
   lua_State *co;  /* the coroutine that runs player code */
@@ -138,7 +145,10 @@ typedef struct Drone {
 
   int budget;     /* instructions per tick */
   int yield_mode; /* 0 = abort, 1 = yield */
-  int line_pause;
+  int step_mode;  /* STEP_*: debugger single-stepping */
+  int step_depth; /* STEP_OVER: pause at depth <= this; STEP_OUT: depth < this */
+  uint8_t *bp;    /* breakpoint bitmap (bit per line), outside the Lua heap */
+  int bp_lines;   /* bitmap covers lines 0 .. bp_lines-1; 0 = no breakpoints */
   int dead;       /* memory cap was hit; never runs again */
   int loaded;
   int in_load;    /* running top level / init(): abort semantics, no pauses */
@@ -147,6 +157,8 @@ typedef struct Drone {
   int yield_reason, yield_line;
   int suspended;  /* Y_*: why `co` is currently suspended */
   int pending_pause_line;
+  int pending_pause_depth, pending_pause_reason;
+  int yield_depth, yield_pause_reason;
 
   /* instruction accounting for the current tick */
   long long acc;  /* instructions accounted at the last (re)arm of the count */
@@ -177,6 +189,8 @@ typedef struct {
   int32_t msg_ptr, msg_len;
   int32_t tb_ptr, tb_len;
   int32_t engine;    /* 1 = error came from a non-HostError JS exception */
+  int32_t depth;     /* R_PAUSED: call depth of the paused frame (1 = step()) */
+  int32_t reason;    /* R_PAUSED: PAUSE_STEP or PAUSE_BREAKPOINT */
 } Result;
 
 static Result g_result;
@@ -342,17 +356,54 @@ static void on_count(lua_State *L, Drone *d, lua_Debug *ar) {
   }
 }
 
+/* Number of active call frames on a thread (1 = the function the coroutine
+ * was resumed with, i.e. step()). Counts C frames too (pcall, ...), which is
+ * fine because depths are only compared with each other. Uses internals. */
+static int call_depth(lua_State *L) {
+  int n = 0;
+  CallInfo *ci;
+  for (ci = L->ci; ci != NULL && ci != &L->base_ci; ci = ci->previous) n++;
+  return n;
+}
+
+static int bp_has(Drone *d, int line) {
+  return line > 0 && line < d->bp_lines && (d->bp[line >> 3] & (1u << (line & 7)));
+}
+
+/* Should a line event at `line` pause? Returns PAUSE_* or 0; sets *depth. */
+static int pause_reason(lua_State *L, Drone *d, int line, int *depth) {
+  int reason = 0;
+  *depth = -1;
+  if (bp_has(d, line)) reason = PAUSE_BREAKPOINT;
+  if (d->step_mode == STEP_INTO) {
+    if (!reason) reason = PAUSE_STEP;
+  } else if (d->step_mode == STEP_OVER || d->step_mode == STEP_OUT) {
+    *depth = call_depth(L);
+    if (!reason && (d->step_mode == STEP_OVER ? *depth <= d->step_depth : *depth < d->step_depth))
+      reason = PAUSE_STEP;
+  }
+  if (reason && *depth < 0) *depth = call_depth(L);
+  return reason;
+}
+
 static void on_line(lua_State *L, Drone *d, lua_Debug *ar) {
-  if (!d->line_pause || d->in_load) return;
+  int reason, depth;
+  if (d->in_load) return;
+  reason = pause_reason(L, d, ar->currentline, &depth);
+  if (!reason) return;
   if (d->yield_reason == Y_BUDGET) {
     /* The count hook already yielded at this instruction; Lua will not call
      * the line hook for it again on resume, so remember the pause. */
     d->pending_pause_line = ar->currentline;
+    d->pending_pause_depth = depth;
+    d->pending_pause_reason = reason;
     return;
   }
   if (!lua_isyieldable(L)) return; /* no pauses inside C-called callbacks */
   d->yield_reason = Y_LINE;
   d->yield_line = ar->currentline;
+  d->yield_depth = depth;
+  d->yield_pause_reason = reason;
   lua_yield(L, 0);
 }
 
@@ -365,8 +416,12 @@ static void swarm_hook(lua_State *L, lua_Debug *ar) {
     on_line(L, d, ar);
 }
 
+static int debugging(Drone *d) {
+  return d->step_mode != STEP_NONE || d->bp_lines > 0;
+}
+
 static int hook_mask(Drone *d) {
-  return LUA_MASKCOUNT | ((d->line_pause && !d->in_load) ? LUA_MASKLINE : 0);
+  return LUA_MASKCOUNT | ((debugging(d) && !d->in_load) ? LUA_MASKLINE : 0);
 }
 
 /* Start a new tick's budget for a fresh call. */
@@ -925,14 +980,51 @@ EMSCRIPTEN_KEEPALIVE Drone *swarm_new(int handle, double memcap, double seed,
 EMSCRIPTEN_KEEPALIVE void swarm_free(Drone *d) {
   if (!d) return;
   if (d->L) lua_close(d->L);
+  free(d->bp);
   free(d);
 }
 
 EMSCRIPTEN_KEEPALIVE double swarm_mem(Drone *d) { return (double)d->used; }
 
+/* Debugger: set the step mode (STEP_*). STEP_OVER / STEP_OUT take their
+ * reference depth from the frame `co` is currently paused in (or 1, i.e.
+ * step() itself, if it is not suspended). The mode persists until changed;
+ * the caller sets it before every resume. Takes effect at the next resume. */
+EMSCRIPTEN_KEEPALIVE void swarm_set_step(Drone *d, int mode) {
+  if (mode < STEP_NONE || mode > STEP_OUT) mode = STEP_NONE;
+  d->step_mode = mode;
+  d->step_depth = (d->co && lua_status(d->co) == LUA_YIELD) ? call_depth(d->co) : 1;
+  if (!debugging(d)) d->pending_pause_line = 0;
+}
+
+/* Kept for the M1 API: line pause on = STEP_INTO, off = STEP_NONE. */
 EMSCRIPTEN_KEEPALIVE void swarm_set_line_pause(Drone *d, int on) {
-  d->line_pause = on ? 1 : 0;
-  if (!d->line_pause) d->pending_pause_line = 0;
+  swarm_set_step(d, on ? STEP_INTO : STEP_NONE);
+}
+
+/* Debugger: replace the breakpoint set (n lines; n = 0 clears). The bitmap
+ * lives outside the Lua heap, so breakpoints never count towards the memory
+ * cap. Returns 0 if out of host memory. */
+EMSCRIPTEN_KEEPALIVE int swarm_set_breakpoints(Drone *d, const int32_t *lines, int n) {
+  int i, max = 0;
+  for (i = 0; i < n; i++)
+    if (lines[i] > max && lines[i] < BP_MAX_LINE) max = lines[i];
+  if (max == 0) {
+    free(d->bp);
+    d->bp = NULL;
+    d->bp_lines = 0;
+  } else {
+    int bytes = (max >> 3) + 1;
+    uint8_t *bp = realloc(d->bp, (size_t)bytes);
+    if (!bp) return 0;
+    memset(bp, 0, (size_t)bytes);
+    for (i = 0; i < n; i++)
+      if (lines[i] > 0 && lines[i] <= max) bp[lines[i] >> 3] |= (uint8_t)(1u << (lines[i] & 7));
+    d->bp = bp;
+    d->bp_lines = bytes * 8;
+  }
+  if (!debugging(d)) d->pending_pause_line = 0;
+  return 1;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1090,6 +1182,8 @@ static void run(Drone *d, int nargs) {
       g_result.status = R_PAUSED;
       g_result.instructions = (int32_t)used_now(d);
       g_result.line = d->yield_line;
+      g_result.depth = d->yield_depth;
+      g_result.reason = d->yield_pause_reason;
     } else {
       static const char m[] = "unexpected yield from step()";
       g_result.status = R_ERROR;
@@ -1150,9 +1244,11 @@ EMSCRIPTEN_KEEPALIVE int swarm_step(Drone *d) {
     set_msg(m, sizeof m - 1);
     return R_ERROR;
   }
-  if (d->pending_pause_line > 0 && d->line_pause) {
+  if (d->pending_pause_line > 0 && debugging(d)) {
     g_result.status = R_PAUSED;
     g_result.line = d->pending_pause_line;
+    g_result.depth = d->pending_pause_depth;
+    g_result.reason = d->pending_pause_reason;
     d->pending_pause_line = 0;
     return R_PAUSED;
   }
@@ -1320,5 +1416,123 @@ EMSCRIPTEN_KEEPALIVE int swarm_inspect(Drone *d) {
   memcpy(e.p + 1, &count, 4);
   g_inspect_len = e.len;
   lua_settop(L, top);
+  return 1;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Debugger: call stack and locals of a suspended drone                      */
+/* ------------------------------------------------------------------------ */
+
+/*
+ * Encode, into the inspect buffer, the call stack and the variables of the
+ * coroutine while it is suspended (debugger pause or budget yield):
+ *   { frames = [ {frame, name, what, line}, ... ],          -- 0 = innermost
+ *     vars   = [ {frame, name, value, kind = "local"|"upvalue"}, ... ] }
+ * Tables are shallow, as in swarm_inspect. Unnamed slots ("(temporary)",
+ * "(for state)", ...) and _ENV are skipped.
+ *
+ * Like swarm_inspect this never allocates on the drone's Lua heap, so it
+ * cannot change the drone's memory use or GC timing: lua_getstack /
+ * lua_getinfo("Sln") / lua_getlocal / lua_getupvalue only read, and values
+ * are pushed on `co` (the hook guaranteed LUA_MINSTACK free slots there and
+ * the stack cannot shrink without this drone allocating) and moved straight
+ * to the idle main thread, whose stack has room for the few slots used.
+ * Returns 0 if the drone is not suspended.
+ */
+#define DEBUG_MAX_FRAMES 32
+#define DEBUG_MAX_VARS 200
+
+static void enc_field_str(Enc *e, const char *k, const char *v) {
+  enc_str(e, k, strlen(k));
+  enc_str(e, v, strlen(v));
+}
+
+static void enc_field_int(Enc *e, const char *k, int v) {
+  enc_str(e, k, strlen(k));
+  enc_u8(e, T_INT);
+  enc_f64(e, (double)v);
+}
+
+/* value is on top of L; pops it */
+static void enc_var(lua_State *L, Enc *e, int frame, const char *name, const char *kind) {
+  enc_u8(e, T_OBJECT);
+  enc_u32(e, 4);
+  enc_field_int(e, "frame", frame);
+  enc_field_str(e, "name", name);
+  enc_field_str(e, "kind", kind);
+  enc_str(e, "value", 5);
+  if (lua_type(L, -1) == LUA_TTABLE) inspect_shallow_table(L, e, lua_gettop(L));
+  else enc_value(L, e, lua_gettop(L), 0);
+  lua_pop(L, 1);
+}
+
+EMSCRIPTEN_KEEPALIVE int swarm_debug_info(Drone *d) {
+  lua_State *L = d->L, *co = d->co;
+  lua_Debug ar;
+  Enc e;
+  int level, nframes = 0, top = 0;
+  uint32_t nvars = 0;
+  size_t vars_count_pos;
+  g_inspect_len = 0;
+  if (d->dead || !L || !co || lua_status(co) != LUA_YIELD) return 0;
+  memset(&e, 0, sizeof e);
+  e.p = g_inspect;
+  e.cap = INSPECT_BUF_SIZE;
+  e.lenient = 1;
+  top = lua_gettop(L);
+
+  enc_u8(&e, T_OBJECT);
+  enc_u32(&e, 2);
+
+  enc_str(&e, "frames", 6);
+  for (level = 0; level < DEBUG_MAX_FRAMES && lua_getstack(co, level, &ar); level++) nframes++;
+  enc_u8(&e, T_ARRAY);
+  enc_u32(&e, (uint32_t)nframes);
+  for (level = 0; level < nframes; level++) {
+    lua_getstack(co, level, &ar);
+    lua_getinfo(co, "Sln", &ar);
+    enc_u8(&e, T_OBJECT);
+    enc_u32(&e, 4);
+    enc_field_int(&e, "frame", level);
+    /* the outermost frame was started by lua_resume, so Lua has no name for
+     * it; outside load() (which never pauses) that function is step() */
+    enc_field_str(&e, "name", ar.name ? ar.name
+                  : strcmp(ar.what, "main") == 0 ? "(top level)"
+                  : (level == nframes - 1 && strcmp(ar.what, "Lua") == 0 && !d->in_load) ? "step"
+                  : "?");
+    enc_field_str(&e, "what", ar.what);
+    enc_field_int(&e, "line", ar.currentline);
+  }
+
+  enc_str(&e, "vars", 4);
+  enc_u8(&e, T_ARRAY);
+  vars_count_pos = e.len;
+  enc_u32(&e, 0);
+  for (level = 0; level < nframes && !e.overflow; level++) {
+    int n;
+    const char *name;
+    lua_getstack(co, level, &ar);
+    for (n = 1; nvars < DEBUG_MAX_VARS && (name = lua_getlocal(co, &ar, n)) != NULL; n++) {
+      if (name[0] == '(') { lua_pop(co, 1); continue; }
+      lua_xmove(co, L, 1);
+      enc_var(L, &e, level, name, "local");
+      nvars++;
+    }
+    /* upvalues of a Lua function: needs the function itself on the stack */
+    lua_getinfo(co, "Sf", &ar);
+    if (strcmp(ar.what, "C") != 0) {
+      for (n = 1; nvars < DEBUG_MAX_VARS && (name = lua_getupvalue(co, -1, n)) != NULL; n++) {
+        if (name[0] == '\0' || strcmp(name, "_ENV") == 0) { lua_pop(co, 1); continue; }
+        lua_xmove(co, L, 1);
+        enc_var(L, &e, level, name, "upvalue");
+        nvars++;
+      }
+    }
+    lua_pop(co, 1); /* the function */
+  }
+  if (!e.overflow) memcpy(e.p + vars_count_pos, &nvars, 4);
+  lua_settop(L, top);
+  if (e.overflow) return 0;
+  g_inspect_len = e.len;
   return 1;
 }

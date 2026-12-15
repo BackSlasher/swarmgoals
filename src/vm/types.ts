@@ -68,10 +68,40 @@ export type StepResult =
   | { status: "ok"; instructions: number } // step() returned
   | { status: "suspended"; instructions: number; line: number | null } // budget hit in "yield" mode
   | { status: "budget"; instructions: number; line: number | null } // budget hit in "abort" mode
-  | { status: "paused"; instructions: number; line: number } // debugger line pause
+  /** Debugger line pause (M2: carries the call depth and why it paused). */
+  | { status: "paused"; instructions: number; line: number; depth: number; reason: PauseReason }
   | { status: "error"; instructions: number; error: LuaErrorInfo }
   | { status: "memory"; instructions: number; error: LuaErrorInfo } // memory cap hit; state is unusable
   | { status: "dead" }; // VM was killed earlier (memory) and will not run again
+
+/** Why a drone paused: a step command (setStepMode) or a breakpoint line. */
+export type PauseReason = "step" | "breakpoint";
+
+/** Debugger single-stepping, relative to the frame the drone is paused in:
+ *  - "into": pause before the next line that runs, in any function;
+ *  - "over": pause at the next line in this frame or a caller (depth <= current);
+ *  - "out":  pause at the next line in a caller (depth < current);
+ *  - "none": run on; only breakpoints pause. */
+export type StepMode = "none" | "into" | "over" | "out";
+
+/** One frame of a paused drone's call stack. frame 0 is the innermost (the paused function). */
+export interface StackFrame {
+  frame: number;
+  /** Function name as Lua knows it ("step", "helper", "?" if unknown, "(top level)"). */
+  name: string;
+  /** "Lua", "C" or "main" (lua_Debug.what). */
+  what: string;
+  /** Current line in that frame, or -1 (C functions). */
+  line: number;
+}
+
+/** A local variable or upvalue of a paused frame. Tables are shallow (nested tables read "{...}"). */
+export interface LocalVar {
+  frame: number;
+  name: string;
+  value: LuaValue;
+  kind: "local" | "upvalue";
+}
 
 export interface LoadResult {
   ok: boolean;
@@ -84,8 +114,26 @@ export interface DroneVM {
   /** Run (or resume) step() for one tick. */
   step(): StepResult;
   /** Debugger: when true, step() returns "paused" before each new source line;
-   *  calling step() again continues to the next line. Off by default. */
+   *  calling step() again continues to the next line. Off by default.
+   *  Equivalent to setStepMode(on ? "into" : "none"). */
   setLinePause(on: boolean): void;
+
+  // ---- M2 debugger additions. Optional so that other DroneVM implementations
+  // (mocks) stay valid; a VM without them simply never pauses.
+
+  /** Set the step mode used from the next step() call on. "over"/"out" are
+   *  relative to the frame the drone is paused in now (or step() itself if it
+   *  is not paused). The mode persists until changed. */
+  setStepMode?(mode: StepMode): void;
+  /** Replace the breakpoint set (source line numbers of the loaded chunk).
+   *  step() returns "paused" (reason "breakpoint") before running such a
+   *  line, whatever the step mode. [] clears. Not active during load()/init(). */
+  setBreakpoints?(lines: readonly number[]): void;
+  /** While step() is suspended (paused, or yielded on budget): the call stack, innermost first. [] otherwise. */
+  getCallStack?(): StackFrame[];
+  /** While step() is suspended: the locals (and upvalues) of every frame on the stack. [] otherwise.
+   *  Like inspectGlobals, reading them never changes the drone's memory use. */
+  getLocals?(): LocalVar[];
   /** Read-only view of the drone's globals defined by the script (primitives and shallow tables), for the inspector. */
   inspectGlobals(): { [name: string]: LuaValue };
   memoryUsed(): number;

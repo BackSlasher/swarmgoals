@@ -17,6 +17,9 @@ import {
   type LuaErrorInfo,
   type LuaRuntime,
   type LuaValue,
+  type LocalVar,
+  type StackFrame,
+  type StepMode,
   type StepResult,
 } from "./types";
 
@@ -32,6 +35,9 @@ const R_OK = 0,
   R_ERROR = 4,
   R_MEMORY = 5,
   R_DEAD = 6;
+
+const STEP_MODES: Record<StepMode, number> = { none: 0, into: 1, over: 2, out: 3 };
+const PAUSE_BREAKPOINT = 2;
 
 const HOST_OK = 0,
   HOST_ERROR = 1,
@@ -276,9 +282,9 @@ class Runtime implements LuaRuntime {
   }
 
   /** Read the Result record written by the last swarm_* call. */
-  result(): { status: number; instructions: number; line: number | null; message: string; traceback: string; engine: boolean } {
+  result(): { status: number; instructions: number; line: number | null; message: string; traceback: string; engine: boolean; depth: number; reason: number } {
     const heap = this.mod.HEAPU8;
-    const i32 = new Int32Array(heap.buffer, this.resultPtr, 8);
+    const i32 = new Int32Array(heap.buffer, this.resultPtr, 10);
     const status = i32[0]!;
     const instructions = i32[1]!;
     const line = i32[2]!;
@@ -294,6 +300,8 @@ class Runtime implements LuaRuntime {
       message: msgLen > 0 ? utf8Decoder.decode(heap.subarray(msgPtr, msgPtr + msgLen)) : "",
       traceback: tbLen > 0 ? utf8Decoder.decode(heap.subarray(tbPtr, tbPtr + tbLen)) : "",
       engine,
+      depth: i32[8]!,
+      reason: i32[9]!,
     };
   }
 
@@ -451,7 +459,13 @@ class Drone implements DroneVM {
       case R_BUDGET:
         return { status: "budget", instructions: r.instructions, line: r.line };
       case R_PAUSED:
-        return { status: "paused", instructions: r.instructions, line: r.line ?? 0 };
+        return {
+          status: "paused",
+          instructions: r.instructions,
+          line: r.line ?? 0,
+          depth: r.depth,
+          reason: r.reason === PAUSE_BREAKPOINT ? "breakpoint" : "step",
+        };
       case R_MEMORY:
         return { status: "memory", instructions: r.instructions, error: this.errorInfo(r) };
       case R_ERROR:
@@ -476,6 +490,43 @@ class Drone implements DroneVM {
   setLinePause(on: boolean): void {
     if (this.disposed) return;
     this.rt.mod._swarm_set_line_pause(this.ptr, on ? 1 : 0);
+  }
+
+  setStepMode(mode: StepMode): void {
+    if (this.disposed) return;
+    this.rt.mod._swarm_set_step(this.ptr, STEP_MODES[mode] ?? 0);
+  }
+
+  setBreakpoints(lines: readonly number[]): void {
+    if (this.disposed) return;
+    const valid = lines.filter((l) => Number.isInteger(l) && l > 0 && l < 1 << 20);
+    const mod = this.rt.mod;
+    if (valid.length === 0) {
+      mod._swarm_set_breakpoints(this.ptr, 0, 0);
+      return;
+    }
+    const ptr = mod._malloc(valid.length * 4);
+    if (ptr === 0) throw new Error("LuaRuntime: out of host memory");
+    try {
+      new Int32Array(mod.HEAPU8.buffer, ptr, valid.length).set(valid);
+      if (!mod._swarm_set_breakpoints(this.ptr, ptr, valid.length)) throw new Error("LuaRuntime: out of host memory");
+    } finally {
+      mod._free(ptr);
+    }
+  }
+
+  private debugInfo(): { frames: StackFrame[]; vars: LocalVar[] } {
+    if (this.disposed || !this.rt.mod._swarm_debug_info(this.ptr)) return { frames: [], vars: [] };
+    const v = this.rt.decodeInspect() as { frames?: StackFrame[]; vars?: LocalVar[] };
+    return { frames: v.frames ?? [], vars: v.vars ?? [] };
+  }
+
+  getCallStack(): StackFrame[] {
+    return this.debugInfo().frames;
+  }
+
+  getLocals(): LocalVar[] {
+    return this.debugInfo().vars;
   }
 
   inspectGlobals(): { [name: string]: LuaValue } {
