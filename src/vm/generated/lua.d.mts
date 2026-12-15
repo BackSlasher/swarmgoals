@@ -10,7 +10,7 @@ export interface LuaWasmModule {
   _swarm_set_line_pause(drone: number, on: number): void;
   /** mode: 0 none, 1 into, 2 over, 3 out */
   _swarm_set_step(drone: number, mode: number): void;
-  /** lines: pointer to n int32 line numbers; returns 0 if out of host memory */
+  /** lines: pointer to n int32 line numbers (may be the reply buffer); returns the number set */
   _swarm_set_breakpoints(drone: number, lines: number, n: number): number;
   /** encodes {frames, vars} into the inspect buffer; 0 if the drone is not suspended */
   _swarm_debug_info(drone: number): number;

@@ -127,7 +127,9 @@ export interface DroneVM {
   setStepMode?(mode: StepMode): void;
   /** Replace the breakpoint set (source line numbers of the loaded chunk).
    *  step() returns "paused" (reason "breakpoint") before running such a
-   *  line, whatever the step mode. [] clears. Not active during load()/init(). */
+   *  line, whatever the step mode. [] clears. Not active during load()/init().
+   *  The Lua VM supports lines 1-8191. Setting breakpoints never allocates in
+   *  the VM, so it cannot perturb the simulation. */
   setBreakpoints?(lines: readonly number[]): void;
   /** While step() is suspended (paused, or yielded on budget): the call stack, innermost first. [] otherwise. */
   getCallStack?(): StackFrame[];

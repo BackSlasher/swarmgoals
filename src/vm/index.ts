@@ -38,6 +38,8 @@ const R_OK = 0,
 
 const STEP_MODES: Record<StepMode, number> = { none: 0, into: 1, over: 2, out: 3 };
 const PAUSE_BREAKPOINT = 2;
+/** Breakpoints can be set on lines 1 .. BP_MAX_LINE - 1 (native/swarm_lua.c). */
+export const BP_MAX_LINE = 8192;
 
 const HOST_OK = 0,
   HOST_ERROR = 1,
@@ -499,20 +501,15 @@ class Drone implements DroneVM {
 
   setBreakpoints(lines: readonly number[]): void {
     if (this.disposed) return;
-    const valid = lines.filter((l) => Number.isInteger(l) && l > 0 && l < 1 << 20);
+    const valid = lines.filter((l) => Number.isInteger(l) && l > 0 && l < BP_MAX_LINE);
     const mod = this.rt.mod;
-    if (valid.length === 0) {
-      mod._swarm_set_breakpoints(this.ptr, 0, 0);
-      return;
-    }
-    const ptr = mod._malloc(valid.length * 4);
-    if (ptr === 0) throw new Error("LuaRuntime: out of host memory");
-    try {
-      new Int32Array(mod.HEAPU8.buffer, ptr, valid.length).set(valid);
-      if (!mod._swarm_set_breakpoints(this.ptr, ptr, valid.length)) throw new Error("LuaRuntime: out of host memory");
-    } finally {
-      mod._free(ptr);
-    }
+    // Pass the lines through the preallocated reply buffer: no malloc, so the
+    // heap layout (and with it any address-dependent Lua behaviour) is the
+    // same with and without breakpoints.
+    const ptr = valid.length ? mod._swarm_res_reserve(valid.length * 4) : 0;
+    if (valid.length && ptr === 0) throw new Error("LuaRuntime: too many breakpoints");
+    if (valid.length) new Int32Array(mod.HEAPU8.buffer, ptr, valid.length).set(valid);
+    mod._swarm_set_breakpoints(this.ptr, ptr, valid.length);
   }
 
   private debugInfo(): { frames: StackFrame[]; vars: LocalVar[] } {

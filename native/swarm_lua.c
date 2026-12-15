@@ -134,7 +134,12 @@ enum { Y_NONE = 0, Y_BUDGET, Y_LINE };
  * runs. A breakpoint line pauses regardless of the step mode. */
 enum { STEP_NONE = 0, STEP_INTO = 1, STEP_OVER = 2, STEP_OUT = 3 };
 enum { PAUSE_STEP = 1, PAUSE_BREAKPOINT = 2 };
-#define BP_MAX_LINE (1 << 20)
+/* Breakpoints are a fixed bitmap inside the Drone struct: setting them must
+ * never malloc, because changing the host heap layout would move Lua objects
+ * and could change pairs() order over table keys (address-hashed), making a
+ * debug session diverge from a plain run. Lines >= BP_MAX_LINE cannot hold a
+ * breakpoint. */
+#define BP_MAX_LINE 8192
 
 typedef struct Drone {
   lua_State *L;   /* main thread: only glue code runs here */
@@ -147,8 +152,8 @@ typedef struct Drone {
   int yield_mode; /* 0 = abort, 1 = yield */
   int step_mode;  /* STEP_*: debugger single-stepping */
   int step_depth; /* STEP_OVER: pause at depth <= this; STEP_OUT: depth < this */
-  uint8_t *bp;    /* breakpoint bitmap (bit per line), outside the Lua heap */
-  int bp_lines;   /* bitmap covers lines 0 .. bp_lines-1; 0 = no breakpoints */
+  uint8_t bp[BP_MAX_LINE / 8]; /* breakpoint bitmap, bit per line */
+  int bp_count;   /* number of breakpoints set; 0 = none */
   int dead;       /* memory cap was hit; never runs again */
   int loaded;
   int in_load;    /* running top level / init(): abort semantics, no pauses */
@@ -367,7 +372,7 @@ static int call_depth(lua_State *L) {
 }
 
 static int bp_has(Drone *d, int line) {
-  return line > 0 && line < d->bp_lines && (d->bp[line >> 3] & (1u << (line & 7)));
+  return d->bp_count > 0 && line > 0 && line < BP_MAX_LINE && (d->bp[line >> 3] & (1u << (line & 7)));
 }
 
 /* Should a line event at `line` pause? Returns PAUSE_* or 0; sets *depth. */
@@ -417,7 +422,7 @@ static void swarm_hook(lua_State *L, lua_Debug *ar) {
 }
 
 static int debugging(Drone *d) {
-  return d->step_mode != STEP_NONE || d->bp_lines > 0;
+  return d->step_mode != STEP_NONE || d->bp_count > 0;
 }
 
 static int hook_mask(Drone *d) {
@@ -980,7 +985,6 @@ EMSCRIPTEN_KEEPALIVE Drone *swarm_new(int handle, double memcap, double seed,
 EMSCRIPTEN_KEEPALIVE void swarm_free(Drone *d) {
   if (!d) return;
   if (d->L) lua_close(d->L);
-  free(d->bp);
   free(d);
 }
 
@@ -1002,29 +1006,22 @@ EMSCRIPTEN_KEEPALIVE void swarm_set_line_pause(Drone *d, int on) {
   swarm_set_step(d, on ? STEP_INTO : STEP_NONE);
 }
 
-/* Debugger: replace the breakpoint set (n lines; n = 0 clears). The bitmap
- * lives outside the Lua heap, so breakpoints never count towards the memory
- * cap. Returns 0 if out of host memory. */
+/* Debugger: replace the breakpoint set (n lines; n = 0 clears). `lines` may
+ * point into the host reply buffer (swarm_res_reserve), so that setting
+ * breakpoints needs no allocation at all (see BP_MAX_LINE). Returns the
+ * number of breakpoints set. */
 EMSCRIPTEN_KEEPALIVE int swarm_set_breakpoints(Drone *d, const int32_t *lines, int n) {
-  int i, max = 0;
-  for (i = 0; i < n; i++)
-    if (lines[i] > max && lines[i] < BP_MAX_LINE) max = lines[i];
-  if (max == 0) {
-    free(d->bp);
-    d->bp = NULL;
-    d->bp_lines = 0;
-  } else {
-    int bytes = (max >> 3) + 1;
-    uint8_t *bp = realloc(d->bp, (size_t)bytes);
-    if (!bp) return 0;
-    memset(bp, 0, (size_t)bytes);
-    for (i = 0; i < n; i++)
-      if (lines[i] > 0 && lines[i] <= max) bp[lines[i] >> 3] |= (uint8_t)(1u << (lines[i] & 7));
-    d->bp = bp;
-    d->bp_lines = bytes * 8;
+  int i;
+  memset(d->bp, 0, sizeof d->bp);
+  d->bp_count = 0;
+  for (i = 0; i < n; i++) {
+    int l = lines[i];
+    if (l <= 0 || l >= BP_MAX_LINE || (d->bp[l >> 3] & (1u << (l & 7)))) continue;
+    d->bp[l >> 3] |= (uint8_t)(1u << (l & 7));
+    d->bp_count++;
   }
   if (!debugging(d)) d->pending_pause_line = 0;
-  return 1;
+  return d->bp_count;
 }
 
 /* ------------------------------------------------------------------------ */

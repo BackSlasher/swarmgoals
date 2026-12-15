@@ -12,8 +12,8 @@ import { loadLuaRuntime, type StepMode } from "../../src/vm/index";
 
 const gather = readFileSync(new URL("../../scripts/gather.lua", import.meta.url), "utf8");
 
-async function makeWorld(level: LevelConfig, seed: number) {
-  return new World({ level, seed, runtime: await loadLuaRuntime(), source: gather, chunkName: "drone" });
+async function makeWorld(level: LevelConfig, seed: number, source = gather) {
+  return new World({ level, seed, runtime: await loadLuaRuntime(), source, chunkName: "drone" });
 }
 
 /** Everything observable about a world, for comparing runs. */
@@ -36,11 +36,11 @@ interface DebugStats {
 }
 
 /** Drive `w` to tick `ticks` through breakpoints and pseudo-random step commands. */
-function debugRun(w: World, ticks: number, opts: { maxPauses: number; seed: number }): DebugStats {
+function debugRun(w: World, ticks: number, opts: { maxPauses: number; seed: number; breakpoints?: number[] }): DebugStats {
   const rng = Xoshiro128ss.fromSeed(opts.seed);
   const stats: DebugStats = { pauses: 0, drones: new Set(), lines: new Set(), maxDepth: 0, midTickPauses: 0, byMode: { none: 0, into: 0, over: 0, out: 0 } };
   // step()'s first line, inside occupied(), the commit move, a loop body
-  const bps = [34, 41, 131, 49];
+  const bps = opts.breakpoints ?? [34, 41, 131, 49];
   w.setBreakpoints(bps);
   const modes: StepMode[] = ["into", "into", "over", "out", "none"];
   let r = w.advance();
@@ -121,6 +121,33 @@ describe("debugger determinism (real Lua)", () => {
     const dbg = await makeWorld(level, 3);
     const stats = debugRun(dbg, TICKS, { maxPauses: 2000, seed: 5 });
     expect(stats.pauses).toBeGreaterThan(500);
+    expect(fingerprint(dbg)).toEqual(fingerprint(straight));
+  });
+
+  it("does not perturb address-dependent behaviour (pairs() order over table keys)", async () => {
+    // Iteration order over table keys depends on heap addresses: the debugger
+    // must not allocate anything that would move Lua objects.
+    const src = [
+      "history = {}", //                                       1
+      "function step()", //                                    2
+      "  local keys, set, order = {}, {}, {}", //              3
+      "  for i = 1, 12 do keys[i] = {n = i} end", //           4
+      "  for i = 1, 12 do set[keys[i]] = i end", //            5
+      "  for _, v in pairs(set) do", //                        6
+      "    order[#order + 1] = v", //                          7
+      "  end", //                                              8
+      "  history[#history + 1] = {}", //                       9
+      "  log(table.concat(order, ','))", //                    10
+      "end", //                                                11
+    ].join("\n");
+    const level: LevelConfig = { ...gatherLevel(8), goal: undefined };
+    const straight = await makeWorld(level, 2, src);
+    straight.run(30);
+    const logs = straight.inspect(1)!.log.map((l) => l.text);
+    expect(new Set(logs).size).toBeGreaterThan(1); // the order really does vary with addresses
+    const dbg = await makeWorld(level, 2, src);
+    const stats = debugRun(dbg, 30, { maxPauses: 600, seed: 11, breakpoints: [4, 7, 10] });
+    expect(stats.pauses).toBeGreaterThan(300);
     expect(fingerprint(dbg)).toEqual(fingerprint(straight));
   });
 
