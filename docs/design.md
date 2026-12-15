@@ -134,9 +134,27 @@ log(...)  status(label)
 ### Simulation tick
 1. Deliver messages.
 2. Run `step()` for every robot in id order.
-3. Apply grid moves.
-4. Resolve conflicts deterministically: two robots moving into one cell, robots swapping cells, robots moving into occupied cells.
-5. Check win, lose and checkpoint predicates.
+3. Resolve moves (see *Movement and conflicts* below) and apply them.
+4. Check win, lose and checkpoint predicates.
+
+### Movement and conflicts
+- **Moves:** start with 4-way moves; 8-way is the target. Diagonals add corner-cutting and diagonal-crossing rules, so they come second. Comm and sensor range use Chebyshev distance once moves are 8-way, so that range matches movement.
+- **Speed:** one cell per tick. Faster or slower chassis, and bigger or smaller robots, are a later stage.
+- **Resolution is symmetric and does not depend on id order.** A lower-id-wins rule would hand players a hidden global priority, which goes against the local-rules pillar. Every robot declares an intended target cell, then:
+  - Two or more robots claiming the same cell are all **bumped** (none of them moves).
+  - A robot moving into a wall or obstacle is bumped.
+  - Two robots swapping cells (passing through each other) are both bumped.
+  - A robot moving into a cell whose occupant stays put is bumped. This repeats until nothing changes, so a blocked robot also blocks the queue behind it.
+  - Following works: a robot can move into a cell that its occupant leaves in the same tick (a train of robots).
+  - Longer rotations (A→B→C→A) are allowed for now, since no two robots pass through each other.
+- **What a bump means** is set per level (or per chassis):
+  - `bump`: the move is cancelled and the robot is told about it. This is friendly for early levels.
+  - `damage`: hits are counted, and N hits destroy the robot.
+  - `destroy`: a collision destroys both robots, as in real life. This is used in later and light-show levels, where it is also dramatic.
+  - Bumps are a scoring and penalty metric either way.
+- **Robots must sense their own bumps** locally, for example with `bumped()`, which returns the blocked direction, or with an event.
+- **Symmetric bumping creates a deliberate puzzle.** Two identical programs chasing the same cell will bump forever (livelock). Breaking the symmetry, with `id()` or `math.random` backoff as in Ethernet, is a lesson worth a level of its own.
+- **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
 
@@ -152,11 +170,7 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 - Whether, when and how to add the coroutine `main()` model.
 - Scoring metrics for each act.
 - What exactly the first stage looks like: map, goal, starter code, what it teaches.
-- Grid rules:
-  - 4-way or 8-way moves (diagonal moves cover more distance per tick)?
-  - Do faster chassis move several cells per tick?
-  - How are cell conflicts resolved? Lower id wins, or both robots blocked?
-  - Is comm range measured in Chebyshev, Manhattan or Euclidean distance?
+- Grid rules still open: diagonal corner-cutting and crossing rules for 8-way moves; whether rotations should also bump; what a bump costs (battery, score); the exact form of `bumped()`.
 - Mobile support: playing and writing code on a phone or tablet, or only watching and sharing replays there?
 
 ## 11. Milestones
