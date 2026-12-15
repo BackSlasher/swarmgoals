@@ -12,6 +12,7 @@
 
 import { LevelError, normalizeLevel, placeSpawns } from "../engine/level";
 import { Xoshiro128ss } from "../engine/prng";
+import { applyTestCase, type TestCase } from "../engine/testcase";
 import type { LevelConfig } from "../engine/types";
 
 export interface LevelMeta {
@@ -37,8 +38,8 @@ export interface LevelFile {
   hints?: string[];
   /** File name of the starter code in src/levels/starter/. */
   starter: string;
-  /** A solution must win on every one of these seeds. */
-  testSeeds: number[];
+  /** The fixed, named test cases; a solution must win every one. */
+  tests: TestCase[];
   meta: LevelMeta;
   config: LevelConfig;
 }
@@ -74,22 +75,39 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   if (o.hints !== undefined && (!Array.isArray(o.hints) || !o.hints.every((h) => typeof h === "string"))) fail(file, "hints must be an array of strings");
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.lua$/.test(starter)) fail(file, "starter must be a .lua file name in src/levels/starter/");
-  const seeds = o.testSeeds;
-  if (!Array.isArray(seeds) || seeds.length === 0 || !seeds.every((s) => Number.isInteger(s) && s >= 0 && s <= 0xffffffff)) {
-    fail(file, "testSeeds must be a non-empty array of uint32 integers");
+  const tests = o.tests;
+  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?}");
+  const names = new Set<string>();
+  for (const [i, t] of (tests as unknown[]).entries()) {
+    const where = `tests[${i}]`;
+    if (!t || typeof t !== "object" || Array.isArray(t)) fail(file, `${where} must be an object`);
+    const tc = t as Record<string, unknown>;
+    for (const k of Object.keys(tc)) if (!["name", "label", "seed", "spawn"].includes(k)) fail(file, `${where}: unknown field "${k}"`);
+    const name = str(tc.name, file, `${where}.name`);
+    if (names.has(name)) fail(file, `test name "${name}" is used twice`);
+    names.add(name);
+    if (tc.label !== undefined) str(tc.label, file, `${where}.label`);
+    if (tc.seed !== undefined && !(Number.isInteger(tc.seed) && (tc.seed as number) >= 0 && (tc.seed as number) <= 0xffffffff)) fail(file, `${where}.seed must be a uint32 integer`);
+    if (tc.spawn !== undefined && (!tc.spawn || typeof tc.spawn !== "object")) fail(file, `${where}.spawn must be a spawn object`);
   }
-  if (new Set(seeds).size !== seeds.length) fail(file, "testSeeds must not repeat");
   const meta = o.meta as LevelMeta | undefined;
   if (!meta || typeof meta !== "object" || typeof meta.draft !== "boolean") fail(file, "meta.draft must be a boolean");
   const config = o.config as LevelConfig | undefined;
   if (!config || typeof config !== "object") fail(file, "config must be an object");
   if (!config.goal) fail(file, "config.goal is required for a puzzle level");
   try {
-    const norm = normalizeLevel(config);
-    // Spawns must work for every test seed (random zones can be too small, fixed cells can collide).
-    for (const s of seeds as number[]) placeSpawns(norm, Xoshiro128ss.fromSeed(s >>> 0));
+    normalizeLevel(config);
   } catch (e) {
     fail(file, (e as Error).message);
+  }
+  // Every test's spawn must place (random zones can be too small, fixed cells can collide or be off the map).
+  for (const t of tests as TestCase[]) {
+    try {
+      const run = applyTestCase(config, t);
+      placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed));
+    } catch (e) {
+      fail(file, `${t.name}: ${(e as Error).message}`);
+    }
   }
   return o as unknown as LevelFile;
 }

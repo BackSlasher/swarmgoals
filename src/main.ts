@@ -10,6 +10,7 @@ import infiniteLua from "../scripts/infinite_loop.lua?raw";
 import memoryLua from "../scripts/memory_hog.lua?raw";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "./engine/levels";
 import { describeCheckpoints } from "./engine/goals";
+import { DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level } from "./levels/index";
 import { ProgressStore } from "./levels/progress";
@@ -20,6 +21,7 @@ import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
 import { LevelPanel } from "./ui/levelpanel";
+import type { TestResult } from "./verify/verify";
 import { GridRenderer } from "./ui/renderer";
 import {
   DEFAULT_RUNTIME,
@@ -70,7 +72,7 @@ const levelSel = $<HTMLSelectElement>("level");
 const programSel = $<HTMLSelectElement>("program");
 const runtimeSel = $<HTMLSelectElement>("runtime");
 const scriptSel = $<HTMLSelectElement>("script");
-const seedIn = $<HTMLInputElement>("seed");
+const testsEl = $<HTMLSpanElement>("tests");
 const speedIn = $<HTMLInputElement>("speed");
 const speedLabel = $<HTMLSpanElement>("speedLabel");
 const inspectorEl = $<HTMLDivElement>("inspector");
@@ -117,6 +119,15 @@ const level = () => LEVELS[Number(levelSel.value)]!;
 let puzzle: Level | null = null;
 /** Puzzle levels always run real Lua. */
 const runtimeKind = (): RuntimeKind => (puzzle ? "lua" : (runtimeSel.value as RuntimeKind));
+/** Sandbox demos have one implicit test. Dev only: `?seed=N` overrides its seed (never shown in the UI). */
+const devSeed = (() => {
+  const v = new URLSearchParams(location.search).get("seed");
+  return v !== null && /^\d+$/.test(v) ? Number(v) >>> 0 : null;
+})();
+/** Index of the test case shown in the live view, and the last Submit's per-test results for the active level. */
+let testIndex = 0;
+let lastResults: TestResult[] | null = null;
+const currentTests = (): TestCase[] => (puzzle ? puzzle.tests : [implicitTest(devSeed ?? DEFAULT_TEST_SEED)]);
 const codes = new CodeStore();
 const progress = new ProgressStore();
 
@@ -255,10 +266,36 @@ function setSandboxControlsVisible(on: boolean): void {
   $("programRow").style.display = on && runtimeKind() === "mock" ? "" : "none";
 }
 
+/** The test selector: "Test 1 … Test N" (labels as tooltips), coloured by the last Submit. Puzzle levels only. */
+function renderTests(): void {
+  if (!puzzle) return testsEl.replaceChildren();
+  testsEl.replaceChildren(
+    ...puzzle.tests.map((t, i) => {
+      const r = lastResults?.[i];
+      const b = Object.assign(document.createElement("button"), { textContent: t.name, title: r ? `${testTitle(t)}\nlast Submit: ${r.reason}` : testTitle(t) });
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(i === testIndex));
+      b.className = [i === testIndex ? "active" : "", r ? (r.passed ? "passed" : "failed") : ""].join(" ").trim();
+      b.onclick = () => selectTest(i);
+      return b;
+    }),
+  );
+}
+
+/** Load test case `i` of the current level into the live view. */
+function selectTest(i: number): void {
+  testIndex = Math.max(0, Math.min(i, currentTests().length - 1));
+  renderTests();
+  load();
+  renderStatus();
+}
+
 function selectPuzzle(l: Level | null): void {
   puzzle = l;
   setSandboxControlsVisible(!l);
-  if (l) seedIn.value = String(l.testSeeds[0]);
+  testIndex = 0;
+  lastResults = null;
+  renderTests();
   showLevelCode();
   load();
   showTab("level");
@@ -271,9 +308,13 @@ function submit(l: Level): void {
     verifyWorker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.v !== PROTOCOL_VERSION) return levelPanel.verifyFailed(`worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`);
-      if (m.type === "verifyProgress" && m.requestId === verifyRequest) levelPanel.progressSeed(m.result, m.index, m.total);
+      if (m.type === "verifyProgress" && m.requestId === verifyRequest) levelPanel.progressTest(m.result, m.index, m.total);
       else if (m.type === "verifyResult" && m.requestId === verifyRequest && verifyLevel) {
         const rec = progress.record(verifyLevel.id, m.report);
+        if (verifyLevel === puzzle) {
+          lastResults = m.report.tests;
+          renderTests();
+        }
         levelPanel.setProgress(progress.all());
         levelPanel.showResults(m.report, rec.progress.best, rec.improved);
       } else if (m.type === "error") levelPanel.verifyFailed(m.message);
@@ -283,8 +324,8 @@ function submit(l: Level): void {
   verifyLevel = l;
   const source = editor.code;
   codes.saveCode(l.id, source);
-  levelPanel.verifying(l.testSeeds.length);
-  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, seeds: l.testSeeds }));
+  levelPanel.verifying(l.tests.length);
+  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests }));
 }
 
 const levelPanel = new LevelPanel($("levelPanel"), PUZZLES, {
@@ -295,6 +336,7 @@ const levelPanel = new LevelPanel($("levelPanel"), PUZZLES, {
     editor.setCode(l.starterCode, editor.breakpoints);
     load();
   },
+  onLoadTest: selectTest,
 });
 levelPanel.setProgress(progress.all());
 
@@ -351,7 +393,8 @@ function load(): void {
   editor.setCurrentLine(null);
   renderer.pausedDrone = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
-  send({ type: "load", level: cfg, source, seed: Number(seedIn.value) >>> 0, runtime: runtimeKind() });
+  const test = currentTests()[testIndex] ?? currentTests()[0]!;
+  send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });
 }
@@ -395,6 +438,7 @@ function renderStatus(): void {
   const span = (text: string, cls = "") => Object.assign(document.createElement("span"), { textContent: text, className: cls });
   const s = state.snap;
   if (s) {
+    if (puzzle) parts.push(span(testTitle(currentTests()[testIndex]!), "test-name"));
     parts.push(span(`tick ${s.tick}`), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
     parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`));
     if (s.goal.defined) parts.push(span(`goal ${s.goal.met ? "MET" : "not met"} (${s.goal.heldFor}/${s.goal.holdTicks})`));
@@ -531,4 +575,4 @@ renderDebugUi();
 requestAnimationFrame(frame);
 
 // For the headless smoke test and for poking around in the console.
-(window as unknown as { swarm: unknown }).swarm = { state, editor, send, selectDrone, debug, rewind, load, levelPanel, puzzles: PUZZLES, get puzzle() { return puzzle; } };
+(window as unknown as { swarm: unknown }).swarm = { state, editor, send, selectDrone, debug, rewind, load, levelPanel, puzzles: PUZZLES, selectTest, get puzzle() { return puzzle; }, get testIndex() { return testIndex; } };

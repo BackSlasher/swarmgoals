@@ -18,11 +18,11 @@ function rawBackend(): KeyValueBackend & { data: Map<string, string> } {
 
 const pass = (codeSize: number, ticks: number, energy: number): VerifyReport => ({
   passed: true,
-  seeds: [],
+  tests: [],
   scores: { codeSize, ticks, drones: 8, energy },
   codeSize,
 });
-const fail: VerifyReport = { passed: false, seeds: [], scores: null, codeSize: 10 };
+const fail: VerifyReport = { passed: false, tests: [], scores: null, codeSize: 10 };
 
 describe("ProgressStore", () => {
   it("records solved state and per-metric bests across submissions", () => {

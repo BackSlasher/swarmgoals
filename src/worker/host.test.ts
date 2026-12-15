@@ -48,8 +48,8 @@ describe("SimHost", () => {
   it("load -> ready + snapshot at tick 0; step advances exactly one tick", async () => {
     const { env, out } = fakeEnv();
     const host = new SimHost(env);
-    await host.handle(toWorker({ type: "load", level: gatherLevel(20), source: "mock:gather", seed: 3, runtime: "mock" }));
-    expect(out[0]).toMatchObject({ v: PROTOCOL_VERSION, type: "ready", droneCount: 20, seed: 3, loadErrors: [] });
+    await host.handle(toWorker({ type: "load", level: gatherLevel(20), source: "mock:gather", test: { name: "Test 1", seed: 3 }, runtime: "mock" }));
+    expect(out[0]).toMatchObject({ v: PROTOCOL_VERSION, type: "ready", droneCount: 20, test: "Test 1", loadErrors: [] });
     expect(snaps(out).at(-1)!.snapshot.tick).toBe(0);
     await host.handle(toWorker({ type: "step" }));
     expect(snaps(out).at(-1)!.snapshot.tick).toBe(1);
@@ -66,7 +66,7 @@ describe("SimHost", () => {
     const { env, out, advance } = fakeEnv();
     const host = new SimHost(env);
     const level = { ...gatherLevel(20), goal: undefined };
-    await host.handle(toWorker({ type: "load", level, source: "mock:gather", seed: 5, runtime: "mock" }));
+    await host.handle(toWorker({ type: "load", level, source: "mock:gather", test: { name: "Test 1", seed: 5 }, runtime: "mock" }));
     await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 20 }));
     await host.handle(toWorker({ type: "run" }));
     advance(1000);
@@ -89,7 +89,7 @@ describe("SimHost", () => {
   it("reports runEnded on a crash and refuses to run on; reset rebuilds tick 0", async () => {
     const { env, out, advance } = fakeEnv();
     const host = new SimHost(env);
-    await host.handle(toWorker({ type: "load", level: sandboxLevel(30), source: "mock:chaos", seed: 1, runtime: "mock" }));
+    await host.handle(toWorker({ type: "load", level: sandboxLevel(30), source: "mock:chaos", test: { name: "Test 1", seed: 1 }, runtime: "mock" }));
     await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 500 }));
     await host.handle(toWorker({ type: "run" }));
     advance(5000);
@@ -107,7 +107,7 @@ describe("SimHost", () => {
   it("inspect returns drone details", async () => {
     const { env, out } = fakeEnv();
     const host = new SimHost(env);
-    await host.handle(toWorker({ type: "load", level: gatherLevel(20), source: "mock:gather", seed: 3, runtime: "mock" }));
+    await host.handle(toWorker({ type: "load", level: gatherLevel(20), source: "mock:gather", test: { name: "Test 1", seed: 3 }, runtime: "mock" }));
     await host.handle(toWorker({ type: "step" }));
     await host.handle(toWorker({ type: "inspect", droneId: 4 }));
     const r = out.at(-1);
@@ -117,9 +117,9 @@ describe("SimHost", () => {
   it("reports level errors and unknown mock programs", async () => {
     const { env, out } = fakeEnv();
     const host = new SimHost(env);
-    await host.handle(toWorker({ type: "load", level: { ...gatherLevel(5), comm: { range: 1, latency: 1 } }, source: "mock:gather", seed: 1, runtime: "mock" }));
+    await host.handle(toWorker({ type: "load", level: { ...gatherLevel(5), comm: { range: 1, latency: 1 } }, source: "mock:gather", test: { name: "Test 1", seed: 1 }, runtime: "mock" }));
     expect(out.at(-1)).toMatchObject({ type: "error" });
-    await host.handle(toWorker({ type: "load", level: gatherLevel(5), source: "mock:nope", seed: 1, runtime: "mock" }));
+    await host.handle(toWorker({ type: "load", level: gatherLevel(5), source: "mock:nope", test: { name: "Test 1", seed: 1 }, runtime: "mock" }));
     expect(out.find((m) => m.type === "ready")).toMatchObject({ loadErrors: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }] });
   });
 });

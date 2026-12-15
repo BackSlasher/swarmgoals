@@ -25,6 +25,10 @@
       #toolbar .group + .group { padding-left: 14px; border-left: 1px solid #30363d; }
       #debugGroup.active button.dbg { border-color: #d29922; }
       #speed { width: 110px; }
+      .seg { display: inline-flex; } .seg:empty { display: none; }
+      .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; }
+      .seg button.active { background: #1f2a3a; border-color: #58a6ff; position: relative; }
+      .seg button.failed { color: #ff7b72; } .seg button.passed { color: #56d364; }
 
       /* main panes */
       main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(420px, 1.15fr) 340px; min-height: 0; }
@@ -86,7 +90,7 @@
     <header id="toolbar">
       <div class="group">
         <label>Level <select id="level"></select></label>
-        <label>Seed <input id="seed" type="number" value="1" /></label>
+        <span id="tests" class="seg" role="tablist" aria-label="Test cases"></span>
         <label>Runtime
           <select id="runtime">
             <option value="mock">Mock (TypeScript)</option>

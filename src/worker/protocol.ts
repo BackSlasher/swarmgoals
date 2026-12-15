@@ -2,9 +2,11 @@
 // Every message carries `v: PROTOCOL_VERSION`; receivers reject other versions.
 
 import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
-import type { SeedResult, VerifyReport } from "../verify/verify";
+import type { TestCase } from "../engine/testcase";
+import type { TestResult, VerifyReport } from "../verify/verify";
 
-export const PROTOCOL_VERSION = 2;
+/** v3: test cases replace seeds in load, ready and verify. */
+export const PROTOCOL_VERSION = 3;
 
 export type RuntimeKind = "mock" | "lua";
 
@@ -23,21 +25,22 @@ export type ToWorker =
       level: LevelConfig;
       /** Lua source, or "mock:<program>" for the mock runtime. */
       source: string;
-      seed: number;
+      /** The test case to run (its spawn override and internal seed are applied by the worker). */
+      test: TestCase;
       runtime: RuntimeKind;
     }
   | { v: number; type: "run" }
   | { v: number; type: "pause" }
   /** Advance exactly one tick (pauses first if running). */
   | { v: number; type: "step" }
-  /** Rebuild the world from the last load (same level, source and seed). */
+  /** Rebuild the world from the last load (same level, source and test). */
   | { v: number; type: "reset" }
   | { v: number; type: "setSpeed"; ticksPerSecond: number }
   | { v: number; type: "inspect"; droneId: number | null }
-  /** Submit: run `source` headlessly on every seed and score it. Answered with
-   *  verifyProgress (one per seed) and then verifyResult. Blocks the worker while
+  /** Submit: run `source` headlessly on every test case and score it. Answered with
+   *  verifyProgress (one per test) and then verifyResult. Blocks the worker while
    *  it runs, so the UI sends it to a second worker, not the one doing the live run. */
-  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; seeds: number[] }
+  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; tests: TestCase[] }
   // ---- M2 debugger
   /** Breakpoint source lines, applied to every drone (and kept across load/reset/rewind). */
   | { v: number; type: "setBreakpoints"; lines: number[] }
@@ -55,7 +58,8 @@ export type FromWorker =
       type: "ready";
       runtime: RuntimeKind;
       droneCount: number;
-      seed: number;
+      /** Name of the test case that was loaded. */
+      test: string;
       /** Script errors at load time (one entry per drone that failed; usually all share one message). */
       loadErrors: { id: number; message: string }[];
     }
@@ -71,7 +75,7 @@ export type FromWorker =
     }
   | { v: number; type: "inspectResult"; drone: DroneInspect | null }
   | { v: number; type: "runEnded"; outcome: RunOutcome }
-  | { v: number; type: "verifyProgress"; requestId: number; index: number; total: number; result: SeedResult }
+  | { v: number; type: "verifyProgress"; requestId: number; index: number; total: number; result: TestResult }
   | { v: number; type: "verifyResult"; requestId: number; report: VerifyReport }
   // ---- M2 debugger
   /** The simulation paused mid-tick (state "break"); follows the snapshot. */

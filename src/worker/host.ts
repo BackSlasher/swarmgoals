@@ -5,6 +5,7 @@
 
 import { hex32 } from "../engine/hash";
 import { World, type WorldCheckpoint } from "../engine/world";
+import { applyTestCase } from "../engine/testcase";
 import { verifySolution } from "../verify/verify";
 import type { LuaRuntime } from "../vm/types";
 import type { PauseInfo } from "../engine/types";
@@ -104,16 +105,16 @@ export class SimHost {
     }
   }
 
-  /** Headless verification on a fresh World per seed; never touches the live world. */
+  /** Headless verification on a fresh World per test case; never touches the live world. */
   private async verify(msg: Extract<ToWorker, { type: "verify" }>): Promise<void> {
     const runtime = await this.env.createRuntime("lua");
-    const total = msg.seeds.length;
+    const total = msg.tests.length;
     const report = verifySolution({
       level: msg.level,
       source: msg.source,
-      seeds: msg.seeds,
+      tests: msg.tests,
       runtime,
-      onSeed: (result, index) => this.send({ type: "verifyProgress", requestId: msg.requestId, index, total, result }),
+      onTest: (result, index) => this.send({ type: "verifyProgress", requestId: msg.requestId, index, total, result }),
     });
     this.send({ type: "verifyResult", requestId: msg.requestId, report });
   }
@@ -132,10 +133,10 @@ export class SimHost {
     this.world = null;
     this.lastLoad = msg;
     this.runtimeKind = msg.runtime;
-    this.world = new World({ level: msg.level, seed: msg.seed, runtime, source: msg.source });
+    this.world = new World({ ...applyTestCase(msg.level, msg.test), runtime, source: msg.source });
     this.world.setBreakpoints(this.breakpoints);
     this.resetCheckpoints();
-    this.send({ type: "ready", runtime: this.runtimeKind, droneCount: this.world.droneCount, seed: this.world.seed, loadErrors: this.world.loadErrors() });
+    this.send({ type: "ready", runtime: this.runtimeKind, droneCount: this.world.droneCount, test: msg.test.name, loadErrors: this.world.loadErrors() });
     this.sendSnapshot();
     this.sendInspect();
   }
@@ -307,7 +308,7 @@ export class SimHost {
       const runtime = await this.env.createRuntime(load.runtime);
       if (seq !== this.loadSeq) return;
       world.dispose();
-      world = this.world = new World({ level: load.level, seed: load.seed, runtime, source: load.source });
+      world = this.world = new World({ ...applyTestCase(load.level, load.test), runtime, source: load.source });
       this.resetCheckpoints();
       checkpointTick = 0;
     }

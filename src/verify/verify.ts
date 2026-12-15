@@ -1,17 +1,20 @@
-// Headless verification ("Submit"): run a solution on every test seed of a
-// level and score it. Pure and deterministic: the same level, source and seeds
+// Headless verification ("Submit"): run a solution on every test case of a
+// level and score it. Pure and deterministic: the same level, source and tests
 // always give an identical report. Runs in a worker (see SimHost "verify") and
 // in tests.
 
 import { describeCheckpoints } from "../engine/goals";
 import { hex32 } from "../engine/hash";
 import { codeSize, energyOf, type Scores } from "../engine/scoring";
+import { applyTestCase, type TestCase } from "../engine/testcase";
 import type { CrashReport, GoalState, LevelConfig, RunOutcome } from "../engine/types";
 import { World } from "../engine/world";
 import type { LuaRuntime } from "../vm/types";
 
-export interface SeedResult {
-  seed: number;
+export interface TestResult {
+  /** The test case's name and label ("Test 2", "shuffled"). */
+  name: string;
+  label: string | null;
   passed: boolean;
   /** Short human-readable reason: "goal at tick 120", "crash at tick 9: ...", "time limit ...". */
   reason: string;
@@ -32,8 +35,8 @@ export interface SeedResult {
 
 export interface VerifyReport {
   passed: boolean;
-  seeds: SeedResult[];
-  /** Scores are only awarded when every seed passes. */
+  tests: TestResult[];
+  /** Scores are only awarded when every test passes. */
   scores: Scores | null;
   /** Code size is reported even for failing solutions. */
   codeSize: number;
@@ -42,10 +45,10 @@ export interface VerifyReport {
 export interface VerifyOptions {
   level: LevelConfig;
   source: string;
-  seeds: number[];
+  tests: TestCase[];
   runtime: LuaRuntime;
-  /** Called after each seed (for progress reporting). */
-  onSeed?: (r: SeedResult, index: number) => void;
+  /** Called after each test (for progress reporting). */
+  onTest?: (r: TestResult, index: number) => void;
 }
 
 function crashText(c: CrashReport): string {
@@ -77,7 +80,8 @@ export function describeRun(outcome: RunOutcome | null, goal: GoalState): string
   }
 }
 
-export function verifySeed(level: LevelConfig, source: string, seed: number, runtime: LuaRuntime): SeedResult {
+export function verifyTest(base: LevelConfig, source: string, test: TestCase, runtime: LuaRuntime): TestResult {
+  const { level, seed } = applyTestCase(base, test);
   const world = new World({ level, seed, runtime, source, chunkName: "drone" });
   try {
     const loadErrors = world.loadErrors();
@@ -87,7 +91,8 @@ export function verifySeed(level: LevelConfig, source: string, seed: number, run
     const g = snap.goal;
     const loadError = loadErrors.length ? loadErrors[0]!.message : null;
     return {
-      seed,
+      name: test.name,
+      label: test.label ?? null,
       passed: outcome?.kind === "goal",
       reason: loadError ? `script failed to load: ${loadError}` : describeRun(outcome, g),
       outcome,
@@ -107,12 +112,12 @@ export function verifySeed(level: LevelConfig, source: string, seed: number, run
 }
 
 export function verifySolution(opts: VerifyOptions): VerifyReport {
-  const { level, source, seeds, runtime } = opts;
-  const results: SeedResult[] = [];
-  for (const [i, seed] of seeds.entries()) {
-    const r = verifySeed(level, source, seed, runtime);
+  const { level, source, tests, runtime } = opts;
+  const results: TestResult[] = [];
+  for (const [i, test] of tests.entries()) {
+    const r = verifyTest(level, source, test, runtime);
     results.push(r);
-    opts.onSeed?.(r, i);
+    opts.onTest?.(r, i);
   }
   const passed = results.length > 0 && results.every((r) => r.passed);
   const size = codeSize(source);
@@ -124,5 +129,5 @@ export function verifySolution(opts: VerifyOptions): VerifyReport {
         energy: Math.max(...results.map((r) => r.energy)),
       }
     : null;
-  return { passed, seeds: results, scores, codeSize: size };
+  return { passed, tests: results, scores, codeSize: size };
 }

@@ -1,10 +1,11 @@
 // Act 1 levels with the real Lua VM: reference solutions pass on every test
-// seed, starters do not, naive solutions fail where intended, and verification
+// case, starters do not, naive solutions fail where intended, and verification
 // is deterministic.
 
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { keyframesOf } from "../../src/engine/goals";
+import { applyTestCase } from "../../src/engine/testcase";
 import type { GoalPredicate, PictureCell } from "../../src/engine/types";
 import { LEVELS, levelById, type Level } from "../../src/levels/index";
 import { validateLevelFile } from "../../src/levels/schema";
@@ -20,7 +21,7 @@ beforeAll(async () => {
   runtime = await loadLuaRuntime();
 });
 
-const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, seeds: l.testSeeds, runtime });
+const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime });
 
 describe("level registry", () => {
   it("loads Act 1 in order, all marked as drafts, side view, with plan data", () => {
@@ -29,17 +30,36 @@ describe("level registry", () => {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config.view).toBe("side");
       expect(l.config.plan).toBeDefined();
-      expect(l.testSeeds.length).toBeGreaterThanOrEqual(5);
+      expect(l.tests.map((t) => t.name)).toEqual(l.tests.map((_, i) => `Test ${i + 1}`));
       expect(l.starterCode.length).toBeGreaterThan(0);
     }
   });
 
-  it("launch pads are row 0 (y is altitude)", () => {
+  it("launch pads are row 0 (y is altitude), in every test", () => {
     for (const l of LEVELS) {
-      const s = l.config.spawn;
-      const ys = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
-      expect(Math.max(...ys), l.id).toBe(0);
+      for (const t of l.tests) {
+        const s = applyTestCase(l.config, t).level.spawn;
+        const ys = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
+        expect(Math.max(...ys), `${l.id} ${t.name}`).toBe(0);
+      }
     }
+  });
+
+  it("randomness arrives gradually: one fixed test early on, then shuffled pads", () => {
+    expect(levelById("first-light")!.tests).toEqual([{ name: "Test 1" }]);
+    expect(levelById("crossing-paths")!.tests).toEqual([{ name: "Test 1" }]);
+    const beat = levelById("on-the-beat")!;
+    expect(beat.tests.length).toBeGreaterThanOrEqual(3);
+    expect(beat.tests.length).toBeLessThanOrEqual(5);
+    expect(beat.tests.slice(1).every((t) => t.spawn?.mode === "fixed" && t.label)).toBe(true);
+    // every test is a different pad order of the same cells
+    const orders = beat.tests.map((t) => {
+      const s = applyTestCase(beat.config, t).level.spawn;
+      return s.mode === "fixed" ? s.cells.map((c) => c.x).join(",") : "";
+    });
+    expect(new Set(orders).size).toBe(beat.tests.length);
+    expect(new Set(orders.map((o) => o.split(",").sort().join(","))).size).toBe(1);
+    expect(beat.briefing).toMatch(/pad order changes between tests/);
   });
 
   it("plan data agrees with the goal pictures", () => {
@@ -63,8 +83,15 @@ describe("level registry", () => {
   it("validation names the file and the problem", () => {
     const good = JSON.parse(JSON.stringify(levelById("first-light")!));
     expect(() => validateLevelFile({ ...good, id: "Bad Id" }, "x.json")).toThrow(/x\.json: id/);
-    expect(() => validateLevelFile({ ...good, testSeeds: [] }, "x.json")).toThrow(/testSeeds/);
-    expect(() => validateLevelFile({ ...good, testSeeds: [1, 1] }, "x.json")).toThrow(/repeat/);
+    expect(() => validateLevelFile({ ...good, tests: [] }, "x.json")).toThrow(/tests must be a non-empty array/);
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "Test 1" }, { name: "Test 1" }] }, "x.json")).toThrow(/"Test 1" is used twice/);
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "" }] }, "x.json")).toThrow(/tests\[0\]\.name/);
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "T", seed: -1 }] }, "x.json")).toThrow(/seed must be a uint32/);
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "T", sede: 1 }] }, "x.json")).toThrow(/unknown field "sede"/);
+    const offMap = { mode: "fixed", cells: Array.from({ length: 8 }, (_, i) => ({ x: i + 20, y: 0 })) };
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "Test 1" }, { name: "Test 2", spawn: offMap }] }, "x.json")).toThrow(/x\.json: Test 2: spawn \(20, 0\) is off the map/);
+    const tooFew = { mode: "fixed", cells: [{ x: 1, y: 0 }] };
+    expect(() => validateLevelFile({ ...good, tests: [{ name: "Test 1", spawn: tooFew }] }, "x.json")).toThrow(/Test 1: fixed spawn lists 1 cells for 8 drones/);
     expect(() => validateLevelFile({ ...good, meta: {} }, "x.json")).toThrow(/meta\.draft/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, goal: undefined } }, "x.json")).toThrow(/goal is required/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, droneCount: 9 } }, "x.json")).toThrow(/fixed spawn lists 8 cells for 9 drones/);
@@ -73,10 +100,10 @@ describe("level registry", () => {
 });
 
 describe("Act 1 with real Lua", () => {
-  it("every reference solution passes on every test seed", () => {
+  it("every reference solution passes on every test case", () => {
     for (const l of LEVELS) {
       const r = verify(l, solutionFor(l));
-      expect(r.seeds.filter((s) => !s.passed).map((s) => `${s.seed}: ${s.reason}`), l.id).toEqual([]);
+      expect(r.tests.filter((s) => !s.passed).map((s) => `${s.name}: ${s.reason}`), l.id).toEqual([]);
       expect(r.passed).toBe(true);
       console.log(`${l.id}: reference scores ${JSON.stringify(r.scores)}`);
     }
@@ -98,9 +125,9 @@ describe("Act 1 with real Lua", () => {
       expect(r.scores).toBeNull();
     }
     // First light's starter runs out of time with the outer pixels unfilled.
-    expect(verify(levelById("first-light")!, levelById("first-light")!.starterCode).seeds[0]!.outcome?.kind).toBe("timeout");
+    expect(verify(levelById("first-light")!, levelById("first-light")!.starterCode).tests[0]!.outcome?.kind).toBe("timeout");
     // On the beat's starter shows frame 1 and stops there.
-    const beat = verify(levelById("on-the-beat")!, levelById("on-the-beat")!.starterCode).seeds[0]!;
+    const beat = verify(levelById("on-the-beat")!, levelById("on-the-beat")!.starterCode).tests[0]!;
     expect(beat).toMatchObject({ checkpoint: 1, checkpoints: 3 });
     expect(beat.reason).toMatch(/time limit .* reached checkpoint 1\/3 at tick \d+/);
   });
@@ -108,14 +135,14 @@ describe("Act 1 with real Lua", () => {
   it("Crossing paths: the climb-then-slide solution from level 1 crashes", () => {
     const l = levelById("crossing-paths")!;
     const r = verify(l, solution("first_light"));
-    for (const s of r.seeds) {
+    for (const s of r.tests) {
       expect(s.outcome?.kind).toBe("crash");
       expect(s.outcome).toMatchObject({ kind: "crash", tick: 4, crashes: [{ reason: "contest", drones: [10, 11], cells: [{ x: 8, y: 3 }] }] });
       expect(s.reason).toBe("crash at tick 4: drones 10, 11 all moved into (8,3)");
     }
   });
 
-  it("On the beat: hard-coding slots by id fails on random spawn orders", () => {
+  it("On the beat: hard-coding slots by id fails on the shuffled tests", () => {
     const l = levelById("on-the-beat")!;
     const byId = `
 frame = 1
@@ -130,8 +157,8 @@ function step()
 end`;
     const r = verify(l, byId);
     expect(r.passed).toBe(false);
-    expect(r.seeds.every((s) => !s.passed)).toBe(true);
-    expect(r.seeds.some((s) => s.outcome?.kind === "crash")).toBe(true);
+    expect(r.tests.slice(1).every((s) => !s.passed)).toBe(true);
+    expect(r.tests.slice(1).some((s) => s.outcome?.kind === "crash")).toBe(true);
   });
 
   it("verification is deterministic: identical reports across reruns", () => {
@@ -143,15 +170,15 @@ end`;
     const beat = levelById("on-the-beat")!;
     const a = verify(beat, beat.starterCode);
     expect(verify(beat, beat.starterCode)).toEqual(a);
-    // different spawn orders really differ between seeds
-    expect(new Set(verify(beat, solutionFor(beat)).seeds.map((s) => s.hash)).size).toBe(beat.testSeeds.length);
+    // different pad orders really differ between tests
+    expect(new Set(verify(beat, solutionFor(beat)).tests.map((s) => s.hash)).size).toBe(beat.tests.length);
   });
 
   it("reports a script that fails to load", () => {
     const l = levelById("first-light")!;
     const r = verify(l, "function step(");
     expect(r.passed).toBe(false);
-    expect(r.seeds[0]!.reason).toMatch(/^script failed to load: drone:1:/);
-    expect(r.seeds[0]!.ticks).toBe(0);
+    expect(r.tests[0]!.reason).toMatch(/^script failed to load: drone:1:/);
+    expect(r.tests[0]!.ticks).toBe(0);
   });
 });

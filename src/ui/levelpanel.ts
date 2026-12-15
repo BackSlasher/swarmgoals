@@ -4,13 +4,15 @@
 import { SCORE_KEYS, SCORE_LABELS, type Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
 import type { LevelProgress, ProgressMap } from "../levels/progress";
-import type { SeedResult, VerifyReport } from "../verify/verify";
+import type { TestResult, VerifyReport } from "../verify/verify";
 
 export interface LevelPanelHooks {
   /** null = the M1 sandbox. */
   onSelect(level: Level | null): void;
   onSubmit(level: Level): void;
   onResetCode(level: Level): void;
+  /** Load test case `index` of the active level into the live view (e.g. a failed one from the results). */
+  onLoadTest(index: number): void;
 }
 
 const STYLE = `
@@ -30,6 +32,7 @@ const STYLE = `
 #levelPanel .lp-pass { color: #56d364; } #levelPanel .lp-fail { color: #ff6b6b; }
 #levelPanel .lp-hist { color: #8b949e; font-style: italic; }
 #levelPanel .lp-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#levelPanel tr.lp-load { cursor: pointer; } #levelPanel tr.lp-load:hover td { background: #161b22; text-decoration: underline; }
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -49,7 +52,7 @@ export class LevelPanel {
   private readonly listEl = el("div", { className: "lp-list" });
   private readonly briefEl = el("div", { className: "lp-brief" });
   private readonly resultsEl = el("div");
-  private readonly submitBtn = el("button", { textContent: "Submit (all test seeds)" });
+  private readonly submitBtn = el("button", { textContent: "Submit (all tests)" });
   private readonly resetBtn = el("button", { textContent: "Reset to starter code" });
   private busy = false;
 
@@ -122,7 +125,7 @@ export class LevelPanel {
     parts.push(
       el("div", {
         className: "lp-hist",
-        textContent: `${l.config.droneCount} drones, time limit ${l.config.maxTicks} ticks, ${l.config.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(l.config.vm.memoryCap / 1024)} KiB memory, ${l.testSeeds.length} test seeds.`,
+        textContent: `${l.config.droneCount} drones, time limit ${l.config.maxTicks} ticks, ${l.config.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(l.config.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`,
       }),
     );
     this.briefEl.replaceChildren(...parts);
@@ -132,11 +135,11 @@ export class LevelPanel {
   verifying(total: number): void {
     this.busy = true;
     this.submitBtn.disabled = true;
-    this.resultsEl.replaceChildren(el("div", { className: "lp-hist", textContent: `Verifying on ${total} seeds...` }));
+    this.resultsEl.replaceChildren(el("div", { className: "lp-hist", textContent: `Verifying ${total} test${total === 1 ? "" : "s"}...` }));
   }
 
-  progressSeed(r: SeedResult, index: number, total: number): void {
-    this.resultsEl.append(el("div", { className: r.passed ? "lp-pass" : "lp-fail", textContent: `seed ${index + 1}/${total} (${r.seed}): ${r.passed ? "pass" : "FAIL"}` }));
+  progressTest(r: TestResult, index: number, total: number): void {
+    this.resultsEl.append(el("div", { className: r.passed ? "lp-pass" : "lp-fail", textContent: `${r.name} (${index + 1}/${total}): ${r.passed ? "pass" : "FAIL"}` }));
   }
 
   verifyFailed(message: string): void {
@@ -149,13 +152,23 @@ export class LevelPanel {
   showResults(report: VerifyReport, best: Scores | null, improved: (keyof Scores)[]): void {
     this.busy = false;
     this.submitBtn.disabled = false;
-    const head = el("div", { className: report.passed ? "lp-pass" : "lp-fail", textContent: report.passed ? "SOLVED on every test seed." : `Not solved: ${report.seeds.filter((s) => !s.passed).length} of ${report.seeds.length} seeds failed.` });
+    const failed = report.tests.filter((t) => !t.passed).length;
+    const head = el("div", { className: report.passed ? "lp-pass" : "lp-fail", textContent: report.passed ? "SOLVED: every test passes." : `Not solved: ${failed} of ${report.tests.length} test${report.tests.length === 1 ? "" : "s"} failed. Click a failed test to load it.` });
     head.dataset.role = "verdict";
-    const seeds = el(
+    const testsTable = el(
       "table",
       {},
-      el("tr", {}, el("th", { textContent: "seed" }), el("th", { textContent: "result" })),
-      ...report.seeds.map((s) => el("tr", {}, el("td", { textContent: String(s.seed) }), el("td", { className: s.passed ? "lp-pass" : "lp-fail", textContent: s.reason }))),
+      el("tr", {}, el("th", { textContent: "test" }), el("th", { textContent: "result" })),
+      ...report.tests.map((t, i) => {
+        const row = el("tr", {}, el("td", { textContent: t.label ? `${t.name} (${t.label})` : t.name }), el("td", { className: t.passed ? "lp-pass" : "lp-fail", textContent: t.reason }));
+        row.dataset.role = "test-result";
+        if (!t.passed) {
+          row.className = "lp-load";
+          row.title = `Load ${t.name} into the live view`;
+          row.onclick = () => this.hooks.onLoadTest(i);
+        }
+        return row;
+      }),
     );
     const rows = SCORE_KEYS.map((k) =>
       el(
@@ -168,7 +181,7 @@ export class LevelPanel {
     );
     const scores = el("table", {}, ...rows);
     const hist = el("div", { className: "lp-hist", textContent: "Histograms against other players: coming later." });
-    this.resultsEl.replaceChildren(head, seeds, el("div", { textContent: " " }), scores, hist);
+    this.resultsEl.replaceChildren(head, testsTable, el("div", { textContent: " " }), scores, hist);
     this.renderList();
   }
 }

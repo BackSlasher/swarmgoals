@@ -1,7 +1,7 @@
 -- On the beat
 -- plan().frames[k] lists the slots of frame k, one per pad column, left to
 -- right: {x=, y=, r=, g=, b=}. A slot with r = g = b = 0 is dark.
--- The pad order is shuffled for every test seed.
+-- The pad order changes between tests: id() is not where you start.
 
 frame = 1
 

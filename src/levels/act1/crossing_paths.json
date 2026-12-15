@@ -12,7 +12,7 @@
     "Every drone starts on the same tick, so a tick counter of your own is a shared clock."
   ],
   "starter": "crossing_paths.lua",
-  "testSeeds": [1, 2, 3, 4, 5],
+  "tests": [{"name": "Test 1"}],
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "Crossing paths",
@@ -22,20 +22,7 @@
     "droneCount": 12,
     "spawn": {
       "mode": "fixed",
-      "cells": [
-        {"x": 2, "y": 0},
-        {"x": 13, "y": 0},
-        {"x": 3, "y": 0},
-        {"x": 12, "y": 0},
-        {"x": 4, "y": 0},
-        {"x": 11, "y": 0},
-        {"x": 5, "y": 0},
-        {"x": 10, "y": 0},
-        {"x": 6, "y": 0},
-        {"x": 9, "y": 0},
-        {"x": 7, "y": 0},
-        {"x": 8, "y": 0}
-      ]
+      "cells": [{"x": 2, "y": 0}, {"x": 13, "y": 0}, {"x": 3, "y": 0}, {"x": 12, "y": 0}, {"x": 4, "y": 0}, {"x": 11, "y": 0}, {"x": 5, "y": 0}, {"x": 10, "y": 0}, {"x": 6, "y": 0}, {"x": 9, "y": 0}, {"x": 7, "y": 0}, {"x": 8, "y": 0}]
     },
     "comm": {"range": 3, "latency": 1},
     "moveMode": "4way",

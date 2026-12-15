@@ -20,7 +20,13 @@ Influences: Zachtronics (TIS-100, Exapunks, Opus Magnum), *The Incredible Machin
 1. **Local rules only.** Robots sense neighbours within range and communicate only with them. Global state exists only where a level explicitly allows it.
 2. **The limits are the puzzle.** Sensor range, comms bandwidth and latency, packet loss, battery, robot failures and the CPU budget are introduced one at a time.
 3. **Deterministic and replayable.** The simulation is seeded with a fixed timestep, so the same code and seed always give the same result. This makes solutions shareable and verifiable, and makes replays and rewinds cheap.
-4. **Robust solutions.** Each level is verified on several seeds. Hardcoded paths fail, while real swarm logic passes.
+4. **Robust solutions.** Each level ships a fixed list of named **test cases** ("Test 1", "Test 2: shuffled", ...), and Submit always runs the same set, so results never vary between submits. Players never see or type a seed; a test may carry one internally for `math.random` and generated spawns. Randomness arrives gradually, as a puzzle limit announced in the briefing where it first appears:
+   1. One fixed test. Hard-coding is allowed; code size and ticks are the deterrent.
+   2. The same pad with a shuffled id-to-cell order between tests.
+   3. Positions randomised within zones (always `connected`).
+   4. Random timing and failures.
+
+   Every test must be winnable: the reference solution passes all of them.
 5. **Scoring.** Histograms for code size, time, robots used and energy (plus per-act metrics, such as throughput in the warehouse).
 6. **Debugging is the product.** Run, reset, step, breakpoints, per-robot inspection, visible comm links and a rewind timeline.
 
@@ -68,9 +74,9 @@ Each level sets a spawn mode:
 
 - A win means the goal predicate is **held for N ticks**, not just reached once, because swarms oscillate.
 - Shape goals match **without caring which robot fills which slot** (an assignment with a tolerance).
-- **Checkpoints** are intermediate predicates. They give partial credit and serve as debugging anchors ("failed at checkpoint 3 on seed 4").
+- **Checkpoints** are intermediate predicates. They give partial credit and serve as debugging anchors ("failed at checkpoint 3 on Test 4").
 - A level declares a time limit and lose conditions (collisions, battery, losing the flag and so on).
-- A solution passes only if it wins on every test seed.
+- A solution passes only if it wins every one of the level's test cases. Any test can be loaded into the live view to run, debug and rewind it, and a failed test in the Submit results loads with one click.
 
 ## 7. Debugging and UI
 
@@ -171,7 +177,7 @@ log(...)  status(label)
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
 
 ### Level format (draft JSON)
-Map size, obstacles, spawn mode and zones, chassis and count for each program group, targets, physics, comms parameters (range, latency, loss, bandwidth), budgets (CPU, memory, battery), goal predicate with hold duration, checkpoints, time limit and test seeds.
+Map size, obstacles, spawn mode and zones, chassis and count for each program group, targets, physics, comms parameters (range, latency, loss, bandwidth), budgets (CPU, memory, battery), goal predicate with hold duration, checkpoints, time limit and test cases.
 
 ## 10. Open questions
 
@@ -236,14 +242,14 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
 
 ### M2 status: levels, goals, scoring (draft content)
-- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `testSeeds` and `meta.draft`. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled.
+- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `tests` and `meta.draft`. Each test is `{name, label?, seed?, spawn?}`. `spawn` replaces the level's spawn (for example an explicit `fixed` cell list), and `seed` defaults to 1. Names must be unique, and every test's spawn must place. First light and Crossing paths have one test each. On the beat has five, with pad orders frozen as explicit lists: in id order, three shuffles, and reversed. Sandbox demos run one implicit test; `?seed=N` in the URL overrides its seed, for development only. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled.
 - **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World loads a generated Lua chunk named `plan` into each drone *before* the player's chunk (`src/engine/plan.ts`). Nothing is prepended to the player's code, and the glue reports error lines from the last-loaded chunk, so line numbers are unchanged. No C or VM changes. Tables are wrapped in read-only proxies (`__index`, `__newindex` raising "plan() data is read-only" at the player's line, `__len`, `__pairs`, protected metatable). Each drone holds its own copy. Calling `plan()` runs one Lua line in the `plan` chunk, which the debugger should ignore (its line hook does not yet filter by chunk).
 - **Side view:** `config.view = "side"` is purely a rendering choice: row 0 is drawn at the bottom. Act 1 levels put the launch pad on row 0, so in code `y` is altitude and grows upwards, with no flipping anywhere in the engine or the API.
 - **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell. Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark.
 - **Sequences and checkpoints:** `{type: "sequence", keyframes: [{label, predicate, holdTicks?}]}`. Keyframes are worked on in order: keyframe k is evaluated only after k-1 has been held, from the next tick. Every keyframe is a checkpoint, and a plain goal is one checkpoint. `GoalState` carries `checkpoint`/`checkpoints`/`checkpointTicks`, the current keyframe and label, and its picture cells (for ghost drawing).
 - **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):
   - **Code size:** Lua tokens, excluding comments and whitespace. A whole string literal is one token.
-  - **Ticks:** the tick the goal completed, worst case over the test seeds.
+  - **Ticks:** the tick the goal completed, worst case over the test cases.
   - **Drones:** the level's count.
-  - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the seeds.
-- **Submit:** `verify` runs the code on every test seed in a second worker (`SimHost` handles the message), streaming `verifyProgress` and then `verifyResult`. Progress, best scores and the player's code are stored in `localStorage` (`src/levels/progress.ts`).
+  - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the test cases.
+- **Submit:** `verify` runs the code on every test case in a second worker (`SimHost` handles the message), streaming `verifyProgress` and then `verifyResult`. Progress, best scores and the player's code are stored in `localStorage` (`src/levels/progress.ts`).

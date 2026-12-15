@@ -10,6 +10,7 @@ import { World } from "../engine/world";
 import { levelById } from "../levels/index";
 import { loadLuaRuntime } from "../vm/index";
 import type { LuaRuntime } from "../vm/types";
+import { applyTestCase } from "../engine/testcase";
 import { SimHost } from "./host";
 import { type FromWorker, type RuntimeKind, toWorker } from "./protocol";
 
@@ -69,7 +70,7 @@ describe("SimHost debugger", () => {
     const { env: e, out, advance } = env("lua");
     const host = new SimHost(e);
     await host.handle(toWorker({ type: "setBreakpoints", lines: [131] })); // gather.lua: move(...)
-    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "lua" }));
     await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 1000 }));
     await host.handle(toWorker({ type: "run" }));
     advance(2000);
@@ -106,7 +107,7 @@ describe("SimHost debugger", () => {
   it("step into from a tick boundary pauses the chosen drone at its first line", async () => {
     const { env: e, out } = env("lua");
     const host = new SimHost(e);
-    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "lua" }));
     await host.handle(toWorker({ type: "debug", action: "stepInto", droneId: 7 }));
     expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 1, droneId: 7, line: 34 });
     await host.handle(toWorker({ type: "step" })); // Step 1 tick finishes the paused tick
@@ -120,7 +121,7 @@ describe("SimHost rewind", () => {
       const source = kind === "mock" ? "mock:gather" : gather;
       const { env: e, out } = env(kind);
       const host = new SimHost(e);
-      await host.handle(toWorker({ type: "load", level: level(), source, seed: 4, runtime: kind }));
+      await host.handle(toWorker({ type: "load", level: level(), source, test: { name: "Test 1", seed: 4 }, runtime: kind }));
       for (let k = 0; k < 40; k++) await host.handle(toWorker({ type: "step" }));
       expect(lastSnap(out).snapshot.tick).toBe(40);
       for (const T of [25, 0, 39, 39, 12]) {
@@ -154,7 +155,7 @@ describe("SimHost rewind", () => {
     ].join("\n");
     const { env: e, out } = env("lua");
     const host = new SimHost(e);
-    await host.handle(toWorker({ type: "load", level: level(), source: src, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "load", level: level(), source: src, test: { name: "Test 1", seed: 4 }, runtime: "lua" }));
     const seen = new Map<number, { hash: string; log: string[] }>();
     await host.handle(toWorker({ type: "inspect", droneId: 3 }));
     for (let k = 0; k < 60; k++) {
@@ -176,7 +177,7 @@ describe("SimHost rewind", () => {
   it("rewinding from a mid-tick break restarts that tick", async () => {
     const { env: e, out } = env("lua");
     const host = new SimHost(e);
-    await host.handle(toWorker({ type: "load", level: level(), source: gather, seed: 4, runtime: "lua" }));
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "lua" }));
     for (let k = 0; k < 5; k++) await host.handle(toWorker({ type: "step" }));
     await host.handle(toWorker({ type: "setBreakpoints", lines: [34] }));
     await host.handle(toWorker({ type: "step" }));
@@ -195,10 +196,11 @@ describe("SimHost rewind on an Act 1 sequence level", () => {
   it("on-the-beat with the reference solution: rewinding to T equals a fresh run to T, goal state included", async () => {
     const beat = levelById("on-the-beat")!;
     const solution = readFileSync(new URL("../levels/solutions/on_the_beat.lua", import.meta.url), "utf8");
-    const seed = beat.testSeeds[0]!;
+    const test = beat.tests[1]!; // a shuffled pad
+    const { level: testLevel, seed } = applyTestCase(beat.config, test);
     const { env: e, out } = env("lua");
     const host = new SimHost(e);
-    await host.handle(toWorker({ type: "load", level: beat.config, source: solution, seed, runtime: "lua" }));
+    await host.handle(toWorker({ type: "load", level: beat.config, source: solution, test, runtime: "lua" }));
     await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 1000 }));
     for (let k = 0; k < 260 && lastSnap(out).state !== "ended"; k++) await host.handle(toWorker({ type: "step" }));
     const reached = lastSnap(out).snapshot.tick;
@@ -207,7 +209,7 @@ describe("SimHost rewind on an Act 1 sequence level", () => {
     for (const T of [reached - 1, 40, 0, reached - 7, Math.floor(reached / 2), reached]) {
       await host.handle(toWorker({ type: "rewind", tick: T }));
       const s = lastSnap(out);
-      const w = new World({ level: beat.config, seed, runtime: await loadLuaRuntime(), source: solution });
+      const w = new World({ level: testLevel, seed, runtime: await loadLuaRuntime(), source: solution });
       w.run(T);
       expect(s.snapshot.tick).toBe(T);
       expect(s.hash).toBe(hex32(w.hashState()));

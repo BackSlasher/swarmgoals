@@ -8,6 +8,7 @@ import { gatherLevel } from "../../src/engine/levels";
 import { Xoshiro128ss } from "../../src/engine/prng";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
+import { applyTestCase } from "../../src/engine/testcase";
 import { levelById } from "../../src/levels/index";
 import { loadLuaRuntime, type StepMode } from "../../src/vm/index";
 
@@ -237,15 +238,18 @@ describe("World checkpoints (real Lua)", () => {
 
 describe("Act 1 with plan() (real Lua)", () => {
   const beat = levelById("on-the-beat")!;
+  // Tests 2 and 3: shuffled pads (explicit spawn lists in the level file).
+  const run1 = applyTestCase(beat.config, beat.tests[1]!);
+  const run2 = applyTestCase(beat.config, beat.tests[2]!);
   const solution = readFileSync(new URL("../../src/levels/solutions/on_the_beat.lua", import.meta.url), "utf8");
   // Lines of the reference solution that call plan()-derived data and the slot lookup.
   const lineOf = (text: string) => solution.split("\n").findIndex((l) => l.includes(text)) + 1;
 
   it("debugging a plan() level ends exactly where a straight run does, and never pauses in the plan chunk", async () => {
     const TICKS = 120;
-    const straight = await makeWorld(beat.config, beat.testSeeds[0]!, solution);
+    const straight = await makeWorld(run1.level, run1.seed, solution);
     straight.run(TICKS);
-    const dbg = await makeWorld(beat.config, beat.testSeeds[0]!, solution);
+    const dbg = await makeWorld(run1.level, run1.seed, solution);
     const bps = [lineOf("local s = mySlot(x)"), lineOf("if s.x == x then return s end"), lineOf("broadcast(\"f\", frame)")];
     expect(bps.every((l) => l > 0)).toBe(true);
     const stats = debugRun(dbg, TICKS, { maxPauses: 1500, seed: 21, breakpoints: bps });
@@ -257,7 +261,7 @@ describe("Act 1 with plan() (real Lua)", () => {
   });
 
   it("restoring a checkpoint restores goal progress (keyframes) and energy stats exactly", async () => {
-    const w = await makeWorld(beat.config, beat.testSeeds[1]!, solution);
+    const w = await makeWorld(run2.level, run2.seed, solution);
     const marks = new Map<number, { goal: unknown; stats: unknown; hash: number }>();
     const cps = new Map<number, ReturnType<World["checkpoint"]>>();
     for (let t = 0; t <= 300 && !w.outcome; t++) {
@@ -271,7 +275,7 @@ describe("Act 1 with plan() (real Lua)", () => {
     for (const T of [37, 150, 3, 260, 91].filter((t) => t < end)) {
       w.restore(cps.get(Math.floor(T / 30) * 30)!);
       while (w.tick < T) w.step();
-      const fresh = await makeWorld(beat.config, beat.testSeeds[1]!, solution);
+      const fresh = await makeWorld(run2.level, run2.seed, solution);
       fresh.run(T);
       expect(w.hashState()).toBe(fresh.hashState());
       expect(w.goalState()).toEqual(fresh.goalState());
