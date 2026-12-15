@@ -1,0 +1,80 @@
+{
+  "id": "crossing-paths",
+  "act": 1,
+  "order": 2,
+  "title": "Crossing paths",
+  "client": "Lumen & Daughters, event lighting",
+  "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nTheir choreographer numbered the pixels the way you read a page, top row first, left to right, and the ground crew numbered the drones as they loaded the pad from both ends at once: 1 on the far left, 2 on the far right, 3 next to 1, and so on. Last season a rival contractor flew a file like this straight up and across. The groom still talks about it.\n\nThe show file is final. Get everyone into the heart without anyone touching.",
+  "goal": "Every pixel of the heart is filled by a drone showing its colour, held for 10 ticks. Any collision ends the show.",
+  "hints": [
+    "plan()[id()] is this drone's pixel, as before. (Any drone may fill any pixel, if you would rather choose your own.)",
+    "Two drones entering the same cell crash. So do two drones swapping places, or one flying into a drone that stays put.",
+    "Every drone starts on the same tick, so a tick counter of your own is a shared clock."
+  ],
+  "starter": "crossing_paths.lua",
+  "testSeeds": [1, 2, 3, 4, 5],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "Crossing paths",
+    "view": "side",
+    "width": 16,
+    "height": 10,
+    "droneCount": 12,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [
+        {"x": 2, "y": 0},
+        {"x": 13, "y": 0},
+        {"x": 3, "y": 0},
+        {"x": 12, "y": 0},
+        {"x": 4, "y": 0},
+        {"x": 11, "y": 0},
+        {"x": 5, "y": 0},
+        {"x": 10, "y": 0},
+        {"x": 6, "y": 0},
+        {"x": 9, "y": 0},
+        {"x": 7, "y": 0},
+        {"x": 8, "y": 0}
+      ]
+    },
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "skip",
+    "maxTicks": 300,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 6, "y": 6, "color": [255, 120, 170]},
+          {"x": 7, "y": 6, "color": [255, 120, 170]},
+          {"x": 9, "y": 6, "color": [255, 120, 170]},
+          {"x": 10, "y": 6, "color": [255, 120, 170]},
+          {"x": 5, "y": 5, "color": [240, 60, 110]},
+          {"x": 8, "y": 5, "color": [240, 60, 110]},
+          {"x": 11, "y": 5, "color": [240, 60, 110]},
+          {"x": 6, "y": 4, "color": [220, 30, 60]},
+          {"x": 10, "y": 4, "color": [220, 30, 60]},
+          {"x": 7, "y": 3, "color": [180, 20, 40]},
+          {"x": 9, "y": 3, "color": [180, 20, 40]},
+          {"x": 8, "y": 2, "color": [150, 10, 30]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 6, "y": 6, "r": 255, "g": 120, "b": 170},
+      {"x": 7, "y": 6, "r": 255, "g": 120, "b": 170},
+      {"x": 9, "y": 6, "r": 255, "g": 120, "b": 170},
+      {"x": 10, "y": 6, "r": 255, "g": 120, "b": 170},
+      {"x": 5, "y": 5, "r": 240, "g": 60, "b": 110},
+      {"x": 8, "y": 5, "r": 240, "g": 60, "b": 110},
+      {"x": 11, "y": 5, "r": 240, "g": 60, "b": 110},
+      {"x": 6, "y": 4, "r": 220, "g": 30, "b": 60},
+      {"x": 10, "y": 4, "r": 220, "g": 30, "b": 60},
+      {"x": 7, "y": 3, "r": 180, "g": 20, "b": 40},
+      {"x": 9, "y": 3, "r": 180, "g": 20, "b": 40},
+      {"x": 8, "y": 2, "r": 150, "g": 10, "b": 30}
+    ]
+  }
+}

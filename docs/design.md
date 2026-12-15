@@ -86,6 +86,11 @@ Each level sets a spawn mode:
 - **Rewind and timeline scrubbing.** This follows from determinism: re-simulate from tick 0, or restore a snapshot of the wasm linear memory taken every N ticks (about 25 MB at 500 robots).
 - Comm links between robots are drawn faintly.
 
+### Debugger implementation (M2)
+- **VM:** breakpoints are a fixed bitmap per drone (lines 1-8191) and step modes (into, over, out) compare the paused frame's call depth; the line hook is installed only while one of them is active. `"paused"` results carry `depth` and `reason`. `getLocals()` and `getCallStack()` read a suspended drone's frames with `lua_getlocal`/`lua_getupvalue`/`lua_getinfo`. Nothing the debugger does allocates in wasm memory, because a moved Lua object could change `pairs()` order over table keys.
+- **Engine:** `World.advance()` runs a tick until it ends or a drone pauses; `resume(mode)` continues. `step()` keeps its old meaning and never stops. When a step leaves `step()`, the debugger follows that drone to its first line in the next tick. A breakpoint hit in another drone cancels the pending step, as in Visual Studio. A test drives thousands of pauses and step commands and checks that the result matches a straight run exactly.
+- **Rewind:** every 25 ticks the host keeps a checkpoint: a copy of wasm linear memory up to the program break, plus a generic deep copy of `World`'s fields. A rewind restores the nearest checkpoint and re-simulates the rest. The worker uses a fresh Lua module per load, which keeps checkpoints small (about 3 MB at 20 drones and 23 MB at 500) and makes reloads byte-identical. The mock runtime re-simulates from tick 0.
+
 ## 8. Tech architecture
 
 | Area | Decision |
@@ -229,3 +234,16 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
 
 ### M2
 A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
+
+### M2 status: levels, goals, scoring (draft content)
+- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `testSeeds` and `meta.draft`. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled.
+- **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World loads a generated Lua chunk named `plan` into each drone *before* the player's chunk (`src/engine/plan.ts`). Nothing is prepended to the player's code, and the glue reports error lines from the last-loaded chunk, so line numbers are unchanged. No C or VM changes. Tables are wrapped in read-only proxies (`__index`, `__newindex` raising "plan() data is read-only" at the player's line, `__len`, `__pairs`, protected metatable). Each drone holds its own copy. Calling `plan()` runs one Lua line in the `plan` chunk, which the debugger should ignore (its line hook does not yet filter by chunk).
+- **Side view:** `config.view = "side"` is purely a rendering choice: row 0 is drawn at the bottom. Act 1 levels put the launch pad on row 0, so in code `y` is altitude and grows upwards, with no flipping anywhere in the engine or the API.
+- **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell. Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark.
+- **Sequences and checkpoints:** `{type: "sequence", keyframes: [{label, predicate, holdTicks?}]}`. Keyframes are worked on in order: keyframe k is evaluated only after k-1 has been held, from the next tick. Every keyframe is a checkpoint, and a plain goal is one checkpoint. `GoalState` carries `checkpoint`/`checkpoints`/`checkpointTicks`, the current keyframe and label, and its picture cells (for ghost drawing).
+- **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):
+  - **Code size:** Lua tokens, excluding comments and whitespace. A whole string literal is one token.
+  - **Ticks:** the tick the goal completed, worst case over the test seeds.
+  - **Drones:** the level's count.
+  - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the seeds.
+- **Submit:** `verify` runs the code on every test seed in a second worker (`SimHost` handles the message), streaming `verifyProgress` and then `verifyResult`. Progress, best scores and the player's code are stored in `localStorage` (`src/levels/progress.ts`).

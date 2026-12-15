@@ -17,6 +17,10 @@ import {
   type LuaErrorInfo,
   type LuaRuntime,
   type LuaValue,
+  type LocalVar,
+  type RuntimeSnapshot,
+  type StackFrame,
+  type StepMode,
   type StepResult,
 } from "./types";
 
@@ -32,6 +36,11 @@ const R_OK = 0,
   R_ERROR = 4,
   R_MEMORY = 5,
   R_DEAD = 6;
+
+const STEP_MODES: Record<StepMode, number> = { none: 0, into: 1, over: 2, out: 3 };
+const PAUSE_BREAKPOINT = 2;
+/** Breakpoints can be set on lines 1 .. BP_MAX_LINE - 1 (native/swarm_lua.c). */
+export const BP_MAX_LINE = 8192;
 
 const HOST_OK = 0,
   HOST_ERROR = 1,
@@ -242,6 +251,12 @@ function toInt(v: number, what: string): number {
   return Math.trunc(v);
 }
 
+interface WasmSnapshot extends RuntimeSnapshot {
+  bytes: Uint8Array;
+  handles: string;
+  nextHandle: number;
+}
+
 class Runtime implements LuaRuntime {
   readonly mod: LuaWasmModule;
   private readonly drones = new Map<number, Drone>();
@@ -275,10 +290,29 @@ class Runtime implements LuaRuntime {
     this.drones.delete(handle);
   }
 
+  /** Copy linear memory up to the program break: every drone's Lua state, the
+   *  allocator's state and the glue's buffers. */
+  snapshot(): RuntimeSnapshot {
+    const end = this.mod._swarm_heap_end();
+    const snap: WasmSnapshot = { byteLength: end, bytes: this.mod.HEAPU8.slice(0, end), handles: [...this.drones.keys()].join(","), nextHandle: this.nextHandle };
+    return snap;
+  }
+
+  restore(snapshot: RuntimeSnapshot): void {
+    const s = snapshot as WasmSnapshot;
+    if (!(s.bytes instanceof Uint8Array)) throw new Error("LuaRuntime.restore: not a snapshot of this runtime");
+    if (s.handles !== [...this.drones.keys()].join(",") || s.nextHandle !== this.nextHandle) {
+      throw new Error("LuaRuntime.restore: drones were created or disposed since the snapshot");
+    }
+    // Memory never shrinks, so the snapshot always fits. Bytes past its end are
+    // beyond the restored program break: unused until the allocator reuses them.
+    this.mod.HEAPU8.set(s.bytes, 0);
+  }
+
   /** Read the Result record written by the last swarm_* call. */
-  result(): { status: number; instructions: number; line: number | null; message: string; traceback: string; engine: boolean } {
+  result(): { status: number; instructions: number; line: number | null; message: string; traceback: string; engine: boolean; depth: number; reason: number } {
     const heap = this.mod.HEAPU8;
-    const i32 = new Int32Array(heap.buffer, this.resultPtr, 8);
+    const i32 = new Int32Array(heap.buffer, this.resultPtr, 10);
     const status = i32[0]!;
     const instructions = i32[1]!;
     const line = i32[2]!;
@@ -294,6 +328,8 @@ class Runtime implements LuaRuntime {
       message: msgLen > 0 ? utf8Decoder.decode(heap.subarray(msgPtr, msgPtr + msgLen)) : "",
       traceback: tbLen > 0 ? utf8Decoder.decode(heap.subarray(tbPtr, tbPtr + tbLen)) : "",
       engine,
+      depth: i32[8]!,
+      reason: i32[9]!,
     };
   }
 
@@ -451,7 +487,13 @@ class Drone implements DroneVM {
       case R_BUDGET:
         return { status: "budget", instructions: r.instructions, line: r.line };
       case R_PAUSED:
-        return { status: "paused", instructions: r.instructions, line: r.line ?? 0 };
+        return {
+          status: "paused",
+          instructions: r.instructions,
+          line: r.line ?? 0,
+          depth: r.depth,
+          reason: r.reason === PAUSE_BREAKPOINT ? "breakpoint" : "step",
+        };
       case R_MEMORY:
         return { status: "memory", instructions: r.instructions, error: this.errorInfo(r) };
       case R_ERROR:
@@ -476,6 +518,38 @@ class Drone implements DroneVM {
   setLinePause(on: boolean): void {
     if (this.disposed) return;
     this.rt.mod._swarm_set_line_pause(this.ptr, on ? 1 : 0);
+  }
+
+  setStepMode(mode: StepMode): void {
+    if (this.disposed) return;
+    this.rt.mod._swarm_set_step(this.ptr, STEP_MODES[mode] ?? 0);
+  }
+
+  setBreakpoints(lines: readonly number[]): void {
+    if (this.disposed) return;
+    const valid = lines.filter((l) => Number.isInteger(l) && l > 0 && l < BP_MAX_LINE);
+    const mod = this.rt.mod;
+    // Pass the lines through the preallocated reply buffer: no malloc, so the
+    // heap layout (and with it any address-dependent Lua behaviour) is the
+    // same with and without breakpoints.
+    const ptr = valid.length ? mod._swarm_res_reserve(valid.length * 4) : 0;
+    if (valid.length && ptr === 0) throw new Error("LuaRuntime: too many breakpoints");
+    if (valid.length) new Int32Array(mod.HEAPU8.buffer, ptr, valid.length).set(valid);
+    mod._swarm_set_breakpoints(this.ptr, ptr, valid.length);
+  }
+
+  private debugInfo(): { frames: StackFrame[]; vars: LocalVar[] } {
+    if (this.disposed || !this.rt.mod._swarm_debug_info(this.ptr)) return { frames: [], vars: [] };
+    const v = this.rt.decodeInspect() as { frames?: StackFrame[]; vars?: LocalVar[] };
+    return { frames: v.frames ?? [], vars: v.vars ?? [] };
+  }
+
+  getCallStack(): StackFrame[] {
+    return this.debugInfo().frames;
+  }
+
+  getLocals(): LocalVar[] {
+    return this.debugInfo().vars;
   }
 
   inspectGlobals(): { [name: string]: LuaValue } {

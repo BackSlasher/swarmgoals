@@ -1,0 +1,190 @@
+// The drone inspector panel (DOM). Renders a DroneInspect: current action,
+// status, LED, resources, call stack and locals when paused, globals,
+// broadcasts, errors with clickable line links, neighbours and the log.
+
+import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
+import type { LuaValue } from "../vm/types";
+
+export interface InspectorContext {
+  snapshot: WorldSnapshot | null;
+  limits: { instructionBudget: number; memoryCap: number } | null;
+  onGotoLine(line: number): void;
+  onSelectDrone(id: number): void;
+}
+
+type Child = Node | string | null | undefined | false;
+
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, string>> | null, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) if (v !== undefined) el.setAttribute(k, v);
+  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+export function formatValue(v: LuaValue, max = 120): string {
+  let s: string;
+  if (v === null) s = "nil";
+  else if (typeof v === "string") s = /^<\w+>$/.test(v) || v === "{...}" ? v : JSON.stringify(v);
+  else if (typeof v === "object") s = luaTable(v);
+  else s = String(v);
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+function luaTable(v: LuaValue[] | { [k: string]: LuaValue }): string {
+  if (Array.isArray(v)) return `{${v.map((x) => formatValue(x, 40)).join(", ")}}`;
+  // shallow inspection turns sequences into {"1": .., "2": ..}: show them as lists
+  const keys = Object.keys(v);
+  if (keys.length > 0 && keys.every((k, i) => k === String(i + 1))) return luaTable(keys.map((k) => v[k]!));
+  const parts = Object.keys(v).map((k) => `${/^[A-Za-z_]\w*$/.test(k) ? k : `[${JSON.stringify(k)}]`} = ${formatValue(v[k]!, 40)}`);
+  return `{${parts.join(", ")}}`;
+}
+
+const DIRS: Record<string, string> = { "1,0": "right", "-1,0": "left", "0,1": "down", "0,-1": "up" };
+
+export function describeMove(dx: number, dy: number, x: number, y: number): string {
+  if (!dx && !dy) return "staying put";
+  return `moving ${DIRS[`${dx},${dy}`] ?? `(${dx}, ${dy})`} to (${x + dx}, ${y + dy})`;
+}
+
+/** The engine-known current action, in words. */
+export function describeAction(d: DroneInspect): string {
+  if (!d.alive) return d.vmState === "dead" ? "dead (memory cap exceeded)" : "fried: no longer runs; stays as an obstacle";
+  if (d.paused) {
+    const sofar = d.tickIntent && (d.tickIntent.dx || d.tickIntent.dy) ? `; so far this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)}` : "";
+    return `paused at line ${d.paused.line} (${d.paused.reason})${sofar}`;
+  }
+  if (d.tickIntent !== undefined) {
+    if (d.tickIntent === null) return `not run yet this tick (last tick: ${describeRequest(d.intent.dx, d.intent.dy)})`;
+    return `this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)} (applied at the end of the tick)`;
+  }
+  if (d.vmState === "suspended") return "thinking: step() ran out of budget and continues next tick";
+  return `last tick: ${describeRequest(d.intent.dx, d.intent.dy)}`;
+}
+
+/** A move already requested in a completed tick (the position has been updated since). */
+export function describeRequest(dx: number, dy: number): string {
+  if (!dx && !dy) return "stayed put";
+  return `move ${DIRS[`${dx},${dy}`] ?? `(${dx}, ${dy})`}`;
+}
+
+function lineLink(line: number | null, ctx: InspectorContext, label?: string): Node {
+  if (line === null || line < 1) return document.createTextNode(label ?? "");
+  const a = h("a", { href: "#", class: "line-link", title: `Show line ${line} in the editor` }, label ?? `line ${line}`);
+  a.onclick = (e) => {
+    e.preventDefault();
+    ctx.onGotoLine(line);
+  };
+  return a;
+}
+
+function droneLink(id: number, ctx: InspectorContext): Node {
+  const a = h("a", { href: "#", class: "drone-link" }, `#${id}`);
+  a.onclick = (e) => {
+    e.preventDefault();
+    ctx.onSelectDrone(id);
+  };
+  return a;
+}
+
+function bar(used: number, cap: number | undefined, unit: string): Node {
+  const pct = cap ? Math.min(100, (used / cap) * 100) : 0;
+  const text = cap ? `${used.toLocaleString()} / ${cap.toLocaleString()} ${unit} (${pct.toFixed(0)}%)` : `${used.toLocaleString()} ${unit}`;
+  const fill = h("div", { class: `bar-fill${pct >= 90 ? " hot" : ""}`, style: `width:${pct}%` });
+  return h("div", { class: "bar" }, fill, h("span", null, text));
+}
+
+function section(title: string, ...children: Child[]): HTMLElement {
+  return h("section", { class: "insp-sec" }, h("h4", null, title), ...children);
+}
+
+function kv(rows: [string, Node | string][]): HTMLElement {
+  const t = h("table", { class: "kv" });
+  for (const [k, v] of rows) t.append(h("tr", null, h("th", null, k), h("td", null, v)));
+  return t;
+}
+
+function eventRow(e: DroneEvent, ctx: InspectorContext): HTMLElement {
+  return h("div", { class: `ev ev-${e.kind}` }, `[${e.tick}] ${e.kind} `, lineLink(e.line, ctx), e.line !== null ? ": " : "", e.message);
+}
+
+function neighbours(id: number, snap: WorldSnapshot | null): number[] {
+  if (!snap) return [];
+  const out: number[] = [];
+  for (let i = 0; i < snap.links.length; i += 2) {
+    if (snap.links[i] === id) out.push(snap.links[i + 1]!);
+    else if (snap.links[i + 1] === id) out.push(snap.links[i]!);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: InspectorContext): void {
+  const scroll = el.scrollTop;
+  el.replaceChildren();
+  if (!d) {
+    el.append(h("div", { class: "muted" }, "No drone selected. Click a drone, an error, or pause at a breakpoint."));
+    return;
+  }
+  const [r, g, b] = d.led;
+  const state = d.alive ? (d.paused ? "PAUSED" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
+  el.append(
+    h(
+      "div",
+      { class: "insp-head" },
+      h("span", { class: "led", style: `background:rgb(${r},${g},${b})`, title: `LED rgb(${r}, ${g}, ${b})` }),
+      h("b", null, `Drone #${d.id}`),
+      ` at (${d.x}, ${d.y}) `,
+      h("span", { class: `pill pill-${state.toLowerCase()}` }, state),
+    ),
+  );
+  el.append(
+    kv([
+      ["action", describeAction(d)],
+      ["status()", d.status ? JSON.stringify(d.status) : "—"],
+      ["LED", `rgb(${r}, ${g}, ${b})`],
+      ["instructions", bar(d.paused ? d.paused.instructions : d.instructionsLastTick, ctx.limits?.instructionBudget, d.paused ? "so far" : "last tick")],
+      ["memory", bar(d.memoryUsed, ctx.limits?.memoryCap, "B")],
+    ]),
+  );
+
+  if (d.lastError) {
+    el.append(h("div", { class: `insp-error ev-${d.lastError.kind}` }, `Last ${d.lastError.kind} (tick ${d.lastError.tick}) `, lineLink(d.lastError.line, ctx), d.lastError.line !== null ? ": " : "", d.lastError.message));
+  }
+
+  if (d.callStack && d.callStack.length) {
+    const stack = h("div", { class: "stack" });
+    for (const f of d.callStack) {
+      const vars = (d.locals ?? []).filter((v) => v.frame === f.frame);
+      const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name}() `, f.line > 0 ? lineLink(f.line, ctx) : `[${f.what}]`);
+      const t = h("table", { class: "kv vars" });
+      for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", { title: formatValue(v.value, 2000) }, formatValue(v.value))));
+      stack.append(head, vars.length ? t : h("div", { class: "muted indent" }, "(no locals in scope)"));
+    }
+    el.append(section(d.paused ? "Call stack and locals" : "Call stack (step() continues next tick)", stack));
+  }
+
+  const gk = Object.keys(d.globals).sort();
+  el.append(
+    section(
+      "Globals",
+      gk.length ? kv(gk.map((k) => [k, h("span", { title: formatValue(d.globals[k]!, 2000) }, formatValue(d.globals[k]!))])) : h("div", { class: "muted" }, "(none)"),
+    ),
+  );
+
+  const bk = Object.keys(d.broadcasts);
+  if (bk.length) el.append(section("Broadcasting (delivered next tick)", kv(bk.map((k) => [k, formatValue(d.broadcasts[k]!)]))));
+
+  const nb = neighbours(d.id, ctx.snapshot);
+  const nbEl = h("div", { class: "nb" });
+  if (nb.length) nb.forEach((id, i) => nbEl.append(i ? " " : "", droneLink(id, ctx)));
+  else nbEl.append(h("span", { class: "muted" }, "(none in comm range)"));
+  el.append(section(`Neighbours (${nb.length})`, nbEl));
+
+  const evs = d.events.slice(-8).reverse();
+  if (evs.length) el.append(section("Errors and events", ...evs.map((e) => eventRow(e, ctx))));
+
+  const log = h("div", { class: "log" });
+  if (d.log.length === 0) log.append(h("span", { class: "muted" }, "(empty)"));
+  for (const l of d.log.slice(-20)) log.append(h("div", null, h("span", { class: "muted" }, `[${l.tick}] `), l.text));
+  el.append(section("Log", log));
+  el.scrollTop = scroll;
+}

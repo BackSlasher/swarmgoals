@@ -2,10 +2,12 @@
 // no Math.random. Drone index i has id i + 1 and is always processed in index order.
 
 import { HostError } from "../vm/types";
-import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepResult } from "../vm/types";
+import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "../vm/types";
+import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
+import { PLAN_CHUNK, planPrelude } from "./plan";
 import { resolveMoves } from "./resolve";
 import { SpatialHash } from "./spatial";
 import type {
@@ -18,9 +20,46 @@ import type {
   GoalState,
   LevelConfig,
   LogLine,
+  PauseInfo,
+  RGB,
   RunOutcome,
   WorldSnapshot,
 } from "./types";
+
+/** Result of World.advance()/resume(): the tick ended, or a drone paused mid-tick. */
+export type AdvanceResult = { kind: "tick"; outcome: RunOutcome | null } | { kind: "paused"; pause: PauseInfo };
+
+/** A complete copy of a World at a tick boundary (see World.checkpoint). Opaque. */
+export interface WorldCheckpoint {
+  readonly tick: number;
+  /** Approximate memory held (dominated by the VM memory copy). */
+  readonly byteLength: number;
+}
+
+interface CheckpointData extends WorldCheckpoint {
+  owner: World;
+  js: Record<string, unknown>;
+  vm: RuntimeSnapshot;
+}
+
+/** World fields that are views onto other fields (e.g. goalView holds this.xs):
+ *  not copied into checkpoints but rebuilt by restore(). */
+const DERIVED_FIELDS: ReadonlySet<string> = new Set(["goalView"]);
+
+/** Deep copy of plain simulation data. Frozen objects (inboxes, broadcast values)
+ *  are immutable and shared; `keep` objects (VMs, the runtime, the level) are
+ *  shared by reference; functions are shared. Class instances keep their prototype. */
+function cloneState(v: unknown, keep: (o: object) => boolean): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (keep(v) || Object.isFrozen(v)) return v;
+  if (ArrayBuffer.isView(v)) return (v as unknown as { slice(): unknown }).slice();
+  if (Array.isArray(v)) return v.map((x) => cloneState(x, keep));
+  if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, cloneState(x, keep)]));
+  if (v instanceof Set) return new Set([...v].map((x) => cloneState(x, keep)));
+  const out = Object.create(Object.getPrototypeOf(v) as object) as Record<string, unknown>;
+  for (const k of Object.keys(v)) out[k] = cloneState((v as Record<string, unknown>)[k], keep);
+  return out;
+}
 
 export interface WorldOptions {
   level: LevelConfig;
@@ -118,6 +157,7 @@ function clampByte(v: number): number {
 
 export class World implements HostBridge {
   readonly level: NormalizedLevel;
+  private readonly runtime: LuaRuntime;
   readonly seed: number;
   /** Number of completed ticks. Tick numbers start at 1. */
   tick = 0;
@@ -129,15 +169,16 @@ export class World implements HostBridge {
   private readonly hash: SpatialHash;
   private readonly obstaclesFlat: number[];
   private readonly maxLinks: number;
-  private heldFor = 0;
-  private goalMet = false;
-  private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0 };
+  private readonly goal: GoalTracker | null;
+  private readonly goalView: GoalView;
+  private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0, moves: 0, ledTicks: 0 };
   /** Tick number currently being simulated (this.tick + 1 during tick()). */
   private cur = 0;
 
   constructor(opts: WorldOptions) {
     this.level = normalizeLevel(opts.level);
     this.seed = opts.seed >>> 0;
+    this.runtime = opts.runtime;
     this.maxLinks = opts.maxLinks ?? 4000;
     const { grid, config } = this.level;
     const rng = Xoshiro128ss.fromSeed(this.seed);
@@ -178,9 +219,14 @@ export class World implements HostBridge {
         instructionsLastTick: 0,
       });
     }
+    this.goal = config.goal ? new GoalTracker(config.goal) : null;
+    this.goalView = this.makeGoalView();
     const chunk = opts.chunkName ?? "drone";
+    // plan(): a generated prelude chunk loaded before (not prepended to) the player's chunk; see plan.ts.
+    const prelude = config.plan !== undefined ? planPrelude(config.plan) : null;
     for (const d of this.drones) {
-      const r = d.vm.load(opts.source, chunk);
+      const p = prelude !== null ? d.vm.load(prelude, PLAN_CHUNK) : { ok: true };
+      const r = p.ok ? d.vm.load(opts.source, chunk) : p;
       if (!r.ok) {
         this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
         this.stats.errors++;
@@ -207,10 +253,19 @@ export class World implements HostBridge {
 
   // ---------------------------------------------------------------- tick
 
-  /** Simulate one tick. Returns the outcome once the run has ended (no-op afterwards). */
+  /** Simulate one tick. Returns the outcome once the run has ended (no-op afterwards).
+   *  Never stops at breakpoints: debugger pauses are resumed at once, and a tick
+   *  left suspended by advance() is completed. */
   step(): RunOutcome | null {
     if (this.outcome) return this.outcome;
-    const n = this.drones.length;
+    for (;;) {
+      const r = this.advanceTick(false);
+      if (r.kind === "tick") return r.outcome;
+    }
+  }
+
+  /** Tick phase 1: start tick this.tick + 1. */
+  private beginTick(): void {
     this.cur = this.tick + 1;
 
     // 1. Deliver last tick's broadcasts.
@@ -226,28 +281,12 @@ export class World implements HostBridge {
       d.outbox.clear();
     }
 
-    // 2. Run every drone in id order.
-    const toX = new Int32Array(n);
-    const toY = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
-      const d = this.drones[i]!;
-      d.reqX = d.reqY = d.movedX = d.movedY = 0;
-      toX[i] = this.xs[i]!;
-      toY[i] = this.ys[i]!;
-      if (d.state === "fried" || d.state === "dead") continue;
-      if (d.state === "idle") {
-        d.ix = 0;
-        d.iy = 0;
-      }
-      let res: StepResult = d.vm.step();
-      for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.step(); // line pause not driven by the engine yet
-      if (this.applyResult(d, res)) {
-        d.reqX = d.ix;
-        d.reqY = d.iy;
-        toX[i] = this.xs[i]! + d.ix;
-        toY[i] = this.ys[i]! + d.iy;
-      }
-    }
+    // 2. Run every drone in id order: see advanceTick().
+  }
+
+  /** Tick phases 3-5, after every drone has run; toX/toY are the intended cells. */
+  private finishTick(toX: Int32Array, toY: Int32Array): RunOutcome | null {
+    const n = this.drones.length;
 
     // 3. Resolve moves.
     const ids: number[] = new Array(n);
@@ -265,6 +304,7 @@ export class World implements HostBridge {
       const d = this.drones[i]!;
       d.movedX = toX[i]! - this.xs[i]!;
       d.movedY = toY[i]! - this.ys[i]!;
+      this.stats.moves += Math.abs(d.movedX) + Math.abs(d.movedY);
       this.xs[i] = toX[i]!;
       this.ys[i] = toY[i]!;
     }
@@ -275,11 +315,11 @@ export class World implements HostBridge {
       const crashes: CrashReport[] = res.crashes.map((c) => ({ tick: this.cur, ...c }));
       this.outcome = { kind: "crash", tick: this.cur, crashes };
     }
-    if (config.goal) {
-      this.goalMet = this.evalGoal();
-      this.heldFor = this.goalMet ? this.heldFor + 1 : 0;
-      if (!this.outcome && this.heldFor >= config.goal.holdTicks) this.outcome = { kind: "goal", tick: this.cur };
+    for (let i = 0; i < n; i++) {
+      const l = this.drones[i]!.led;
+      if (this.alive(i) && (l[0] | l[1] | l[2]) !== 0) this.stats.ledTicks++;
     }
+    if (this.goal && this.goal.update(this.goalView, this.cur) && !this.outcome) this.outcome = { kind: "goal", tick: this.cur };
     if (!this.outcome && this.cur >= config.maxTicks) this.outcome = { kind: "timeout", tick: this.cur };
 
     // 5. Advance.
@@ -291,6 +331,195 @@ export class World implements HostBridge {
   run(ticks: number): RunOutcome | null {
     for (let k = 0; k < ticks && !this.outcome; k++) this.step();
     return this.outcome;
+  }
+
+  // ---------------------------------------------------------------- debugger (M2)
+  //
+  // A tick can stop partway through phase 2: when a drone's VM pauses (breakpoint
+  // or single step), advance() returns at once with that drone suspended inside
+  // step(). Drones before it (in id order) have run this tick, later ones have
+  // not. Nothing a drone does is visible to the others before the tick ends
+  // (moves are applied in finishTick, broadcasts are delivered next tick), and
+  // the VM's instruction budget does not depend on time, so a run with pauses
+  // ends in exactly the same state as one without (see world.debug.test.ts).
+
+  /** The tick in progress (phase 2 not finished): next drone index to run and intended cells. */
+  private inTick: { next: number; toX: Int32Array; toY: Int32Array } | null = null;
+  private pausedAt: (PauseInfo & { index: number }) | null = null;
+  private breakpointLines: number[] = [];
+  /** Index of the drone whose VM has a step mode other than "none" (at most one). */
+  private stepping: number | null = null;
+  /** The stepping mode was set by `follow` (pause at the first line), not by a user step. */
+  private steppingFromFollow = false;
+  /** Drone index to pause at its first line the next time it runs: a step command
+   *  ran off the end of its step(), so stepping continues in its next tick. */
+  private follow: number | null = null;
+
+  /** Called after every completed tick, at the tick boundary (SimHost takes rewind checkpoints here). */
+  onTickEnd: (() => void) | null = null;
+
+  /** Where the simulation is paused mid-tick, or null. */
+  get paused(): PauseInfo | null {
+    if (!this.pausedAt) return null;
+    const { index: _index, ...p } = this.pausedAt;
+    return p;
+  }
+
+  /** True while a step command waits for its drone to run again in a later tick. */
+  get following(): boolean {
+    return this.follow !== null;
+  }
+
+  /** True between the start of a tick and its end (i.e. paused mid-tick). */
+  get midTick(): boolean {
+    return this.inTick !== null;
+  }
+
+  /** Set the breakpoint lines for every drone. They pause advance(), never step(). */
+  setBreakpoints(lines: readonly number[]): void {
+    this.breakpointLines = [...new Set(lines.filter((l) => Number.isInteger(l) && l > 0))].sort((a, b) => a - b);
+    for (const d of this.drones) d.vm.setBreakpoints?.(this.breakpointLines);
+  }
+
+  get breakpoints(): readonly number[] {
+    return this.breakpointLines;
+  }
+
+  /** Run until the current (or next) tick ends, or until a drone pauses. */
+  advance(): AdvanceResult {
+    return this.advanceTick(true);
+  }
+
+  /** Resume a paused drone with a step mode ("none" = continue), then advance().
+   *  When not paused mid-tick, "into"/"over"/"out" pause drone `droneId` (default:
+   *  the first live drone) at its first line in the next tick. */
+  resume(mode: StepMode, droneId?: number): AdvanceResult {
+    if (this.outcome) return { kind: "tick", outcome: this.outcome };
+    const p = this.pausedAt;
+    if (p) this.setStepping(p.index, mode, false);
+    else if (mode !== "none") {
+      let i = droneId !== undefined ? droneId - 1 : -1;
+      if (!this.drones[i] || !this.alive(i)) i = this.drones.findIndex((_, k) => this.alive(k));
+      this.follow = i >= 0 ? i : null;
+    }
+    return this.advanceTick(true);
+  }
+
+  private setStepping(i: number | null, mode: StepMode, fromFollow: boolean): void {
+    if (this.stepping !== null && this.stepping !== i) this.drones[this.stepping]?.vm.setStepMode?.("none");
+    this.stepping = null;
+    if (i === null) return;
+    this.drones[i]!.vm.setStepMode?.(mode);
+    if (mode !== "none") {
+      this.stepping = i;
+      this.steppingFromFollow = fromFollow;
+    }
+  }
+
+  // ---------------------------------------------------------------- checkpoints (M2 rewind)
+
+  /** True if checkpoint() works: the runtime can snapshot its VMs (the Lua runtime can, the mock cannot). */
+  get canCheckpoint(): boolean {
+    return !!(this.runtime.snapshot && this.runtime.restore);
+  }
+
+  /** Capture the whole simulation, JS state and VM memory, at a tick boundary.
+   *  Null if the runtime cannot snapshot. The JS state is copied generically
+   *  (every own field), so fields added later are included automatically as
+   *  long as they hold plain data. */
+  checkpoint(): WorldCheckpoint | null {
+    if (this.inTick) throw new Error("World.checkpoint: only at a tick boundary");
+    if (!this.runtime.snapshot || !this.runtime.restore) return null;
+    const vm = this.runtime.snapshot();
+    const keep = this.keepByReference();
+    const js: Record<string, unknown> = {};
+    for (const k of Object.keys(this)) if (!DERIVED_FIELDS.has(k)) js[k] = cloneState((this as unknown as Record<string, unknown>)[k], keep);
+    const cp: CheckpointData = { tick: this.tick, byteLength: vm.byteLength + 200 * this.drones.length, owner: this, js, vm };
+    return cp;
+  }
+
+  /** Go back (or forward) to a checkpoint taken from this World. Works mid-tick too:
+   *  the partial tick is discarded. Breakpoints revert to those of the checkpoint. */
+  restore(checkpoint: WorldCheckpoint): void {
+    const cp = checkpoint as CheckpointData;
+    if (cp.owner !== this) throw new Error("World.restore: checkpoint belongs to another world");
+    this.runtime.restore!(cp.vm);
+    const keep = this.keepByReference();
+    const self = this as unknown as Record<string, unknown>;
+    for (const k of Object.keys(cp.js)) self[k] = cloneState(cp.js[k], keep);
+    // Derived views hold references to the fields just replaced: rebuild them.
+    self.goalView = this.makeGoalView();
+  }
+
+  private keepByReference(): (o: object) => boolean {
+    const shared = new Set<object>([this.runtime, this.level]);
+    for (const d of this.drones) shared.add(d.vm);
+    return (o) => shared.has(o);
+  }
+
+  /** Phase 2, resumable. `breaks`: return on a VM pause instead of resuming it. */
+  private advanceTick(breaks: boolean): AdvanceResult {
+    if (this.outcome) return { kind: "tick", outcome: this.outcome };
+    if (!breaks) {
+      this.setStepping(null, "none", false);
+      this.follow = null;
+    }
+    if (!this.inTick) {
+      this.beginTick();
+      const n = this.drones.length;
+      this.inTick = { next: 0, toX: new Int32Array(n), toY: new Int32Array(n) };
+    }
+    const t = this.inTick;
+    const n = this.drones.length;
+    for (; t.next < n; t.next++) {
+      const i = t.next;
+      const d = this.drones[i]!;
+      let res: StepResult;
+      if (this.pausedAt?.index === i) {
+        this.pausedAt = null;
+        res = d.vm.step();
+      } else {
+        d.reqX = d.reqY = d.movedX = d.movedY = 0;
+        t.toX[i] = this.xs[i]!;
+        t.toY[i] = this.ys[i]!;
+        if (d.state === "fried" || d.state === "dead") {
+          if (this.follow === i) this.follow = null;
+          continue;
+        }
+        if (d.state === "idle") {
+          d.ix = 0;
+          d.iy = 0;
+        }
+        if (this.follow === i) {
+          this.follow = null;
+          this.setStepping(i, "into", true);
+        }
+        res = d.vm.step();
+      }
+      if (res.status === "paused") {
+        if (breaks) {
+          if (res.reason === "breakpoint") this.follow = null; // a breakpoint cancels a pending step
+          this.pausedAt = { index: i, tick: this.cur, droneId: d.id, line: res.line, depth: res.depth, reason: res.reason, instructions: res.instructions };
+          return { kind: "paused", pause: this.paused! };
+        }
+        for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.step();
+      }
+      if (this.stepping === i) {
+        // The stepped drone left step(): keep stepping in its next tick.
+        if (!this.steppingFromFollow) this.follow = i;
+        this.setStepping(null, "none", false);
+      }
+      if (this.applyResult(d, res)) {
+        d.reqX = d.ix;
+        d.reqY = d.iy;
+        t.toX[i] = this.xs[i]! + d.ix;
+        t.toY[i] = this.ys[i]! + d.iy;
+      }
+    }
+    this.inTick = null;
+    const outcome = this.finishTick(t.toX, t.toY);
+    this.onTickEnd?.();
+    return { kind: "tick", outcome };
   }
 
   /** Returns true when the drone's intent should be applied this tick. */
@@ -357,39 +586,17 @@ export class World implements HostBridge {
     return s === "idle" || s === "suspended";
   }
 
-  private evalGoal(): boolean {
-    const goal = this.level.config.goal;
-    if (!goal) return false;
-    const n = this.drones.length;
-    const live: number[] = [];
-    for (let i = 0; i < n; i++) if (this.alive(i)) live.push(i);
-    if (live.length === 0) return false;
-    const p = goal.predicate;
-    switch (p.type) {
-      case "cluster": {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const i of live) {
-          x0 = Math.min(x0, this.xs[i]!);
-          x1 = Math.max(x1, this.xs[i]!);
-          y0 = Math.min(y0, this.ys[i]!);
-          y1 = Math.max(y1, this.ys[i]!);
-        }
-        return x1 - x0 < p.size && y1 - y0 < p.size;
-      }
-      case "inZone":
-        return live.every((i) => {
-          const x = this.xs[i]!, y = this.ys[i]!;
-          return x >= p.zone.x && y >= p.zone.y && x < p.zone.x + p.zone.w && y < p.zone.y + p.zone.h;
-        });
-      case "ledUniform": {
-        const [r, g, b] = this.drones[live[0]!]!.led;
-        return live.every((i) => {
-          const l = this.drones[i]!.led;
-          return l[0] === r && l[1] === g && l[2] === b;
-        });
-      }
-      case "connected": {
-        const seen = new Uint8Array(n);
+  private makeGoalView(): GoalView {
+    return {
+      n: this.drones.length,
+      width: this.level.grid.width,
+      height: this.level.grid.height,
+      xs: this.xs,
+      ys: this.ys,
+      alive: (i) => this.alive(i),
+      led: (i): RGB => this.drones[i]!.led,
+      commConnected: (live) => {
+        const seen = new Uint8Array(this.drones.length);
         const stack = [live[0]!];
         seen[live[0]!] = 1;
         let count = 0;
@@ -405,8 +612,8 @@ export class World implements HostBridge {
           });
         }
         return count === live.length;
-      }
-    }
+      },
+      };
   }
 
   // ---------------------------------------------------------------- HostBridge
@@ -509,8 +716,7 @@ export class World implements HostBridge {
   }
 
   goalState(): GoalState {
-    const goal = this.level.config.goal;
-    return { defined: !!goal, met: this.goalMet, heldFor: this.heldFor, holdTicks: goal?.holdTicks ?? 0 };
+    return this.goal ? this.goal.state() : noGoalState();
   }
 
   snapshot(): WorldSnapshot {
@@ -596,6 +802,27 @@ export class World implements HostBridge {
       memoryUsed,
       instructionsLastTick: d.instructionsLastTick,
       broadcasts,
+      ...this.inspectDebug(i),
     };
+  }
+
+  /** Debugger fields of inspect(): stack and locals while suspended, mid-tick intent. */
+  private inspectDebug(i: number): Pick<DroneInspect, "callStack" | "locals" | "tickIntent" | "paused"> {
+    const d = this.drones[i]!;
+    const out: Pick<DroneInspect, "callStack" | "locals" | "tickIntent" | "paused"> = {};
+    if (this.inTick) {
+      const ran = i < this.inTick.next || this.pausedAt?.index === i;
+      out.tickIntent = ran ? { dx: d.ix, dy: d.iy } : null;
+    }
+    out.paused = this.pausedAt?.index === i ? this.paused : null;
+    if (d.vm.getLocals && (out.paused || d.state === "suspended")) {
+      try {
+        out.callStack = d.vm.getCallStack?.() ?? [];
+        out.locals = d.vm.getLocals();
+      } catch (e) {
+        out.locals = [{ frame: 0, name: "<error>", value: String(e), kind: "local" }];
+      }
+    }
+    return out;
   }
 }

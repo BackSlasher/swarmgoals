@@ -24,7 +24,7 @@ SRCS=("native/swarm_lua.c")
 for s in "${LUA_SRCS[@]}"; do SRCS+=("$LUA_DIR/$s.c"); done
 
 EXPORTS="_swarm_new,_swarm_free,_swarm_load,_swarm_step,_swarm_set_line_pause,\
-_swarm_inspect,_swarm_inspect_ptr,_swarm_inspect_len,_swarm_mem,_swarm_result,\
+_swarm_set_step,_swarm_set_breakpoints,_swarm_debug_info,_swarm_heap_end,_swarm_inspect,_swarm_inspect_ptr,_swarm_inspect_len,_swarm_mem,_swarm_result,\
 _swarm_res_reserve,_malloc,_free"
 
 CFLAGS=(

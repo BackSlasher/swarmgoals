@@ -1,13 +1,18 @@
 // Typed message protocol between the UI (main thread) and the simulation worker.
 // Every message carries `v: PROTOCOL_VERSION`; receivers reject other versions.
 
-import type { DroneInspect, LevelConfig, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { SeedResult, VerifyReport } from "../verify/verify";
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type RuntimeKind = "mock" | "lua";
 
-export type RunState = "idle" | "running" | "paused" | "ended";
+/** "break": paused mid-tick at a drone's source line by the debugger (see debugPaused). */
+export type RunState = "idle" | "running" | "paused" | "break" | "ended";
+
+/** Debugger commands (M2). continue = run to the next breakpoint (or until "pause"). */
+export type DebugAction = "continue" | "stepInto" | "stepOver" | "stepOut";
 
 // ---------------------------------------------------------------- UI -> worker
 
@@ -28,7 +33,19 @@ export type ToWorker =
   /** Rebuild the world from the last load (same level, source and seed). */
   | { v: number; type: "reset" }
   | { v: number; type: "setSpeed"; ticksPerSecond: number }
-  | { v: number; type: "inspect"; droneId: number | null };
+  | { v: number; type: "inspect"; droneId: number | null }
+  /** Submit: run `source` headlessly on every seed and score it. Answered with
+   *  verifyProgress (one per seed) and then verifyResult. Blocks the worker while
+   *  it runs, so the UI sends it to a second worker, not the one doing the live run. */
+  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; seeds: number[] }
+  // ---- M2 debugger
+  /** Breakpoint source lines, applied to every drone (and kept across load/reset/rewind). */
+  | { v: number; type: "setBreakpoints"; lines: number[] }
+  /** Step or continue. Outside a mid-tick pause, the step actions pause drone
+   *  `droneId` (default: the first live drone) at its first line next tick. */
+  | { v: number; type: "debug"; action: DebugAction; droneId?: number | null }
+  /** Go to the state after `tick` ticks (0 = initial state): restores a checkpoint and re-simulates. */
+  | { v: number; type: "rewind"; tick: number };
 
 // ---------------------------------------------------------------- worker -> UI
 
@@ -54,6 +71,14 @@ export type FromWorker =
     }
   | { v: number; type: "inspectResult"; drone: DroneInspect | null }
   | { v: number; type: "runEnded"; outcome: RunOutcome }
+  | { v: number; type: "verifyProgress"; requestId: number; index: number; total: number; result: SeedResult }
+  | { v: number; type: "verifyResult"; requestId: number; report: VerifyReport }
+  // ---- M2 debugger
+  /** The simulation paused mid-tick (state "break"); follows the snapshot. */
+  | { v: number; type: "debugPaused"; pause: PauseInfo }
+  /** A rewind finished: now at `tick`; `resimulated` ticks were re-run in `ms`, starting
+   *  from the checkpoint at `checkpointTick` (0 = rebuilt from scratch; null = ran on from the current state). */
+  | { v: number; type: "rewound"; tick: number; fromTick: number; resimulated: number; ms: number; checkpointTick: number | null; checkpoints: number }
   | { v: number; type: "error"; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

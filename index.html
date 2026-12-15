@@ -3,60 +3,140 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SwarmGoals (spike)</title>
+    <title>SwarmGoals</title>
+    <link rel="icon" href="data:," />
     <style>
       :root { color-scheme: dark; font-family: system-ui, sans-serif; font-size: 13px; }
-      body { margin: 0; background: #0d1117; color: #c9d1d9; height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
-      main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
-      #view { width: 100%; height: 100%; display: block; cursor: crosshair; }
-      aside { border-left: 1px solid #30363d; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-      fieldset { border: 1px solid #30363d; border-radius: 4px; margin: 0; padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      legend { color: #8b949e; }
+      body { margin: 0; background: #0d1117; color: #c9d1d9; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
       button, select, input { background: #21262d; color: inherit; border: 1px solid #30363d; border-radius: 4px; padding: 3px 8px; font: inherit; }
-      button:hover { background: #30363d; }
-      input[type="number"] { width: 90px; }
-      input[type="range"] { flex: 1; }
-      textarea { width: 100%; box-sizing: border-box; height: 180px; background: #010409; color: #c9d1d9; border: 1px solid #30363d; font: 12px monospace; }
-      #inspector { font: 12px monospace; white-space: pre-wrap; background: #010409; border: 1px solid #30363d; padding: 6px; min-height: 120px; max-height: 360px; overflow: auto; }
-      #status { border-top: 1px solid #30363d; padding: 4px 8px; font: 12px monospace; display: flex; gap: 16px; flex-wrap: wrap; }
-      .crash { color: #ff6b6b; } .goal { color: #56d364; } .warn { color: #f0b72f; }
+      button:hover:not(:disabled) { background: #30363d; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      button.small { padding: 0 5px; font-size: 11px; }
+      input[type="number"] { width: 70px; }
       label { display: flex; gap: 4px; align-items: center; }
+      a { color: #58a6ff; text-decoration: none; } a:hover { text-decoration: underline; }
+      .muted { color: #6e7681; } .indent { padding-left: 14px; }
+      .crash { color: #ff6b6b; } .goal { color: #56d364; } .warn { color: #f0b72f; }
+      kbd { font: 10px monospace; color: #8b949e; }
+
+      /* toolbar */
+      #toolbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #30363d; }
+      #toolbar .group { display: flex; gap: 4px; align-items: center; }
+      #toolbar .group + .group { padding-left: 14px; border-left: 1px solid #30363d; }
+      #debugGroup.active button.dbg { border-color: #d29922; }
+      #speed { width: 110px; }
+
+      /* main panes */
+      main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(420px, 1.15fr) 340px; min-height: 0; }
+      #left { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; border-right: 1px solid #30363d; }
+      #view { width: 100%; height: 100%; display: block; cursor: crosshair; min-height: 0; }
+      #timeline { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-top: 1px solid #30363d; }
+      #scrub { flex: 1; }
+      #timelineLabel { font: 12px monospace; min-width: 150px; text-align: right; }
+      #crashReport { border-top: 2px solid #ff3b3b; background: #2a1215; padding: 6px 8px; max-height: 40vh; overflow: auto; }
+      #crashReport ul { margin: 4px 0; padding-left: 18px; }
+      #crashReport li { margin: 2px 0; }
+      .crash-title { color: #ff6b6b; font-weight: bold; }
+      .crash-buttons { display: flex; gap: 6px; margin: 4px 0; }
+      .crash-item { margin-top: 4px; }
+
+      #center { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-right: 1px solid #30363d; }
+      #editorBar { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid #30363d; flex-wrap: wrap; }
+      #editorBar .spacer { flex: 1; }
+      #debugLocation { font: 12px monospace; color: #f0b72f; }
+      #editor { min-height: 0; overflow: hidden; }
+      #problems { max-height: 22vh; overflow: auto; border-top: 1px solid #30363d; font: 12px monospace; }
+      #problems:empty { display: none; }
+      .problem { padding: 2px 8px; cursor: pointer; display: flex; gap: 8px; }
+      .problem:hover { background: #161b22; }
+      .problem .where { color: #58a6ff; min-width: 56px; }
+      .problem.error .what { color: #ff7b72; } .problem.warning .what { color: #f0b72f; }
+
+      aside { padding: 8px; overflow: auto; min-height: 0; }
+      aside { padding-top: 0; }
+      .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; background: #0d1117; padding: 6px 0 6px; border-bottom: 1px solid #30363d; margin-bottom: 8px; }
+      .tab { border-radius: 4px 4px 0 0; }
+      .tab.active { background: #30363d; border-color: #58a6ff; }
+      fieldset { border: 1px solid #30363d; border-radius: 4px; margin: 0; padding: 6px 8px; }
+      legend { color: #8b949e; }
+      #inspector { font: 12px ui-monospace, monospace; }
+      .insp-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 13px; }
+      .led { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #484f58; }
+      .pill { font-size: 10px; padding: 0 6px; border-radius: 8px; background: #30363d; }
+      .pill-paused { background: #9e6a03; color: #fff; } .pill-fried, .pill-dead { background: #6e2b2b; } .pill-thinking { background: #1f4b7a; }
+      .insp-sec { margin-top: 8px; }
+      .insp-sec h4 { margin: 0 0 3px; font: 11px system-ui, sans-serif; color: #8b949e; text-transform: uppercase; letter-spacing: 0.04em; }
+      table.kv { border-collapse: collapse; width: 100%; }
+      table.kv th { text-align: left; font-weight: normal; color: #8b949e; padding: 1px 8px 1px 0; vertical-align: top; white-space: nowrap; width: 1%; }
+      table.kv td { padding: 1px 0; word-break: break-word; }
+      table.vars { margin-left: 14px; width: calc(100% - 14px); }
+      .frame-head { color: #8b949e; white-space: pre; } .frame-head.top { color: #f0b72f; }
+      .bar { position: relative; background: #161b22; border: 1px solid #30363d; border-radius: 3px; height: 15px; }
+      .bar-fill { position: absolute; inset: 0 auto 0 0; background: #1f6feb55; } .bar-fill.hot { background: #da363399; }
+      .bar span { position: relative; padding: 0 4px; font-size: 11px; line-height: 15px; }
+      .insp-error { margin-top: 6px; padding: 4px; border-left: 3px solid #ff6b6b; background: #2a1215; }
+      .ev { padding: 1px 0; } .ev-error, .ev-load, .ev-memory { color: #ff7b72; } .ev-budget, .ev-suspended { color: #f0b72f; }
+      .log { max-height: 220px; overflow: auto; background: #010409; border: 1px solid #30363d; padding: 3px; }
+
+      #status { border-top: 1px solid #30363d; padding: 4px 8px; font: 12px monospace; display: flex; gap: 16px; flex-wrap: wrap; }
+      #status .state-break { color: #f0b72f; font-weight: bold; }
     </style>
   </head>
   <body>
+    <header id="toolbar">
+      <div class="group">
+        <label>Level <select id="level"></select></label>
+        <label>Seed <input id="seed" type="number" value="1" /></label>
+        <label>Runtime
+          <select id="runtime">
+            <option value="mock">Mock (TypeScript)</option>
+            <option value="lua">Lua (wasm)</option>
+          </select>
+        </label>
+        <label id="programRow">Program <select id="program"></select></label>
+      </div>
+      <div class="group">
+        <button id="run" title="Run (F5)">▶ Run</button>
+        <button id="pause" title="Pause">⏸ Pause</button>
+        <button id="step" title="Advance one tick">Step 1 tick</button>
+        <button id="reset" title="Load the current code and go back to tick 0">⟲ Reset</button>
+        <label>Speed <input id="speed" type="range" min="0" max="100" value="33" /> <span id="speedLabel"></span></label>
+      </div>
+      <div class="group" id="debugGroup">
+        <button id="dbgContinue" class="dbg" title="Continue to the next breakpoint (F5)">Continue <kbd>F5</kbd></button>
+        <button id="dbgInto" class="dbg" title="Step into (F11). When not paused at a line: pause the selected drone at its first line next tick">Into <kbd>F11</kbd></button>
+        <button id="dbgOver" class="dbg" title="Step over (F10)">Over <kbd>F10</kbd></button>
+        <button id="dbgOut" class="dbg" title="Step out (Shift+F11)">Out <kbd>⇧F11</kbd></button>
+        <button id="clearBps" title="Remove all breakpoints">Clear breakpoints</button>
+      </div>
+    </header>
     <main>
-      <canvas id="view"></canvas>
+      <section id="left">
+        <canvas id="view"></canvas>
+        <div id="timeline">
+          <button id="stepBack" title="Back one tick (re-simulates from tick 0)">◀ Back</button>
+          <input id="scrub" type="range" min="0" max="0" value="0" title="Timeline: drag to rewind or replay up to the furthest tick reached" />
+          <span id="timelineLabel"></span>
+        </div>
+        <div id="crashReport" hidden></div>
+      </section>
+      <section id="center">
+        <div id="editorBar">
+          <label>Example <select id="script"></select></label>
+          <span id="scriptNote" class="warn"></span>
+          <span class="spacer"></span>
+          <span id="debugLocation"></span>
+        </div>
+        <div id="editor"></div>
+        <div id="problems"></div>
+      </section>
       <aside>
-        <fieldset>
-          <legend>Setup</legend>
-          <label>Level <select id="level"></select></label>
-          <label>Seed <input id="seed" type="number" value="1" /></label>
-          <label>Runtime
-            <select id="runtime">
-              <option value="mock">Mock (TypeScript)</option>
-              <option value="lua">Lua (wasm)</option>
-            </select>
-          </label>
-          <label id="programRow">Program <select id="program"></select></label>
-          <button id="load">Load</button>
-        </fieldset>
-        <fieldset>
-          <legend>Run</legend>
-          <button id="run">Run</button>
-          <button id="pause">Pause</button>
-          <button id="step">Step 1</button>
-          <button id="reset">Reset</button>
-          <label style="flex-basis: 100%">Speed <input id="speed" type="range" min="0" max="100" value="33" /> <span id="speedLabel"></span></label>
-        </fieldset>
-        <fieldset>
-          <legend>Lua script <span id="scriptNote" class="warn"></span></legend>
-          <select id="script"></select>
-          <textarea id="source" spellcheck="false"></textarea>
-        </fieldset>
-        <fieldset style="display: block">
-          <legend>Inspector (click a drone)</legend>
-          <div id="inspector">No drone selected.</div>
-        </fieldset>
+        <nav class="tabs">
+          <button id="tab-level" class="tab">Level</button>
+          <button id="tab-inspector" class="tab">Inspector</button>
+        </nav>
+        <div id="pane-level" class="pane"><div id="levelPanel"></div></div>
+        <div id="pane-inspector" class="pane" hidden><div id="inspector"></div></div>
       </aside>
     </main>
     <div id="status"></div>

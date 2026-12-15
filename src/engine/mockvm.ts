@@ -45,6 +45,7 @@ export class MockBudgetExceeded extends Error {}
 export class MockOutOfMemory extends Error {}
 
 export const MOCK_PREFIX = "mock:";
+const PLAN_CHUNK = "plan"; // see ./plan.ts (not imported, to keep this file dependency-free)
 
 class MockDroneVM implements DroneVM {
   private program: MockProgram | null = null;
@@ -79,6 +80,7 @@ class MockDroneVM implements DroneVM {
   }
 
   load(source: string, chunkName: string): LoadResult {
+    if (chunkName === PLAN_CHUNK) return { ok: true }; // plan() is not available to mock programs
     const name = source.trim().startsWith(MOCK_PREFIX) ? source.trim().slice(MOCK_PREFIX.length) : null;
     const program = name !== null ? this.programs[name] : undefined;
     if (!program) {

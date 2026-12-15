@@ -6,11 +6,13 @@ import type { LuaRuntime } from "../vm/types";
 import { loadLuaRuntime } from "../vm/index";
 import type { RuntimeKind } from "./protocol";
 
-let luaRuntime: Promise<LuaRuntime> | null = null;
-
 export async function createRuntime(kind: RuntimeKind): Promise<LuaRuntime> {
   if (kind === "mock") return new MockLuaRuntime(MOCK_PROGRAMS);
-  // One wasm module per worker, shared by every world built afterwards.
-  luaRuntime ??= loadLuaRuntime();
-  return luaRuntime;
+  // A fresh wasm module per world (a few ms; the .wasm is HTTP-cached). Linear
+  // memory never shrinks, so a shared module would keep the high-water mark of
+  // every earlier world: rewind checkpoints copy memory up to the program break
+  // and would stay as large as the biggest world ever loaded. A fresh heap also
+  // makes every load of the same level, code and seed byte-identical, so even
+  // address-dependent behaviour (pairs() over table keys) repeats across resets.
+  return loadLuaRuntime();
 }
