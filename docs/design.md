@@ -96,7 +96,7 @@ Each level sets a spawn mode:
 | Isolation | One `lua_State` per robot |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
 | World model | **Integer grid** for every chassis. Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
-| Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed, slightly tilted orthographic camera, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. |
+| Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed isometric or slightly tilted orthographic camera, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. |
 | Build tooling | The Lua-to-wasm build runs Emscripten in a **podman** container (`emscripten/emsdk`), since nothing is installed on the host. Any other missing tool also goes in podman. Node, npm and bun are on the host. |
 | Web tooling | Vite, TypeScript and Vitest |
 
@@ -153,6 +153,8 @@ log(...)  status(label)
 - **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this.
 - **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `math.random` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
+- **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
+  - Keeping the door open costs almost nothing now. Lua ignores extra return values, so `pos()` can later return `x, y, z` and `local x, y = pos()` still works. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
 
