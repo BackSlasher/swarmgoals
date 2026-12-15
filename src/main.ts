@@ -1,28 +1,34 @@
 // UI entry: wires the simulation worker to the canvas, the code editor, the
-// debugger controls, the timeline and the inspector.
+// debugger controls, the timeline, the panels and the hash routes.
 //
-// Sections: levels and examples / DOM / state / worker / editor / actions /
-// rendering / keyboard / start-up.
+// Layout (index.html): a slim top bar (mode switch, where, status), the
+// viewport (canvas, toasts, the control bar overlaid along its bottom), and a
+// resizable right column with the editor on top and collapsible panels under
+// it (Levels or Sandboxes, Briefing, Inspector).
+//
+// Sections: setup / state / worker / editor / context and routing / Submit /
+// crash and goal / actions / rendering / layout / keyboard / start-up.
 
-import fireflyLua from "../scripts/firefly.lua?raw";
-import gatherLua from "../scripts/gather.lua?raw";
-import infiniteLua from "../scripts/infinite_loop.lua?raw";
-import memoryLua from "../scripts/memory_hog.lua?raw";
-import { fireflyLevel, gatherLevel, sandboxLevel } from "./engine/levels";
 import { describeCheckpoints } from "./engine/goals";
 import { DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
-import { LEVELS as PUZZLES, type Level } from "./levels/index";
+import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
 import { ProgressStore } from "./levels/progress";
+import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
+import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
-import { renderCrashReport } from "./ui/crashReport";
+import { crashSummary, primaryCrash, renderCrashReport } from "./ui/crashReport";
 import { type ErrorGroup, errorsKey, groupErrors } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
-import { LevelPanel } from "./ui/levelpanel";
-import type { TestResult } from "./verify/verify";
+import { firstUnsolved, LevelPanel, scoreLine } from "./ui/levelpanel";
 import { GridRenderer } from "./ui/renderer";
+import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
+import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
+import { Toasts } from "./ui/toast";
+import { UiPrefsStore } from "./ui/uiPrefs";
+import type { VerifyReport } from "./verify/verify";
 import {
   DEFAULT_RUNTIME,
   type DebugAction,
@@ -34,61 +40,39 @@ import {
   toWorker,
 } from "./worker/protocol";
 
-// ---------------------------------------------------------------- levels and examples
+// ---------------------------------------------------------------- setup
 
-interface LevelEntry {
-  /** Key for saved code (see ui/codeStore.ts). */
-  id: string;
-  label: string;
-  make: () => LevelConfig;
-  /** Mock-runtime program. */
-  program: string;
-  /** Default example script. */
-  script: string;
-}
-
-const LEVELS: LevelEntry[] = [
-  { id: "gather", label: "Gather (20)", make: () => gatherLevel(20), program: "gather", script: "gather" },
-  { id: "gather", label: "Gather (100)", make: () => gatherLevel(100, { width: 60, height: 50 }), program: "gather", script: "gather" },
-  { id: "gather", label: "Gather (500)", make: () => gatherLevel(500, { width: 120, height: 90 }), program: "gather", script: "gather" },
-  { id: "firefly", label: "Firefly (20)", make: () => fireflyLevel(20), program: "firefly", script: "firefly" },
-  {
-    id: "firefly",
-    label: "Firefly (60)",
-    make: () => ({ ...fireflyLevel(60), width: 40, height: 28, spawn: { mode: "random_in_zone", zones: [{ x: 4, y: 4, w: 32, h: 20 }] } }),
-    program: "firefly",
-    script: "firefly",
-  },
-  { id: "sandbox", label: "Sandbox (20, walls)", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
-];
-const PROGRAMS = ["gather", "firefly", "chaos", "diagonal", "busy", "hog", "noop"];
-const SCRIPTS: Record<string, string> = { gather: gatherLua, firefly: fireflyLua, infinite_loop: infiniteLua, memory_hog: memoryLua };
-
-// ---------------------------------------------------------------- DOM
+/** Developer controls (runtime picker, mock programs, examples, state hash) only with ?dev. */
+const DEV = new URLSearchParams(location.search).has("dev");
+document.body.classList.toggle("dev", DEV);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
-const levelSel = $<HTMLSelectElement>("level");
 const programSel = $<HTMLSelectElement>("program");
 const runtimeSel = $<HTMLSelectElement>("runtime");
 const scriptSel = $<HTMLSelectElement>("script");
-const testsEl = $<HTMLSpanElement>("tests");
 const speedIn = $<HTMLInputElement>("speed");
 const speedLabel = $<HTMLSpanElement>("speedLabel");
 const inspectorEl = $<HTMLDivElement>("inspector");
 const statusEl = $<HTMLDivElement>("status");
+const whereEl = $<HTMLSpanElement>("where");
 const scriptNote = $<HTMLSpanElement>("scriptNote");
 const debugLocation = $<HTMLSpanElement>("debugLocation");
 const problemsEl = $<HTMLDivElement>("problems");
-const crashEl = $<HTMLDivElement>("crashReport");
 const scrub = $<HTMLInputElement>("scrub");
 const timelineLabel = $<HTMLSpanElement>("timelineLabel");
-const debugGroup = $<HTMLDivElement>("debugGroup");
+const controlsEl = $<HTMLDivElement>("controls");
+const modeSwitch = $<HTMLButtonElement>("modeSwitch");
 
-for (const [i, l] of LEVELS.entries()) levelSel.add(new Option(l.label, String(i)));
-for (const p of PROGRAMS) programSel.add(new Option(p, p));
-for (const s of Object.keys(SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
+for (const p of MOCK_PROGRAM_NAMES) programSel.add(new Option(p, p));
+for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
 runtimeSel.value = DEFAULT_RUNTIME;
+
+const toasts = new Toasts($("toasts"));
+const codes = new CodeStore();
+const progress = new ProgressStore();
+const sandboxes = new SandboxStore();
+const prefs = new UiPrefsStore();
 
 // ---------------------------------------------------------------- state
 
@@ -105,35 +89,46 @@ const state = {
   /** Furthest tick reached since the last load: the timeline's end. */
   maxTick: 0,
   lastRewind: null as { ms: number; resimulated: number; checkpointTick: number | null } | null,
-  /** Source and level of the world the worker is running. */
-  loaded: { source: "", levelIndex: -1 },
+  /** Source of the world the worker is running. */
+  loaded: { source: "" },
   limits: null as { instructionBudget: number; memoryCap: number } | null,
   errors: [] as ErrorGroup[],
   errorsKey: "",
   crashKey: "",
   scrubbing: false,
+  /** A live run of this load reached the goal and Submit was started for it. */
+  autoSubmitted: false,
 };
 
-const level = () => LEVELS[Number(levelSel.value)]!;
-/** The selected Act level (levels/), or null for the M1 sandbox demos. */
-let puzzle: Level | null = null;
-/** Puzzle levels always run real Lua. */
-const runtimeKind = (): RuntimeKind => (puzzle ? "lua" : (runtimeSel.value as RuntimeKind));
-/** Sandbox demos have one implicit test. Dev only: `?seed=N` overrides its seed (never shown in the UI). */
+/** What the live view shows: a campaign level and test, a premade sandbox world, or a user sandbox. */
+type Context =
+  | { kind: "level"; level: Level }
+  | { kind: "premade"; premade: Premade }
+  | { kind: "mine"; sandbox: UserSandbox; premade: Premade };
+
+let ctx: Context = { kind: "level", level: PUZZLES[0]! };
+/** Index of the test case shown in the live view (campaign levels). */
+let testIndex = 0;
+/** The last Submit's per-test results for the active level. */
+let lastResults: VerifyReport["tests"] | null = null;
+
+const puzzle = (): Level | null => (ctx.kind === "level" ? ctx.level : null);
+const premade = (): Premade | null => (ctx.kind === "level" ? null : ctx.premade);
+const isSandbox = () => ctx.kind !== "level";
+/** Puzzle levels always run real Lua; the runtime picker only exists with ?dev. */
+const runtimeKind = (): RuntimeKind => (puzzle() || !DEV ? "lua" : (runtimeSel.value as RuntimeKind));
+/** Sandbox demos have one implicit test. Dev only: `?seed=N` overrides its seed. */
 const devSeed = (() => {
   const v = new URLSearchParams(location.search).get("seed");
   return v !== null && /^\d+$/.test(v) ? Number(v) >>> 0 : null;
 })();
-/** Index of the test case shown in the live view, and the last Submit's per-test results for the active level. */
-let testIndex = 0;
-let lastResults: TestResult[] | null = null;
-const currentTests = (): TestCase[] => (puzzle ? puzzle.tests : [implicitTest(devSeed ?? DEFAULT_TEST_SEED)]);
-const codes = new CodeStore();
-const progress = new ProgressStore();
+const currentTests = (): TestCase[] => puzzle()?.tests ?? [implicitTest(devSeed ?? DEFAULT_TEST_SEED)];
+const currentConfig = (): LevelConfig => puzzle()?.config ?? premade()!.make();
 
 // ---------------------------------------------------------------- worker
 
 const renderer = new GridRenderer(canvas);
+renderer.insets = { top: 8, bottom: 56 };
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
 const send = (body: ToWorkerBody) => worker.postMessage(toWorker(body));
 
@@ -158,6 +153,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     case "inspectResult":
       state.inspect = m.drone;
       renderInspectorPanel();
+      updateLastLine();
       break;
     case "rewound":
       state.lastRewind = { ms: m.ms, resimulated: m.resimulated, checkpointTick: m.checkpointTick };
@@ -197,84 +193,247 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
   const crashKey = m.snapshot.outcome?.kind === "crash" ? `${m.snapshot.outcome.tick}` : "";
   if (crashKey !== state.crashKey) {
     state.crashKey = crashKey;
-    renderCrashReport(crashEl, m.snapshot, {
-      rewind: (t) => rewind(t),
-      selectDrone,
-      stepIntoAt: (t, id) => {
-        rewind(t);
-        selectDrone(id);
-        send({ type: "debug", action: "stepInto", droneId: id });
-      },
-    });
+    renderCrash(m.snapshot);
   }
+  if (m.snapshot.outcome?.kind === "goal") onLiveGoal(m.snapshot);
   renderTimeline();
   renderDebugUi();
+  updateLastLine();
 }
 
 function onDebugPaused(p: PauseInfo): void {
-  showTab("inspector");
+  openPanel("inspector");
   state.pause = p;
   renderer.pausedDrone = p.droneId;
   state.selected = p.droneId;
   renderer.selected = p.droneId;
   editor.setCurrentLine(p.line);
   renderDebugUi();
+  updateLastLine();
 }
 
 // ---------------------------------------------------------------- editor
 
-function persistKey(): string {
-  return puzzle ? puzzle.id : level().id;
+/** Where the editor's code is saved for the current context. */
+function codeTarget(): { save(code: string): void; bpKey: string } {
+  const c = ctx;
+  if (c.kind === "level") return { save: (code) => codes.saveCode(c.level.id, code), bpKey: c.level.id };
+  if (c.kind === "premade") return { save: (code) => codes.saveCode(c.premade.codeKey, code), bpKey: c.premade.codeKey };
+  return { save: (code) => sandboxes.saveCode(c.sandbox.id, code), bpKey: `my:${c.sandbox.id}` };
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
+function flushSave(): void {
+  if (!pendingSave) return;
+  clearTimeout(pendingSave.timer);
+  const p = pendingSave;
+  pendingSave = null;
+  p.run();
+}
+
+let settingCode = false;
 const editor = new CodeEditor({
   parent: $("editor"),
   doc: "",
   onChange: (code) => {
-    if (saveTimer) clearTimeout(saveTimer);
-    const key = persistKey();
-    saveTimer = setTimeout(() => codes.saveCode(key, code), 300);
+    if (settingCode) return;
+    flushSave();
+    const target = codeTarget();
+    const run = () => target.save(code);
+    pendingSave = { timer: setTimeout(() => flushSave(), 300), run };
     renderDebugUi();
+    updateLastLine();
   },
   onBreakpointsChange: (lines) => {
-    codes.saveBreakpoints(persistKey(), lines);
+    if (!settingCode) codes.saveBreakpoints(codeTarget().bpKey, lines);
     send({ type: "setBreakpoints", lines });
   },
 });
 
-/** Put the level's saved code (or its starter / example code) into the editor. */
-function showLevelCode(): void {
-  if (puzzle) {
-    editor.setCode(codes.loadCode(puzzle.id) ?? puzzle.starterCode, codes.loadBreakpoints(puzzle.id));
+function setEditorCode(code: string, bps: number[]): void {
+  settingCode = true;
+  try {
+    editor.setCode(code, bps);
+  } finally {
+    settingCode = false;
+  }
+}
+
+/** Put the context's saved code (or its starter / example code) into the editor. */
+function showContextCode(): void {
+  const c = ctx;
+  if (c.kind === "level") return setEditorCode(codes.loadCode(c.level.id) ?? c.level.starterCode, codes.loadBreakpoints(c.level.id));
+  if (c.kind === "premade") {
+    setEditorCode(codes.loadCode(c.premade.codeKey) ?? EXAMPLE_SCRIPTS[c.premade.script]!, codes.loadBreakpoints(c.premade.codeKey));
+  } else setEditorCode(c.sandbox.code, codes.loadBreakpoints(`my:${c.sandbox.id}`));
+  scriptSel.value = c.premade.script;
+  programSel.value = c.premade.program;
+}
+
+// ---------------------------------------------------------------- context and routing
+
+const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
+  onSelect: (l) => navigate({ mode: "campaign", levelId: l.id, test: null }),
+  onSubmit: (l) => submit(l, editor.code, null),
+  onResetCode: (l) => {
+    codes.clearCode(l.id);
+    setEditorCode(l.starterCode, editor.breakpoints);
+    load();
+  },
+  onLoadTest: (i) => selectTest(i),
+});
+levelPanel.setProgress(progress.all());
+
+const sandboxPanel = new SandboxPanel($("sandboxList"), PREMADES, sandboxes, {
+  onSelect: (sel: SandboxSelection) => navigate(sel.kind === "premade" ? { mode: "sandbox", premade: sel.id } : { mode: "sandbox-mine", id: sel.id }),
+  onSaveAs: (name) => {
+    const base = premade();
+    if (!base) return null;
+    flushSave();
+    return sandboxes.create(name, base.id, editor.code);
+  },
+  onDeleted: (id) => {
+    if (ctx.kind === "mine" && ctx.sandbox.id === id) navigate({ mode: "sandbox", premade: ctx.premade.id });
+    else sandboxPanel.setActive(selection());
+  },
+});
+
+function selection(): SandboxSelection | null {
+  if (ctx.kind === "premade") return { kind: "premade", id: ctx.premade.id };
+  if (ctx.kind === "mine") return { kind: "mine", id: ctx.sandbox.id };
+  return null;
+}
+
+function currentRoute(): Route {
+  const c = ctx;
+  if (c.kind === "level") return { mode: "campaign", levelId: c.level.id, test: testIndex > 0 ? slug(c.level.tests[testIndex]!.name) : null };
+  if (c.kind === "premade") return { mode: "sandbox", premade: c.premade.id };
+  return { mode: "sandbox-mine", id: c.sandbox.id };
+}
+
+/** Make the URL show the current context; push a history entry or replace the current one. */
+function syncHash(push: boolean): void {
+  const hash = formatRoute(currentRoute());
+  if (hash !== location.hash) {
+    if (push) history.pushState(null, "", hash);
+    else history.replaceState(null, "", hash);
+  }
+  prefs.update(isSandbox() ? { lastSandbox: hash } : { lastCampaign: hash });
+}
+
+/** Go to a route and add it to the history (Back returns here). */
+function navigate(r: Route): void {
+  applyRoute(r);
+  syncHash(true);
+}
+
+/** False until the first context has been shown (ctx starts as a placeholder). */
+let contextShown = false;
+
+function setContext(next: Context, ti: number): void {
+  const same =
+    contextShown &&
+    ((next.kind === "level" && ctx.kind === "level" && next.level === ctx.level) ||
+    (next.kind === "premade" && ctx.kind === "premade" && next.premade === ctx.premade) ||
+    (next.kind === "mine" && ctx.kind === "mine" && next.sandbox.id === ctx.sandbox.id));
+  if (same && ti === testIndex) return;
+  contextShown = true;
+  flushSave();
+  if (!same) {
+    ctx = next;
+    lastResults = null;
+    testIndex = ti;
+    showContextCode();
+  } else testIndex = ti;
+  renderMode();
+  renderTests();
+  load();
+}
+
+function applyRoute(r: Route): void {
+  if (r.mode === "none") r = { mode: "campaign", levelId: firstUnsolved(PUZZLES, progress.all())!.id, test: null };
+  if (r.mode === "campaign") {
+    let level = levelById(r.levelId);
+    if (!level) {
+      toasts.show({ id: "route", kind: "failure", title: `Unknown level '${r.levelId}'`, body: "Opened the first level instead.", timeoutMs: 6000 });
+      level = PUZZLES[0]!;
+    }
+    const ti = findTest(level.tests, r.test);
+    if (r.test !== null && ti < 0) toasts.show({ id: "route", kind: "failure", title: `Unknown test '${r.test}'`, body: `${level.title} has ${level.tests.map((t) => t.name).join(", ")}.`, timeoutMs: 6000 });
+    setContext({ kind: "level", level }, Math.max(0, ti));
     return;
   }
-  const l = level();
-  editor.setCode(codes.loadCode(l.id) ?? SCRIPTS[l.script]!, codes.loadBreakpoints(l.id));
-  scriptSel.value = l.script;
-  programSel.value = l.program;
+  if (r.mode === "sandbox-mine") {
+    const s = sandboxes.get(r.id);
+    const base = s && premadeById(s.baseWorld);
+    if (s && base) return setContext({ kind: "mine", sandbox: s, premade: base }, 0);
+    toasts.show({ id: "route", kind: "failure", title: `Unknown sandbox '${r.id}'`, body: "Opened a premade world instead.", timeoutMs: 6000 });
+    return setContext({ kind: "premade", premade: PREMADES[0]! }, 0);
+  }
+  let p = premadeById(r.premade);
+  if (!p && r.premade) toasts.show({ id: "route", kind: "failure", title: `Unknown sandbox world '${r.premade}'`, timeoutMs: 6000 });
+  if (!p) {
+    // plain #/sandbox: the last sandbox place, or the first premade
+    const last = parseHash(prefs.get().lastSandbox ?? "");
+    if (last.mode === "sandbox-mine" && sandboxes.get(last.id)) return applyRoute(last);
+    p = (last.mode === "sandbox" && premadeById(last.premade)) || PREMADES[0]!;
+  }
+  setContext({ kind: "premade", premade: p }, 0);
 }
 
-// ---------------------------------------------------------------- puzzle levels and Submit
+function onUrlChange(): void {
+  const r = parseHash(location.hash);
+  if (r.mode !== "none" && sameRoute(r, currentRoute())) return;
+  applyRoute(r);
+  syncHash(false);
+}
+window.addEventListener("popstate", onUrlChange);
+window.addEventListener("hashchange", onUrlChange);
 
-let verifyWorker: Worker | null = null;
-let verifyRequest = 0;
-let verifyLevel: Level | null = null;
+/** Switch between Campaign and Sandbox, returning to where the player was last in that mode. */
+function toggleMode(): void {
+  const p = prefs.get();
+  if (isSandbox()) navigate(p.lastCampaign ? parseHash(p.lastCampaign) : { mode: "none" });
+  else navigate(p.lastSandbox ? parseHash(p.lastSandbox) : { mode: "sandbox", premade: null });
+}
+modeSwitch.onclick = toggleMode;
 
-function setSandboxControlsVisible(on: boolean): void {
-  for (const e of [levelSel, runtimeSel, scriptSel]) e.closest("label")!.style.display = on ? "" : "none";
-  $("programRow").style.display = on && runtimeKind() === "mock" ? "" : "none";
+/** Mode-dependent chrome: the switch, the list panel, the briefing, the top bar title. */
+function renderMode(): void {
+  const sandbox = isSandbox();
+  document.body.dataset.mode = sandbox ? "sandbox" : "campaign";
+  modeSwitch.setAttribute("aria-checked", String(sandbox));
+  $("modeLabel").textContent = sandbox ? "Sandbox mode (switch to Campaign)" : "Campaign mode (switch to Sandbox)";
+  modeSwitch.title = sandbox ? "Sandbox mode. Switch to Campaign" : "Campaign mode. Switch to Sandbox";
+  $("levelList").hidden = sandbox;
+  $("sandboxList").hidden = !sandbox;
+  $("panel-list").querySelector(".panel-title")!.textContent = sandbox ? "Sandboxes" : "Levels";
+  $("panel-level").hidden = sandbox;
+  $("exampleRow").style.display = sandbox ? "" : "none";
+  $("programRow").style.display = sandbox && runtimeKind() === "mock" ? "" : "none";
+  runtimeSel.closest("label")!.style.display = sandbox ? "" : "none";
+  const c = ctx;
+  if (c.kind === "level") {
+    levelPanel.show(c.level);
+    whereEl.textContent = `${c.level.act}-${c.level.order}  ${c.level.title}`;
+  } else {
+    sandboxPanel.setActive(selection());
+    whereEl.textContent = c.kind === "premade" ? `Sandbox: ${c.premade.label}` : `My sandbox: ${c.sandbox.name}`;
+  }
 }
 
-/** The test selector: "Test 1 … Test N" (labels as tooltips), coloured by the last Submit. Puzzle levels only. */
+/** The test selector in the briefing: "Test 1 … Test N", coloured by the last Submit. */
 function renderTests(): void {
-  if (!puzzle) return testsEl.replaceChildren();
-  testsEl.replaceChildren(
-    ...puzzle.tests.map((t, i) => {
+  const l = puzzle();
+  const el = levelPanel.testsEl;
+  if (!l) return el.replaceChildren();
+  el.replaceChildren(
+    ...l.tests.map((t, i) => {
       const r = lastResults?.[i];
       const b = Object.assign(document.createElement("button"), { textContent: t.name, title: r ? `${testTitle(t)}\nlast Submit: ${r.reason}` : testTitle(t) });
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(i === testIndex));
+      b.dataset.test = slug(t.name);
       b.className = [i === testIndex ? "active" : "", r ? (r.passed ? "passed" : "failed") : ""].join(" ").trim();
       b.onclick = () => selectTest(i);
       return b;
@@ -284,68 +443,126 @@ function renderTests(): void {
 
 /** Load test case `i` of the current level into the live view. */
 function selectTest(i: number): void {
-  testIndex = Math.max(0, Math.min(i, currentTests().length - 1));
-  renderTests();
-  load();
-  renderStatus();
+  const l = puzzle();
+  if (!l) return;
+  navigate({ mode: "campaign", levelId: l.id, test: slug(l.tests[Math.max(0, Math.min(i, l.tests.length - 1))]!.name) });
 }
 
-function selectPuzzle(l: Level | null): void {
-  puzzle = l;
-  setSandboxControlsVisible(!l);
-  testIndex = 0;
-  lastResults = null;
-  renderTests();
-  showLevelCode();
-  load();
-  showTab("level");
-}
+// ---------------------------------------------------------------- Submit
 
-function submit(l: Level): void {
+let verifyWorker: Worker | null = null;
+let verifyRequest = 0;
+let verifyJob: { level: Level; auto: string | null } | null = null;
+
+/** Run `source` on every test case of `l` in a second worker. `auto`: the live test whose goal triggered it. */
+function submit(l: Level, source: string, auto: string | null): void {
   if (!verifyWorker) {
     // A second worker, so verification never disturbs the live run.
     verifyWorker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
     verifyWorker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
-      if (m.v !== PROTOCOL_VERSION) return levelPanel.verifyFailed(`worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`);
+      if (m.v !== PROTOCOL_VERSION) return verifyFailed(`worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`);
       if (m.type === "verifyProgress" && m.requestId === verifyRequest) levelPanel.progressTest(m.result, m.index, m.total);
-      else if (m.type === "verifyResult" && m.requestId === verifyRequest && verifyLevel) {
-        const rec = progress.record(verifyLevel.id, m.report);
-        if (verifyLevel === puzzle) {
-          lastResults = m.report.tests;
-          renderTests();
-        }
-        levelPanel.setProgress(progress.all());
-        levelPanel.showResults(m.report, rec.progress.best, rec.improved);
-      } else if (m.type === "error") levelPanel.verifyFailed(m.message);
+      else if (m.type === "verifyResult" && m.requestId === verifyRequest && verifyJob) onVerifyResult(verifyJob, m.report);
+      else if (m.type === "error") verifyFailed(m.message);
     };
-    verifyWorker.onerror = (e) => levelPanel.verifyFailed(e.message);
+    verifyWorker.onerror = (e) => verifyFailed(e.message);
   }
-  verifyLevel = l;
-  const source = editor.code;
-  codes.saveCode(l.id, source);
-  levelPanel.verifying(l.tests.length);
+  verifyJob = { level: l, auto };
+  if (source === editor.code) codes.saveCode(l.id, source);
+  openPanel("level");
+  levelPanel.verifying(l.tests.length, auto ? `Goal reached on ${auto}.` : undefined);
+  toasts.show({
+    id: "verdict",
+    kind: "info",
+    title: auto ? `Goal reached on ${auto}!` : `Submitting ${l.title}`,
+    body: `Checking ${l.tests.length === 1 ? "the test" : `all ${l.tests.length} tests`}…`,
+    closable: false,
+  });
   verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests }));
 }
 
-const levelPanel = new LevelPanel($("levelPanel"), PUZZLES, {
-  onSelect: selectPuzzle,
-  onSubmit: submit,
-  onResetCode: (l) => {
-    codes.clearCode(l.id);
-    editor.setCode(l.starterCode, editor.breakpoints);
-    load();
-  },
-  onLoadTest: selectTest,
-});
-levelPanel.setProgress(progress.all());
+function verifyFailed(message: string): void {
+  levelPanel.verifyFailed(message);
+  toasts.show({ id: "verdict", kind: "failure", title: "Verification failed to run", body: message });
+}
 
-// Right-hand tabs: the level panel and the inspector.
-function showTab(tab: "level" | "inspector"): void {
-  for (const t of ["level", "inspector"] as const) {
-    $(`tab-${t}`).classList.toggle("active", t === tab);
-    $(`pane-${t}`).hidden = t !== tab;
+/** Record a Submit result: progress (solved, best scores), the level list, the results and the verdict toast. */
+function onVerifyResult(job: { level: Level; auto: string | null }, report: VerifyReport): void {
+  const rec = progress.record(job.level.id, report);
+  if (job.level === puzzle()) {
+    lastResults = report.tests;
+    renderTests();
   }
+  levelPanel.setProgress(progress.all());
+  levelPanel.showResults(report, rec.progress.best, rec.improved);
+  if (report.passed) {
+    const s = report.scores;
+    const body = h("div", null, h("div", null, `${job.level.title}: every test passes.`), s ? h("div", { class: "muted" }, scoreLine(s) + (rec.improved.length ? `  (new best: ${rec.improved.join(", ")})` : "")) : null);
+    const next = PUZZLES.find((l) => l !== job.level && !progress.get(l.id).solved && PUZZLES.indexOf(l) > PUZZLES.indexOf(job.level));
+    toasts.show({
+      id: "verdict",
+      kind: "success",
+      title: "Solved!",
+      body,
+      actions: next ? [{ label: `Next: ${next.title}`, onClick: () => navigate({ mode: "campaign", levelId: next.id, test: null }) }] : [],
+    });
+  } else {
+    const failed = report.tests.map((t, i) => ({ t, i })).filter((x) => !x.t.passed);
+    const first = failed[0]!;
+    toasts.show({
+      id: "verdict",
+      kind: "failure",
+      title: job.auto ? `Goal reached on ${job.auto}, but not solved yet` : "Not solved",
+      body: `${failed.map((f) => f.t.name).join(", ")} failed. ${first.t.name}: ${first.t.reason}`,
+      actions: job.level === puzzle() ? [{ label: `Load ${first.t.name}`, onClick: () => selectTest(first.i) }] : [],
+    });
+  }
+}
+
+// ---------------------------------------------------------------- crash and goal
+
+/** A live run of a puzzle reached its goal: Submit the code that ran, once per load. */
+function onLiveGoal(snap: WorldSnapshot): void {
+  const l = puzzle();
+  if (!l || state.autoSubmitted || runtimeKind() !== "lua" || snap.outcome?.kind !== "goal") return;
+  state.autoSubmitted = true;
+  submit(l, state.loaded.source, l.tests[testIndex]?.name ?? "the test");
+}
+
+function clearCrash(): void {
+  state.crashKey = "";
+  toasts.close("crash");
+}
+
+/** The crash toast (summary, Rewind 5 ticks, Inspect, details), or close it. */
+function renderCrash(snap: WorldSnapshot): void {
+  const o = snap.outcome;
+  const summary = crashSummary(o);
+  if (!summary || o?.kind !== "crash") return toasts.close("crash");
+  const details = h("details", null, h("summary", { class: "muted" }, "Details"));
+  const report = h("div", { id: "crashReport" });
+  renderCrashReport(report, snap, {
+    rewind: (t) => rewind(t),
+    selectDrone,
+    stepIntoAt: (t, id) => {
+      rewind(t);
+      selectDrone(id);
+      send({ type: "debug", action: "stepInto", droneId: id });
+    },
+  });
+  details.append(report);
+  const first = primaryCrash(o)?.drones[0];
+  toasts.show({
+    id: "crash",
+    kind: "crash",
+    title: summary,
+    body: details,
+    actions: [
+      { label: "⏮ Rewind 5 ticks", title: `Go back to the start of tick ${Math.max(0, o.tick - 5)}`, onClick: () => rewind(Math.max(0, o.tick - 5)) },
+      ...(first !== undefined ? [{ label: "Inspect", title: `Select drone #${first} in the inspector`, onClick: () => selectDrone(first) }] : []),
+    ],
+  });
 }
 
 function updateErrors(snap: WorldSnapshot): void {
@@ -379,24 +596,27 @@ function speedFromSlider(): number {
   return Math.max(1, Math.round(10 ** ((Number(speedIn.value) / 100) * 3))); // 1 .. 1000 ticks/s, log scale
 }
 
-/** (Re)load the world with the editor's current code. */
+/** (Re)load the world with the editor's current code. Clears the crash toast and the run's UI state. */
 function load(): void {
-  const cfg = puzzle ? puzzle.config : level().make();
+  const cfg = currentConfig();
   const source = runtimeKind() === "mock" ? `mock:${programSel.value}` : editor.code;
-  state.loaded = { source, levelIndex: Number(levelSel.value) };
+  state.loaded = { source };
   renderer.sideView = cfg.view === "side";
   state.limits = { instructionBudget: cfg.vm.instructionBudget, memoryCap: cfg.vm.memoryCap };
   state.message = null;
   state.pause = null;
   state.maxTick = 0;
-  state.crashKey = "";
+  state.autoSubmitted = false;
+  clearCrash();
   editor.setCurrentLine(null);
+  editor.setLastLine(null);
   renderer.pausedDrone = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });
+  renderStatus();
 }
 
 function codeModified(): boolean {
@@ -420,40 +640,56 @@ function rewind(tick: number): void {
   send({ type: "rewind", tick: Math.max(0, tick) });
 }
 
+function stepBack(): void {
+  const tick = state.snap?.tick ?? 0;
+  rewind(state.runState === "break" ? tick : tick - 1); // mid-tick: back to the start of this tick
+}
+
 function selectDrone(id: number | null): void {
-  if (id !== null) showTab("inspector");
+  if (id !== null) openPanel("inspector");
   state.selected = id;
   renderer.selected = id;
+  state.inspect = null; // never show another drone's data (or its last line) meanwhile
   send({ type: "inspect", droneId: id });
-  if (id === null) {
-    state.inspect = null;
-    renderInspectorPanel();
-  }
+  renderInspectorPanel();
+  updateLastLine();
 }
 
 // ---------------------------------------------------------------- rendering
+
+/** Faint highlight of where the selected drone's last step() ended (between ticks only). */
+function updateLastLine(): void {
+  const d = state.inspect;
+  const between = state.runState === "idle" || state.runState === "paused" || state.runState === "ended";
+  const ok = between && state.selected !== null && d !== null && d.id === state.selected && !codeModified();
+  editor.setLastLine(ok ? (d.lastEnd?.line ?? null) : null);
+}
 
 function renderStatus(): void {
   const parts: HTMLElement[] = [];
   const span = (text: string, cls = "") => Object.assign(document.createElement("span"), { textContent: text, className: cls });
   const s = state.snap;
   if (s) {
-    if (puzzle) parts.push(span(testTitle(currentTests()[testIndex]!), "test-name"));
-    parts.push(span(`tick ${s.tick}`), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
-    parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`));
-    if (s.goal.defined) parts.push(span(`goal ${s.goal.met ? "MET" : "not met"} (${s.goal.heldFor}/${s.goal.holdTicks})`));
-    if (s.goal.checkpoints > 1) parts.push(span(`${s.goal.label ? `${s.goal.label}: ` : ""}${describeCheckpoints(s.goal)}`));
+    if (puzzle()) parts.push(span(testTitle(currentTests()[testIndex]!), "test-name"));
+    parts.push(span(`tick ${s.tick}${puzzle() ? `/${puzzle()!.config.maxTicks}` : ""}`), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
+    if (s.goal.defined) {
+      const g = s.goal;
+      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`));
+      if (g.checkpoint < g.checkpoints) parts.push(span(`hold ${g.heldFor}/${g.holdTicks}`, g.met ? "warn" : ""));
+    }
     const st = s.stats;
-    if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(span(`errors ${st.errors}  budget ${st.budgetEvents}  oom ${st.memoryDeaths}  fried ${st.fried}`));
+    if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(span(`errors ${st.errors} budget ${st.budgetEvents} oom ${st.memoryDeaths} fried ${st.fried}`, "warn"));
+    if (DEV) parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`, "dev-hash"));
   }
-  if (state.message) parts.push(span(state.message.text, state.message.cls));
+  if (state.message && state.message.cls !== "crash") parts.push(span(state.message.text, state.message.cls));
+  else if (state.message && !state.crashKey) parts.push(span(state.message.text, state.message.cls));
   statusEl.replaceChildren(...parts);
 }
 
 function renderDebugUi(): void {
   const p = state.pause;
-  debugLocation.textContent = p ? `⏸ tick ${p.tick} · drone #${p.droneId} · line ${p.line} · ${p.reason} · depth ${p.depth}` : "";
-  debugGroup.classList.toggle("active", !!p);
+  debugLocation.textContent = p ? `⏸ tick ${p.tick} · #${p.droneId} · line ${p.line} · ${p.reason}` : "";
+  controlsEl.classList.toggle("debugging", !!p);
   const ended = state.runState === "ended";
   const mock = runtimeKind() === "mock";
   for (const id of ["dbgInto", "dbgOver", "dbgOut"]) $<HTMLButtonElement>(id).disabled = ended || mock;
@@ -461,7 +697,7 @@ function renderDebugUi(): void {
   $<HTMLButtonElement>("run").disabled = state.runState === "running" || ended;
   $<HTMLButtonElement>("pause").disabled = state.runState !== "running";
   $<HTMLButtonElement>("step").disabled = ended;
-  scriptNote.textContent = mock ? "(the mock runtime ignores this code)" : codeModified() ? "modified: Reset (or Run from tick 0) to apply" : "";
+  scriptNote.textContent = mock ? "(the mock runtime ignores this code)" : codeModified() ? "modified: Reset to apply" : "";
 }
 
 function renderTimeline(): void {
@@ -470,9 +706,14 @@ function renderTimeline(): void {
   if (!state.scrubbing) scrub.value = String(tick);
   const lr = state.lastRewind;
   const from = lr?.checkpointTick === null ? "" : ` from tick ${lr?.checkpointTick}`;
-  const rw = lr ? ` · rewind: ${lr.resimulated} ticks${from} in ${lr.ms.toFixed(0)} ms` : "";
-  timelineLabel.textContent = `tick ${tick} / ${state.maxTick}${rw}`;
+  timelineLabel.textContent = `${tick} / ${state.maxTick}`;
+  timelineLabel.title = lr ? `last rewind: ${lr.resimulated} ticks re-simulated${from} in ${lr.ms.toFixed(0)} ms` : "";
   $<HTMLButtonElement>("stepBack").disabled = tick === 0 && state.runState !== "break";
+}
+
+function sourceLine(line: number): string | null {
+  const lines = state.loaded.source.split("\n");
+  return line >= 1 && line <= lines.length ? lines[line - 1]! : null;
 }
 
 function renderInspectorPanel(): void {
@@ -481,29 +722,75 @@ function renderInspectorPanel(): void {
     limits: state.limits,
     onGotoLine: (line) => editor.gotoLine(line),
     onSelectDrone: selectDrone,
+    sourceLine: runtimeKind() === "lua" ? sourceLine : undefined,
   });
+  $("inspectorHint").textContent = state.selected !== null ? `drone #${state.selected}` : "";
+}
+
+// ---------------------------------------------------------------- layout: panels and the column splitter
+
+function setCollapsed(panel: HTMLElement, collapsed: boolean, save = true): void {
+  panel.classList.toggle("collapsed", collapsed);
+  panel.querySelector(".panel-head")!.setAttribute("aria-expanded", String(!collapsed));
+  if (save) prefs.update({ collapsed: { ...prefs.get().collapsed, [panel.dataset.panel!]: collapsed } });
+}
+
+function openPanel(name: "list" | "level" | "inspector"): void {
+  const p = $(`panel-${name}`);
+  if (p.classList.contains("collapsed")) setCollapsed(p, false);
+}
+
+{
+  const saved = prefs.get().collapsed;
+  for (const p of document.querySelectorAll<HTMLElement>(".panel")) {
+    setCollapsed(p, saved[p.dataset.panel!] ?? false, false);
+    (p.querySelector(".panel-head") as HTMLButtonElement).onclick = () => setCollapsed(p, !p.classList.contains("collapsed"));
+  }
+}
+
+const SIDE_MIN = 300;
+function setSideWidth(w: number): number {
+  const max = Math.max(SIDE_MIN, Math.floor(window.innerWidth * 0.6));
+  const v = Math.round(Math.max(SIDE_MIN, Math.min(max, w)));
+  document.documentElement.style.setProperty("--side-w", `${v}px`);
+  return v;
+}
+setSideWidth(prefs.get().sideWidth ?? Math.max(380, window.innerWidth * 0.27));
+{
+  const split = $("splitter");
+  split.onpointerdown = (e) => {
+    split.setPointerCapture(e.pointerId);
+    split.classList.add("dragging");
+    let w = 0;
+    split.onpointermove = (ev) => (w = setSideWidth(window.innerWidth - ev.clientX));
+    split.onpointerup = () => {
+      split.onpointermove = null;
+      split.onpointerup = null;
+      split.classList.remove("dragging");
+      if (w) prefs.update({ sideWidth: w });
+    };
+  };
+  split.ondblclick = () => prefs.update({ sideWidth: setSideWidth(window.innerWidth * 0.27) });
 }
 
 // ---------------------------------------------------------------- controls
 
-levelSel.onchange = () => {
-  showLevelCode();
-  load();
-};
 programSel.onchange = load;
 runtimeSel.onchange = () => {
-  $("programRow").style.display = runtimeKind() === "mock" ? "" : "none";
+  renderMode();
   load();
 };
 scriptSel.onchange = () => {
+  const p = premade();
+  if (!p) return;
   const code = editor.code;
-  const isExample = Object.values(SCRIPTS).includes(code);
+  const isExample = Object.values(EXAMPLE_SCRIPTS).includes(code);
   if (!isExample && !confirm("Replace your code with this example? Your current code will be lost.")) {
-    scriptSel.value = level().script;
+    scriptSel.value = p.script;
     return;
   }
-  editor.setCode(SCRIPTS[scriptSel.value]!);
-  codes.saveCode(persistKey(), editor.code);
+  editor.setCode(EXAMPLE_SCRIPTS[scriptSel.value]!);
+  flushSave();
 };
 $("run").onclick = run;
 $("pause").onclick = () => send({ type: "pause" });
@@ -514,13 +801,10 @@ $("dbgInto").onclick = () => debug("stepInto");
 $("dbgOver").onclick = () => debug("stepOver");
 $("dbgOut").onclick = () => debug("stepOut");
 $("clearBps").onclick = () => editor.clearBreakpoints();
-$("stepBack").onclick = () => {
-  const tick = state.snap?.tick ?? 0;
-  rewind(state.runState === "break" ? tick : tick - 1); // mid-tick: back to the start of this tick
-};
+$("stepBack").onclick = stepBack;
 scrub.onpointerdown = () => (state.scrubbing = true);
 scrub.onpointerup = () => (state.scrubbing = false);
-scrub.oninput = () => (timelineLabel.textContent = `go to tick ${scrub.value} / ${state.maxTick}`);
+scrub.oninput = () => (timelineLabel.textContent = `→ ${scrub.value} / ${state.maxTick}`);
 scrub.onchange = () => {
   state.scrubbing = false;
   if (Number(scrub.value) !== state.snap?.tick || state.runState === "break") rewind(Number(scrub.value));
@@ -531,12 +815,8 @@ speedIn.oninput = () => {
 };
 canvas.onclick = (e) => {
   const r = canvas.getBoundingClientRect();
-  const id = renderer.droneAt(e.clientX - r.left, e.clientY - r.top);
-  selectDrone(id);
-  if (id !== null) showTab("inspector");
+  selectDrone(renderer.droneAt(e.clientX - r.left, e.clientY - r.top));
 };
-$("tab-level").onclick = () => showTab("level");
-$("tab-inspector").onclick = () => showTab("inspector");
 
 // ---------------------------------------------------------------- keyboard (Visual Studio style)
 
@@ -544,7 +824,11 @@ window.addEventListener(
   "keydown",
   (e) => {
     let handled = true;
-    if (e.key === "F5") debug("continue");
+    if (e.key === "F5" && e.shiftKey) load();
+    else if (e.key === "F5") debug("continue");
+    else if (e.key === "F6") send({ type: "pause" });
+    else if (e.key === "F8" && e.shiftKey) stepBack();
+    else if (e.key === "F8") send({ type: "step" });
     else if (e.key === "F10") debug("stepOver");
     else if (e.key === "F11" && e.shiftKey) debug("stepOut");
     else if (e.key === "F11") debug("stepInto");
@@ -557,6 +841,7 @@ window.addEventListener(
   },
   { capture: true },
 );
+window.addEventListener("beforeunload", flushSave);
 
 // ---------------------------------------------------------------- start-up
 
@@ -566,13 +851,35 @@ function frame(now: number) {
 }
 
 speedLabel.textContent = `${speedFromSlider()} t/s`;
-$("programRow").style.display = runtimeKind() === "mock" ? "" : "none";
-showTab("level");
-showLevelCode();
-load();
+// The hash wins; without one, the first unsolved level of the campaign.
+applyRoute(parseHash(location.hash));
+syncHash(false);
 renderInspectorPanel();
 renderDebugUi();
 requestAnimationFrame(frame);
 
 // For the headless smoke test and for poking around in the console.
-(window as unknown as { swarm: unknown }).swarm = { state, editor, send, selectDrone, debug, rewind, load, levelPanel, puzzles: PUZZLES, selectTest, get puzzle() { return puzzle; }, get testIndex() { return testIndex; } };
+(window as unknown as { swarm: unknown }).swarm = {
+  state,
+  editor,
+  send,
+  selectDrone,
+  debug,
+  rewind,
+  load,
+  navigate,
+  levelPanel,
+  sandboxes,
+  toasts,
+  puzzles: PUZZLES,
+  selectTest,
+  get ctx() {
+    return ctx;
+  },
+  get puzzle() {
+    return puzzle();
+  },
+  get testIndex() {
+    return testIndex;
+  },
+};

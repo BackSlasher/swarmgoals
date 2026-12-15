@@ -10,6 +10,19 @@ export interface InspectorContext {
   limits: { instructionBudget: number; memoryCap: number } | null;
   onGotoLine(line: number): void;
   onSelectDrone(id: number): void;
+  /** Source text of a line of the code the drones are running, if known. */
+  sourceLine?(line: number): string | null;
+}
+
+/** "last tick ended at line 14: move(1, 0)" as text, or null. */
+export function describeLastEnd(d: DroneInspect, sourceLine?: (line: number) => string | null): { text: string; line: number | null; code: string | null } | null {
+  const e = d.lastEnd;
+  if (!e) return null;
+  const code = e.line !== null ? (sourceLine?.(e.line)?.trim() ?? null) : null;
+  if (e.kind === "error") return { text: e.line !== null ? `tick ${e.tick} ended with an error at line ${e.line}` : `tick ${e.tick} ended with an error`, line: e.line, code };
+  if (e.kind === "budget") return { text: e.line !== null ? `tick ${e.tick} ran out of budget at line ${e.line}` : `tick ${e.tick} ran out of budget`, line: e.line, code };
+  if (e.line === null) return { text: `tick ${e.tick}: step() made no API calls`, line: null, code: null };
+  return { text: `last tick (${e.tick}) ended at line ${e.line}`, line: e.line, code };
 }
 
 type Child = Node | string | null | undefined | false;
@@ -145,6 +158,14 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       ["memory", bar(d.memoryUsed, ctx.limits?.memoryCap, "B")],
     ]),
   );
+
+  const le = d.paused ? null : describeLastEnd(d, ctx.sourceLine);
+  if (le) {
+    const row = h("div", { class: "insp-lastend", title: "Where this drone's step() last did something: its last API call, or the line it failed at" });
+    row.append(le.line !== null ? lineLink(le.line, ctx, le.text) : le.text);
+    if (le.code) row.append(": ", h("code", null, le.code.length > 60 ? `${le.code.slice(0, 59)}…` : le.code));
+    el.append(row);
+  }
 
   if (d.lastError) {
     el.append(h("div", { class: `insp-error ev-${d.lastError.kind}` }, `Last ${d.lastError.kind} (tick ${d.lastError.tick}) `, lineLink(d.lastError.line, ctx), d.lastError.line !== null ? ": " : "", d.lastError.message));

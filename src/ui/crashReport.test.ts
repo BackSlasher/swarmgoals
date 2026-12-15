@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import type { RunOutcome } from "../engine/types";
+import { crashDrones, crashSummary } from "./crashReport";
+
+describe("crash summary", () => {
+  it("words each crash reason", () => {
+    const o = (reason: string, drones: number[], cells: { x: number; y: number }[], more: unknown[] = []): RunOutcome =>
+      ({ kind: "crash", tick: 42, crashes: [{ tick: 42, reason, drones, cells }, ...more] }) as RunOutcome;
+    expect(crashSummary(o("contest", [3, 7], [{ x: 5, y: 4 }]))).toBe("Crash at tick 42: drones 3 and 7 both moved into (5, 4)");
+    expect(crashSummary(o("contest", [1, 2, 3], [{ x: 0, y: 0 }]))).toBe("Crash at tick 42: drones 1, 2 and 3 all moved into (0, 0)");
+    expect(crashSummary(o("swap", [1, 2], [{ x: 0, y: 0 }, { x: 1, y: 0 }]))).toBe("Crash at tick 42: drones 1 and 2 swapped cells (0, 0) and (1, 0)");
+    expect(crashSummary(o("blocked", [4, 5], [{ x: 2, y: 2 }]))).toBe("Crash at tick 42: drone 4 moved into (2, 2), but drone 5 stayed there");
+    expect(crashSummary(o("edge", [9], [{ x: -1, y: 3 }]))).toBe("Crash at tick 42: drone 9 flew off the map at (-1, 3)");
+    const two = o("obstacle", [2], [{ x: 1, y: 1 }], [{ tick: 42, reason: "edge", drones: [8], cells: [{ x: 0, y: -1 }] }]);
+    expect(crashSummary(two)).toBe("Crash at tick 42: drone 2 hit an obstacle at (1, 1) (and 1 more crash)");
+    expect(crashDrones(two)).toEqual([2, 8]);
+    const chain = o("blocked", [7], [{ x: 14, y: 0 }], [{ tick: 42, reason: "edge", drones: [8], cells: [{ x: 16, y: 0 }] }]);
+    expect(crashSummary(chain)).toBe("Crash at tick 42: drone 8 flew off the map at (16, 0) (and 1 more crash)");
+    expect(crashSummary({ kind: "goal", tick: 3 } as RunOutcome)).toBeNull();
+  });
+});

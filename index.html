@@ -6,144 +6,224 @@
     <title>SwarmGoals</title>
     <link rel="icon" href="data:," />
     <style>
-      :root { color-scheme: dark; font-family: system-ui, sans-serif; font-size: 13px; }
-      body { margin: 0; background: #0d1117; color: #c9d1d9; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
-      button, select, input { background: #21262d; color: inherit; border: 1px solid #30363d; border-radius: 4px; padding: 3px 8px; font: inherit; }
-      button:hover:not(:disabled) { background: #30363d; }
+      :root {
+        color-scheme: dark; font-family: system-ui, sans-serif; font-size: 13px;
+        --bg: #0d1117; --bg2: #161b22; --bg3: #21262d; --line: #30363d; --fg: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
+        --gap: 8px; --side-w: 420px;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { margin: 0; background: var(--bg); color: var(--fg); height: 100vh; display: grid; grid-template-rows: 40px minmax(0, 1fr); overflow: hidden; }
+      button, select, input { background: var(--bg3); color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }
+      button { cursor: pointer; }
+      button:hover:not(:disabled) { background: var(--line); }
       button:disabled { opacity: 0.4; cursor: default; }
-      button.small { padding: 0 5px; font-size: 11px; }
+      button.small { padding: 0 6px; font-size: 11px; }
       input[type="number"] { width: 70px; }
       label { display: flex; gap: 4px; align-items: center; }
-      a { color: #58a6ff; text-decoration: none; } a:hover { text-decoration: underline; }
+      a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
       .muted { color: #6e7681; } .indent { padding-left: 14px; }
       .crash { color: #ff6b6b; } .goal { color: #56d364; } .warn { color: #f0b72f; }
-      kbd { font: 10px monospace; color: #8b949e; }
+      kbd { font: 10px monospace; color: var(--dim); }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      body:not(.dev) .dev-only { display: none !important; }
 
-      /* toolbar */
-      #toolbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #30363d; }
-      #toolbar .group { display: flex; gap: 4px; align-items: center; }
-      #toolbar .group + .group { padding-left: 14px; border-left: 1px solid #30363d; }
-      #debugGroup.active button.dbg { border-color: #d29922; }
-      #speed { width: 110px; }
-      .seg { display: inline-flex; } .seg:empty { display: none; }
-      .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; }
-      .seg button.active { background: #1f2a3a; border-color: #58a6ff; position: relative; }
-      .seg button.failed { color: #ff7b72; } .seg button.passed { color: #56d364; }
+      /* ---------------------------------------------------------- top bar */
+      #topbar { display: flex; align-items: center; gap: 12px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg2); min-width: 0; }
+      #brand { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+      #where { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      #topbar .spacer { flex: 1; }
+      #devControls { display: flex; gap: 8px; align-items: center; }
+      #status { font: 12px ui-monospace, monospace; display: flex; gap: 12px; white-space: nowrap; overflow: hidden; color: var(--dim); }
+      #status .state-break { color: #f0b72f; font-weight: bold; } #status .state-running { color: #56d364; }
+      #status .test-name { color: var(--fg); }
 
-      /* main panes */
-      main { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(420px, 1.15fr) 340px; min-height: 0; }
-      #left { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; border-right: 1px solid #30363d; }
-      #view { width: 100%; height: 100%; display: block; cursor: crosshair; min-height: 0; }
-      #timeline { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-top: 1px solid #30363d; }
-      #scrub { flex: 1; }
-      #timelineLabel { font: 12px monospace; min-width: 150px; text-align: right; }
-      #crashReport { border-top: 2px solid #ff3b3b; background: #2a1215; padding: 6px 8px; max-height: 40vh; overflow: auto; }
+      /* mode switch: campaign | sandbox */
+      .mode-switch { position: relative; display: inline-flex; align-items: center; width: 64px; height: 26px; padding: 0; border-radius: 13px; background: var(--bg); border: 1px solid var(--line); }
+      .mode-switch .knob { position: absolute; top: 2px; left: 2px; width: 28px; height: 20px; border-radius: 10px; background: #1f6feb; transition: transform 0.18s ease; }
+      .mode-switch[aria-checked="true"] .knob { transform: translateX(30px); background: #b58407; }
+      .mode-switch svg { position: relative; width: 16px; height: 16px; flex: 0 0 30px; }
+      .mode-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      /* ---------------------------------------------------------- main split */
+      main { display: grid; grid-template-columns: minmax(0, 1fr) 5px var(--side-w); min-height: 0; }
+      #viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
+      #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+      #splitter { cursor: col-resize; background: var(--line); }
+      #splitter:hover, #splitter.dragging { background: var(--accent); }
+
+      /* controls overlaid along the bottom of the viewport */
+      #controls { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 6px;
+        background: rgba(22, 27, 34, 0.92); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px #0008; max-width: calc(100% - 20px); }
+      #controls .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+      .icon { width: 30px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+      .icon svg { width: 16px; height: 16px; }
+      #controls.debugging .dbg { border-color: #d29922; }
+      #scrub { width: 180px; min-width: 60px; flex: 1 1 180px; }
+      #timelineLabel { font: 11px monospace; color: var(--dim); min-width: 74px; text-align: right; white-space: nowrap; }
+      #speed { width: 70px; }
+      #speedLabel { font: 11px monospace; color: var(--dim); min-width: 52px; }
+
+      /* toasts over the viewport */
+      #toasts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; width: min(560px, calc(100% - 20px)); pointer-events: none; z-index: 5; }
+      .toast { pointer-events: auto; background: rgba(22, 27, 34, 0.96); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 8px 10px; box-shadow: 0 6px 20px #000a; animation: toast-in 0.18s ease-out; }
+      .toast.crash-toast { border-left-color: #ff3b3b; background: rgba(42, 18, 21, 0.97); }
+      .toast.success { border-left-color: #56d364; } .toast.failure { border-left-color: #f0b72f; } .toast.info { border-left-color: var(--accent); }
+      .toast-title { font-weight: 700; } .crash-toast .toast-title { color: #ff8b8b; } .toast.success .toast-title { color: #56d364; font-size: 15px; }
+      .toast-body { margin-top: 3px; } .toast-body:empty { display: none; }
+      .toast-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; } .toast-actions:empty { display: none; }
+      .toast-close { float: right; border: none; background: none; color: var(--dim); padding: 0 2px; }
+      @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
       #crashReport ul { margin: 4px 0; padding-left: 18px; }
       #crashReport li { margin: 2px 0; }
       .crash-title { color: #ff6b6b; font-weight: bold; }
       .crash-buttons { display: flex; gap: 6px; margin: 4px 0; }
       .crash-item { margin-top: 4px; }
 
-      #center { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-right: 1px solid #30363d; }
-      #editorBar { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid #30363d; flex-wrap: wrap; }
+      /* ---------------------------------------------------------- right column */
+      #side { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
+      #editorPane { flex: 1 1 45%; min-height: 160px; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+      #editorBar { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--line); min-height: 30px; flex-wrap: wrap; background: var(--bg2); }
+      #editorBar .title { font-weight: 600; color: var(--dim); text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
       #editorBar .spacer { flex: 1; }
-      #debugLocation { font: 12px monospace; color: #f0b72f; }
-      #editor { min-height: 0; overflow: hidden; }
-      #problems { max-height: 22vh; overflow: auto; border-top: 1px solid #30363d; font: 12px monospace; }
+      #debugLocation { font: 11px monospace; color: #f0b72f; }
+      #editor { flex: 1; min-height: 0; overflow: hidden; }
+      #problems { max-height: 20%; overflow: auto; border-top: 1px solid var(--line); font: 12px monospace; }
       #problems:empty { display: none; }
       .problem { padding: 2px 8px; cursor: pointer; display: flex; gap: 8px; }
-      .problem:hover { background: #161b22; }
-      .problem .where { color: #58a6ff; min-width: 56px; }
+      .problem:hover { background: var(--bg2); }
+      .problem .where { color: var(--accent); min-width: 56px; }
       .problem.error .what { color: #ff7b72; } .problem.warning .what { color: #f0b72f; }
 
-      aside { padding: 8px; overflow: auto; min-height: 0; }
-      aside { padding-top: 0; }
-      .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; background: #0d1117; padding: 6px 0 6px; border-bottom: 1px solid #30363d; margin-bottom: 8px; }
-      .tab { border-radius: 4px 4px 0 0; }
-      .tab.active { background: #30363d; border-color: #58a6ff; }
-      fieldset { border: 1px solid #30363d; border-radius: 4px; margin: 0; padding: 6px 8px; }
-      legend { color: #8b949e; }
+      #panels { flex: 0 1 auto; max-height: 58%; overflow-y: auto; min-height: 0; }
+      .panel { border-bottom: 1px solid var(--line); }
+      .panel-head { display: flex; align-items: center; gap: 6px; width: 100%; border: none; border-radius: 0; background: var(--bg2); padding: 6px 10px; text-align: left;
+        font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); position: sticky; top: 0; z-index: 1; }
+      .panel-head .chev { display: inline-block; transition: transform 0.15s; font-size: 9px; }
+      .panel.collapsed .panel-head .chev { transform: rotate(-90deg); }
+      .panel-head .count { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: normal; }
+      .panel-body { padding: var(--gap) 10px; }
+      .panel.collapsed .panel-body { display: none; }
+
+      .seg { display: inline-flex; flex-wrap: wrap; } .seg:empty { display: none; }
+      .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; }
+      .seg button.active { background: #1f2a3a; border-color: var(--accent); position: relative; }
+      .seg button.failed { color: #ff7b72; } .seg button.passed { color: #56d364; }
+
+      fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0; padding: 6px 8px; }
+      legend { color: var(--dim); }
       #inspector { font: 12px ui-monospace, monospace; }
       .insp-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 13px; }
       .led { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #484f58; }
-      .pill { font-size: 10px; padding: 0 6px; border-radius: 8px; background: #30363d; }
+      .pill { font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--line); }
       .pill-paused { background: #9e6a03; color: #fff; } .pill-fried, .pill-dead { background: #6e2b2b; } .pill-thinking { background: #1f4b7a; }
       .insp-sec { margin-top: 8px; }
-      .insp-sec h4 { margin: 0 0 3px; font: 11px system-ui, sans-serif; color: #8b949e; text-transform: uppercase; letter-spacing: 0.04em; }
+      .insp-sec h4 { margin: 0 0 3px; font: 11px system-ui, sans-serif; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
+      .insp-lastend { margin: 4px 0; padding: 3px 6px; border-left: 3px solid #3b82f6aa; background: #1f6feb14; }
+      .insp-lastend code { color: var(--fg); }
       table.kv { border-collapse: collapse; width: 100%; }
-      table.kv th { text-align: left; font-weight: normal; color: #8b949e; padding: 1px 8px 1px 0; vertical-align: top; white-space: nowrap; width: 1%; }
+      table.kv th { text-align: left; font-weight: normal; color: var(--dim); padding: 1px 8px 1px 0; vertical-align: top; white-space: nowrap; width: 1%; }
       table.kv td { padding: 1px 0; word-break: break-word; }
       table.vars { margin-left: 14px; width: calc(100% - 14px); }
-      .frame-head { color: #8b949e; white-space: pre; } .frame-head.top { color: #f0b72f; }
-      .bar { position: relative; background: #161b22; border: 1px solid #30363d; border-radius: 3px; height: 15px; }
+      .frame-head { color: var(--dim); white-space: pre; } .frame-head.top { color: #f0b72f; }
+      .bar { position: relative; background: var(--bg2); border: 1px solid var(--line); border-radius: 3px; height: 15px; }
       .bar-fill { position: absolute; inset: 0 auto 0 0; background: #1f6feb55; } .bar-fill.hot { background: #da363399; }
       .bar span { position: relative; padding: 0 4px; font-size: 11px; line-height: 15px; }
       .insp-error { margin-top: 6px; padding: 4px; border-left: 3px solid #ff6b6b; background: #2a1215; }
       .ev { padding: 1px 0; } .ev-error, .ev-load, .ev-memory { color: #ff7b72; } .ev-budget, .ev-suspended { color: #f0b72f; }
-      .log { max-height: 220px; overflow: auto; background: #010409; border: 1px solid #30363d; padding: 3px; }
-
-      #status { border-top: 1px solid #30363d; padding: 4px 8px; font: 12px monospace; display: flex; gap: 16px; flex-wrap: wrap; }
-      #status .state-break { color: #f0b72f; font-weight: bold; }
+      .log { max-height: 220px; overflow: auto; background: #010409; border: 1px solid var(--line); padding: 3px; }
     </style>
   </head>
   <body>
-    <header id="toolbar">
-      <div class="group">
-        <label>Level <select id="level"></select></label>
-        <span id="tests" class="seg" role="tablist" aria-label="Test cases"></span>
+    <header id="topbar">
+      <span id="brand">SwarmGoals</span>
+      <button id="modeSwitch" class="mode-switch" role="switch" aria-checked="false" title="Campaign / Sandbox (switch mode)">
+        <span class="knob"></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><title>Campaign</title><path fill="#fff" d="M4 1h8v2h2.5v2.2A3.3 3.3 0 0 1 11.6 8.5 4 4 0 0 1 9 10.4V12h2.5v2.5h-7V12H7v-1.6A4 4 0 0 1 4.4 8.5 3.3 3.3 0 0 1 1.5 5.2V3H4zM2.8 4.2v1a2 2 0 0 0 1.4 1.9 6 6 0 0 1-.2-1.6V4.2zm10.4 0H12v1.3a6 6 0 0 1-.2 1.6 2 2 0 0 0 1.4-1.9z"/></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><title>Sandbox</title><path fill="#fff" d="M2.5 6h8l-1 8h-6zM3 5a3.5 3 0 0 1 7 0h-1.2a2.3 2 0 0 0-4.6 0z"/><path fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" d="M12.5 2.5 12 10"/><path fill="#fff" d="M10.8 9.5h2.6l-.4 3.3a.9.9 0 0 1-1.8 0z"/></svg>
+        <span class="sr-only" id="modeLabel">Campaign mode</span>
+      </button>
+      <span id="where"></span>
+      <span class="spacer"></span>
+      <div id="status" aria-live="polite"></div>
+      <div id="devControls" class="dev-only">
         <label>Runtime
           <select id="runtime">
-            <option value="mock">Mock (TypeScript)</option>
+            <option value="mock">Mock (TS)</option>
             <option value="lua">Lua (wasm)</option>
           </select>
         </label>
         <label id="programRow">Program <select id="program"></select></label>
-      </div>
-      <div class="group">
-        <button id="run" title="Run (F5)">▶ Run</button>
-        <button id="pause" title="Pause">⏸ Pause</button>
-        <button id="step" title="Advance one tick">Step 1 tick</button>
-        <button id="reset" title="Load the current code and go back to tick 0">⟲ Reset</button>
-        <label>Speed <input id="speed" type="range" min="0" max="100" value="33" /> <span id="speedLabel"></span></label>
-      </div>
-      <div class="group" id="debugGroup">
-        <button id="dbgContinue" class="dbg" title="Continue to the next breakpoint (F5)">Continue <kbd>F5</kbd></button>
-        <button id="dbgInto" class="dbg" title="Step into (F11). When not paused at a line: pause the selected drone at its first line next tick">Into <kbd>F11</kbd></button>
-        <button id="dbgOver" class="dbg" title="Step over (F10)">Over <kbd>F10</kbd></button>
-        <button id="dbgOut" class="dbg" title="Step out (Shift+F11)">Out <kbd>⇧F11</kbd></button>
-        <button id="clearBps" title="Remove all breakpoints">Clear breakpoints</button>
+        <label id="exampleRow">Example <select id="script"></select></label>
       </div>
     </header>
     <main>
-      <section id="left">
+      <section id="viewport">
         <canvas id="view"></canvas>
-        <div id="timeline">
-          <button id="stepBack" title="Back one tick (re-simulates from tick 0)">◀ Back</button>
-          <input id="scrub" type="range" min="0" max="0" value="0" title="Timeline: drag to rewind or replay up to the furthest tick reached" />
+        <div id="toasts"></div>
+        <div id="controls" role="toolbar" aria-label="Simulation controls">
+          <button id="run" class="icon" title="Run (F5)" aria-label="Run">▶</button>
+          <button id="pause" class="icon" title="Pause (F6)" aria-label="Pause">⏸</button>
+          <button id="step" class="icon" title="Step one tick (F8)" aria-label="Step one tick">
+            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M3 3l7 5-7 5zM11 3h2v10h-2z"/></svg>
+          </button>
+          <button id="reset" class="icon" title="Reset: load the code and go back to tick 0 (Shift+F5)" aria-label="Reset">⟲</button>
+          <span class="sep"></span>
+          <button id="dbgContinue" class="icon dbg" title="Continue to the next breakpoint (F5)" aria-label="Continue">
+            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M2 3h2v10H2zM6 3l8 5-8 5z"/></svg>
+          </button>
+          <button id="dbgOver" class="icon dbg" title="Step over (F10)" aria-label="Step over">
+            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M3 9a5 5 0 0 1 10 0"/><path fill="currentColor" d="M14.5 6.5 13 10l-3-2.2z"/><circle cx="8" cy="13" r="1.8" fill="currentColor"/></svg>
+          </button>
+          <button id="dbgInto" class="icon dbg" title="Step into (F11). Not paused: pause the selected drone at its first line next tick" aria-label="Step into">
+            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M8 1.5v7"/><path fill="currentColor" d="M4.5 6.5h7L8 10.5z"/><circle cx="8" cy="13.5" r="1.8" fill="currentColor"/></svg>
+          </button>
+          <button id="dbgOut" class="icon dbg" title="Step out (Shift+F11)" aria-label="Step out">
+            <svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M8 11V4"/><path fill="currentColor" d="M4.5 5.5h7L8 1.5z"/><circle cx="8" cy="13.5" r="1.8" fill="currentColor"/></svg>
+          </button>
+          <button id="clearBps" class="icon" title="Remove all breakpoints (toggle one: click the gutter or F9)" aria-label="Clear breakpoints">
+            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="#f85149"/><path stroke="#fff" stroke-width="1.6" d="M2 14 14 2"/></svg>
+          </button>
+          <span class="sep"></span>
+          <button id="stepBack" class="icon" title="Back one tick (Shift+F8)" aria-label="Back one tick">
+            <svg viewBox="0 0 16 16"><path fill="currentColor" d="M13 3 6 8l7 5zM3 3h2v10H3z"/></svg>
+          </button>
+          <input id="scrub" type="range" min="0" max="0" value="0" title="Timeline: drag to rewind or replay up to the furthest tick reached" aria-label="Timeline" />
           <span id="timelineLabel"></span>
+          <span class="sep"></span>
+          <input id="speed" type="range" min="0" max="100" value="33" title="Speed (ticks per second)" aria-label="Speed" />
+          <span id="speedLabel"></span>
         </div>
-        <div id="crashReport" hidden></div>
       </section>
-      <section id="center">
-        <div id="editorBar">
-          <label>Example <select id="script"></select></label>
-          <span id="scriptNote" class="warn"></span>
-          <span class="spacer"></span>
-          <span id="debugLocation"></span>
+      <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the code column" title="Drag to resize"></div>
+      <aside id="side">
+        <section id="editorPane">
+          <div id="editorBar">
+            <span class="title">Code</span>
+            <span id="scriptNote" class="warn"></span>
+            <span class="spacer"></span>
+            <span id="debugLocation"></span>
+          </div>
+          <div id="editor"></div>
+          <div id="problems"></div>
+        </section>
+        <div id="panels">
+          <section class="panel" id="panel-list" data-panel="list">
+            <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Levels</span></button>
+            <div class="panel-body"><div id="levelList"></div><div id="sandboxList"></div></div>
+          </section>
+          <section class="panel" id="panel-level" data-panel="level">
+            <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Briefing</span></button>
+            <div class="panel-body"><div id="levelPanel"></div></div>
+          </section>
+          <section class="panel" id="panel-inspector" data-panel="inspector">
+            <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Inspector</span><span class="count" id="inspectorHint"></span></button>
+            <div class="panel-body"><div id="inspector"></div></div>
+          </section>
         </div>
-        <div id="editor"></div>
-        <div id="problems"></div>
-      </section>
-      <aside>
-        <nav class="tabs">
-          <button id="tab-level" class="tab">Level</button>
-          <button id="tab-inspector" class="tab">Inspector</button>
-        </nav>
-        <div id="pane-level" class="pane"><div id="levelPanel"></div></div>
-        <div id="pane-inspector" class="pane" hidden><div id="inspector"></div></div>
       </aside>
     </main>
-    <div id="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

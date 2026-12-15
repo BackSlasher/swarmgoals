@@ -1,13 +1,15 @@
 // The Lua code editor: CodeMirror 6 with Lua highlighting, a breakpoint
 // gutter, the debugger's current-line highlight and drone-error diagnostics.
 
-import { StreamLanguage } from "@codemirror/language";
+import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import { StreamLanguage, syntaxTree } from "@codemirror/language";
 import { lua } from "@codemirror/legacy-modes/mode/lua";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip } from "@codemirror/view";
 import { basicSetup } from "codemirror";
+import { API_DOCS, type ApiDoc, apiDoc, apiNameAt } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
 
 // ---------------------------------------------------------------- breakpoints
@@ -97,6 +99,76 @@ const currentLineState = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// ---------------------------------------------------------------- last step() line (inspector)
+
+const lastLineEffect = StateEffect.define<number | null>();
+const lastLineDeco = Decoration.line({ class: "cm-lastend-line" });
+
+const lastLineState = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(lastLineEffect)) continue;
+      const n = e.value;
+      deco = n !== null && n >= 1 && n <= tr.state.doc.lines ? Decoration.set([lastLineDeco.range(tr.state.doc.line(n).from)]) : Decoration.none;
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+// ---------------------------------------------------------------- API docs: hover and completion
+
+function docDom(d: ApiDoc): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "cm-apidoc";
+  const add = (cls: string, text: string) => root.appendChild(Object.assign(document.createElement("div"), { className: cls, textContent: text }));
+  add("cm-apidoc-sig", d.signature);
+  add("cm-apidoc-sum", d.summary);
+  add("cm-apidoc-ret", `Returns: ${d.returns}`);
+  if (d.notes?.length) {
+    const ul = document.createElement("ul");
+    for (const n of d.notes) ul.appendChild(Object.assign(document.createElement("li"), { textContent: n }));
+    root.appendChild(ul);
+  }
+  return root;
+}
+
+/** True if `pos` is inside a comment or string token. */
+function inCommentOrString(state: EditorState, pos: number): boolean {
+  const name = syntaxTree(state).resolveInner(pos, 1).name;
+  return /comment|string/i.test(name);
+}
+
+const apiHover = hoverTooltip((view, pos) => {
+  const line = view.state.doc.lineAt(pos);
+  const hit = apiNameAt(line.text, pos - line.from);
+  if (!hit || inCommentOrString(view.state, pos)) return null;
+  const d = apiDoc(hit.name)!;
+  return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(d) }) };
+});
+
+function completeApi(ctx: CompletionContext): CompletionResult | null {
+  const word = ctx.matchBefore(/[\w.]*/);
+  if (!word || (word.from === word.to && !ctx.explicit)) return null;
+  if (inCommentOrString(ctx.state, ctx.pos)) return null;
+  const before = word.from > 0 ? ctx.state.sliceDoc(word.from - 1, word.from) : "";
+  if (before === ":" || (before === "." && !word.text.startsWith("math"))) return null;
+  return {
+    from: word.from,
+    options: API_DOCS.map((d) => ({
+      label: d.name,
+      type: "function",
+      detail: d.signature,
+      info: () => docDom(d),
+      apply: d.apply ?? d.name,
+      boost: 10,
+    })),
+    validFor: /^[\w.]*$/,
+  };
+}
+
 // ---------------------------------------------------------------- theme
 
 const pageTheme = EditorView.theme(
@@ -111,13 +183,20 @@ const pageTheme = EditorView.theme(
     ".cm-bp-gutter .cm-gutterElement:hover": { backgroundColor: "#ff4d4d22" },
     ".cm-bp-dot": { color: "#f85149", fontSize: "12px", lineHeight: "1" },
     ".cm-debug-line": { backgroundColor: "#bb800966 !important", outline: "1px solid #d29922" },
+    ".cm-lastend-line": { backgroundColor: "#1f6feb1c", boxShadow: "inset 3px 0 0 #3b82f6aa" },
     ".cm-tooltip-lint": { maxWidth: "520px" },
+    ".cm-apidoc": { maxWidth: "420px", padding: "6px 8px", fontFamily: "system-ui, sans-serif", fontSize: "12px", lineHeight: "1.4" },
+    ".cm-apidoc-sig": { fontFamily: "ui-monospace, monospace", fontWeight: "700", color: "#e6edf3", marginBottom: "3px" },
+    ".cm-apidoc-ret": { color: "#7ee787", marginTop: "3px" },
+    ".cm-apidoc ul": { margin: "4px 0 0", paddingLeft: "16px", color: "#8b949e" },
     ".cm-diagnosticAction": { backgroundColor: "#21262d", border: "1px solid #30363d", color: "#c9d1d9" },
   },
   { dark: true },
 );
 
 // ---------------------------------------------------------------- API
+
+const luaLanguage = StreamLanguage.define(lua);
 
 export interface CodeEditorOptions {
   parent: HTMLElement;
@@ -148,7 +227,10 @@ export class CodeEditor {
           breakpointGutter,
           basicSetup,
           lintGutter(),
-          StreamLanguage.define(lua),
+          luaLanguage,
+          luaLanguage.data.of({ autocomplete: completeApi }),
+          apiHover,
+          lastLineState,
           EditorState.tabSize.of(2),
           oneDark,
           pageTheme,
@@ -165,7 +247,7 @@ export class CodeEditor {
 
   /** Replace the whole document (clears breakpoints, diagnostics and the debug line). */
   setCode(code: string, breakpoints: number[] = []): void {
-    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: code }, effects: [clearBreakpointsEffect.of(null), currentLineEffect.of(null)] });
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: code }, effects: [clearBreakpointsEffect.of(null), currentLineEffect.of(null), lastLineEffect.of(null)] });
     this.view.dispatch(setDiagnostics(this.view.state, []));
     this.setBreakpoints(breakpoints);
   }
@@ -197,6 +279,11 @@ export class CodeEditor {
       effects.push(EditorView.scrollIntoView(this.view.state.doc.line(line).from, { y: "center" }));
     }
     this.view.dispatch({ effects });
+  }
+
+  /** Faintly highlight where the selected drone's last step() ended (null clears). No scrolling. */
+  setLastLine(line: number | null): void {
+    this.view.dispatch({ effects: lastLineEffect.of(line) });
   }
 
   /** Move the cursor to a line, scroll it into view and focus the editor. */

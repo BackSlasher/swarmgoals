@@ -14,6 +14,10 @@ export class GridRenderer {
   pausedDrone: number | null = null;
   /** Side view (light shows): row 0 is drawn at the bottom, so y is altitude. */
   sideView = false;
+  /** Space (CSS px) kept free at the top and bottom of the canvas for overlaid UI. */
+  insets = { top: 0, bottom: 0 };
+  /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
+  private crashFx: { key: string; start: number; drones: Set<number> } | null = null;
 
   // layout (CSS pixels)
   private cell = 10;
@@ -43,6 +47,11 @@ export class GridRenderer {
     if (sameWorld) for (const d of cur.drones) from.set(d.id, this.drawnPos(d, now));
     this.prevPos = from;
     this.cur = snap;
+    const o = snap.outcome;
+    if (o?.kind === "crash") {
+      const key = `${o.tick}:${snap.width}x${snap.height}`;
+      if (this.crashFx?.key !== key) this.crashFx = { key, start: now, drones: new Set(o.crashes.flatMap((c) => c.drones)) };
+    } else this.crashFx = null;
     this.arrivedAt = now;
     this.glideMs = Math.max(1, glideMs);
   }
@@ -129,10 +138,14 @@ export class GridRenderer {
     const s = this.cur;
     if (!s) return;
 
-    const cell = Math.max(2, Math.floor(Math.min((cssW - 8) / s.width, (cssH - 8) / s.height)));
+    // Keep crash cells visible: one extra cell of margin when a drone flew off the map.
+    const oob = !!s.crash?.some((c) => c.cells.some((p) => p.x < 0 || p.y < 0 || p.x >= s.width || p.y >= s.height));
+    const m = oob ? 2 : 0;
+    const availH = Math.max(40, cssH - this.insets.top - this.insets.bottom);
+    const cell = Math.max(2, Math.floor(Math.min((cssW - 16) / (s.width + m), (availH - 16) / (s.height + m))));
     this.cell = cell;
     this.ox = Math.floor((cssW - cell * s.width) / 2);
-    this.oy = Math.floor((cssH - cell * s.height) / 2);
+    this.oy = Math.floor(this.insets.top + (availH - cell * s.height) / 2);
     this.rows = s.height;
     const { ox, oy } = this;
     const top = (y: number) => this.rowTop(y);
@@ -205,13 +218,22 @@ export class GridRenderer {
       const x = ox + p.x * cell + pad;
       const y = top(p.y) + pad;
       const w = cell - 2 * pad;
-      if (d.alive) {
+      const crashed = this.crashFx?.drones.has(d.id) ?? false;
+      if (crashed) {
+        const pulse = 0.55 + 0.45 * Math.sin((now - this.crashFx!.start) / 140);
+        ctx.fillStyle = `rgba(255,${Math.round(40 + 40 * pulse)},${Math.round(40 + 30 * pulse)},${(0.65 + 0.35 * pulse).toFixed(3)})`;
+      } else if (d.alive) {
         const [r, g, b] = d.led;
         ctx.fillStyle = r + g + b < 30 ? "#30363d" : `rgb(${r},${g},${b})`;
       } else {
         ctx.fillStyle = "#555";
       }
       ctx.fillRect(x, y, w, w);
+      if (crashed) {
+        ctx.strokeStyle = "#ff3b3b";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 1, y - 1, w + 2, w + 2);
+      }
       if (!d.alive && w >= 6) {
         ctx.strokeStyle = "#222";
         ctx.lineWidth = 1.5;
@@ -239,6 +261,7 @@ export class GridRenderer {
       }
     }
 
+    this.drawCrashBurst(s, now, top);
     this.drawDebugOverlay(s, pos, center, cell);
 
     if (this.selected !== null && pos.has(this.selected)) {
@@ -258,6 +281,52 @@ export class GridRenderer {
       for (const d of s.drones) {
         const [cx, cy] = center(d.id);
         ctx.fillText(String(d.id), cx, cy);
+      }
+    }
+  }
+
+  /** Expanding rings and sparks at the crash cells (about 1.4 s), then a slow pulse ring. */
+  private drawCrashBurst(s: WorldSnapshot, now: number, top: (y: number) => number): void {
+    const fx = this.crashFx;
+    if (!fx || !s.crash) return;
+    const { ctx, cell, ox } = this;
+    const t = now - fx.start;
+    // Burst at the root causes; drones blocked behind them only pulse red.
+    const roots = s.crash.filter((c) => c.reason !== "blocked");
+    for (const c of roots.length ? roots : s.crash) {
+      for (const p of c.cells) {
+        const cx = ox + (p.x + 0.5) * cell;
+        const cy = top(p.y) + 0.5 * cell;
+        if (t < 1400) {
+          for (let k = 0; k < 3; k++) {
+            const a = (t - k * 180) / 900;
+            if (a <= 0 || a >= 1) continue;
+            ctx.strokeStyle = `rgba(255,${120 - k * 30},60,${(1 - a).toFixed(3)})`;
+            ctx.lineWidth = Math.max(1.5, cell * 0.18 * (1 - a));
+            ctx.beginPath();
+            ctx.arc(cx, cy, cell * (0.4 + a * 2.6), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          const a = Math.min(1, t / 700);
+          ctx.strokeStyle = `rgba(255,210,120,${(1 - a).toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let k = 0; k < 10; k++) {
+            const ang = (k / 10) * Math.PI * 2 + 0.3;
+            const r0 = cell * (0.3 + a * 1.2);
+            const r1 = r0 + cell * 0.5 * (1 - a);
+            ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+            ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+          }
+          ctx.stroke();
+        } else {
+          const a = ((t - 1400) % 1600) / 1600;
+          ctx.strokeStyle = `rgba(255,59,59,${(0.6 * (1 - a)).toFixed(3)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cell * (0.6 + a * 1.2), 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }
   }

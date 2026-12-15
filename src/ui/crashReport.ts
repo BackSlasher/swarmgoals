@@ -1,7 +1,7 @@
 // Actionable crash report: which robots crashed, what each was trying to do,
 // and buttons to rewind or to replay the crash tick stepping into a robot.
 
-import type { CrashReport, DroneSnapshot, WorldSnapshot } from "../engine/types";
+import type { CrashReport, DroneSnapshot, RunOutcome, WorldSnapshot } from "../engine/types";
 import { describeRequest, h } from "./inspectorView";
 
 export interface CrashActions {
@@ -26,6 +26,54 @@ function reasonText(c: CrashReport): string {
     case "obstacle":
       return `a robot hit an obstacle at ${cells}`;
   }
+}
+
+function andList(ids: readonly number[]): string {
+  if (ids.length <= 1) return ids.join("");
+  return `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`;
+}
+
+function cell(p: { x: number; y: number }): string {
+  return `(${p.x}, ${p.y})`;
+}
+
+/** One crash in a sentence: "drones 3 and 7 both moved into (5, 4)". */
+export function crashSentence(c: CrashReport): string {
+  const d = c.drones;
+  const at = c.cells.map(cell);
+  switch (c.reason) {
+    case "contest":
+      return `drones ${andList(d)} ${d.length === 2 ? "both" : "all"} moved into ${at[0]}`;
+    case "swap":
+      return `drones ${andList(d)} swapped cells ${at.join(" and ")}`;
+    case "blocked":
+      return d.length >= 2 ? `drone ${d[0]} moved into ${at[0]}, but drone ${d[1]} stayed there` : `drone ${d[0]} moved into ${at[0]}, but the drone there stayed put`;
+    case "edge":
+      return `drone ${d[0]} flew off the map at ${at[0]}`;
+    case "obstacle":
+      return `drone ${d[0]} hit an obstacle at ${at[0]}`;
+  }
+}
+
+/** The crash to headline: a root cause (contest, swap, edge, obstacle) rather than a
+ *  "blocked" drone further down a queue, which only crashed because of it. */
+export function primaryCrash(o: RunOutcome | null | undefined): CrashReport | null {
+  if (!o || o.kind !== "crash" || o.crashes.length === 0) return null;
+  return o.crashes.find((c) => c.reason !== "blocked") ?? o.crashes[0]!;
+}
+
+/** "Crash at tick 42: drones 3 and 7 both moved into (5, 4)" (+ "and N more"), or null. */
+export function crashSummary(o: RunOutcome | null | undefined): string | null {
+  const c = primaryCrash(o);
+  if (!c || o?.kind !== "crash") return null;
+  const more = o.crashes.length > 1 ? ` (and ${o.crashes.length - 1} more crash${o.crashes.length > 2 ? "es" : ""})` : "";
+  return `Crash at tick ${o.tick}: ${crashSentence(c)}${more}`;
+}
+
+/** Every drone involved in a crash outcome, ascending. */
+export function crashDrones(o: RunOutcome | null | undefined): number[] {
+  if (!o || o.kind !== "crash") return [];
+  return [...new Set(o.crashes.flatMap((c) => c.drones))].sort((a, b) => a - b);
 }
 
 function doing(d: DroneSnapshot): string {

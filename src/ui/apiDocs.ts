@@ -144,3 +144,23 @@ export function apiDoc(name: string): ApiDoc | undefined {
 export function apiDocText(d: ApiDoc): string {
   return [d.signature, d.summary, `Returns: ${d.returns}`, ...(d.notes ?? [])].join("\n");
 }
+
+/** The API name at `offset` in a line of code and its extent, if the word there is one. */
+export function apiNameAt(text: string, offset: number): { name: string; from: number; to: number } | null {
+  const isWord = (c: string | undefined) => !!c && /[\w.]/.test(c);
+  let from = offset;
+  let to = offset;
+  while (from > 0 && isWord(text[from - 1])) from--;
+  while (to < text.length && isWord(text[to])) to++;
+  const word = text.slice(from, to);
+  if (word === "math.random") return { name: word, from, to };
+  // the identifier segment under the cursor; field accesses (x.move) are not API calls
+  let a = offset;
+  let b = offset;
+  while (a > from && /\w/.test(text[a - 1]!)) a--;
+  while (b < to && /\w/.test(text[b]!)) b++;
+  const ident = text.slice(a, b);
+  if (a > 0 && (text[a - 1] === "." || text[a - 1] === ":")) return null;
+  return ident && apiDoc(ident) && ident !== "math.random" ? { name: ident, from: a, to: b } : null;
+}
+
