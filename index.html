@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SwarmGoals (spike)</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; font-size: 13px; }
+      body { margin: 0; background: #0d1117; color: #c9d1d9; height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
+      main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+      #view { width: 100%; height: 100%; display: block; cursor: crosshair; }
+      aside { border-left: 1px solid #30363d; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+      fieldset { border: 1px solid #30363d; border-radius: 4px; margin: 0; padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      legend { color: #8b949e; }
+      button, select, input { background: #21262d; color: inherit; border: 1px solid #30363d; border-radius: 4px; padding: 3px 8px; font: inherit; }
+      button:hover { background: #30363d; }
+      input[type="number"] { width: 90px; }
+      input[type="range"] { flex: 1; }
+      textarea { width: 100%; box-sizing: border-box; height: 180px; background: #010409; color: #c9d1d9; border: 1px solid #30363d; font: 12px monospace; }
+      #inspector { font: 12px monospace; white-space: pre-wrap; background: #010409; border: 1px solid #30363d; padding: 6px; min-height: 120px; max-height: 360px; overflow: auto; }
+      #status { border-top: 1px solid #30363d; padding: 4px 8px; font: 12px monospace; display: flex; gap: 16px; flex-wrap: wrap; }
+      .crash { color: #ff6b6b; } .goal { color: #56d364; } .warn { color: #f0b72f; }
+      label { display: flex; gap: 4px; align-items: center; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <canvas id="view"></canvas>
+      <aside>
+        <fieldset>
+          <legend>Setup</legend>
+          <label>Level <select id="level"></select></label>
+          <label>Seed <input id="seed" type="number" value="1" /></label>
+          <label>Runtime
+            <select id="runtime">
+              <option value="mock">Mock (TypeScript)</option>
+              <option value="lua">Lua (wasm)</option>
+            </select>
+          </label>
+          <label id="programRow">Program <select id="program"></select></label>
+          <button id="load">Load</button>
+        </fieldset>
+        <fieldset>
+          <legend>Run</legend>
+          <button id="run">Run</button>
+          <button id="pause">Pause</button>
+          <button id="step">Step 1</button>
+          <button id="reset">Reset</button>
+          <label style="flex-basis: 100%">Speed <input id="speed" type="range" min="0" max="100" value="33" /> <span id="speedLabel"></span></label>
+        </fieldset>
+        <fieldset>
+          <legend>Lua script <span id="scriptNote" class="warn"></span></legend>
+          <select id="script"></select>
+          <textarea id="source" spellcheck="false"></textarea>
+        </fieldset>
+        <fieldset style="display: block">
+          <legend>Inspector (click a drone)</legend>
+          <div id="inspector">No drone selected.</div>
+        </fieldset>
+      </aside>
+    </main>
+    <div id="status"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
