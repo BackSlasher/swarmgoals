@@ -30,11 +30,23 @@ export type SpawnConfig =
 
 export type MoveMode = "4way" | "8way";
 
+/** What a Lua runtime error in a drone's step() does. Memory deaths follow the
+ *  same setting ("end": the run ends; otherwise the drone dies and the run goes on). */
 export type OnError =
-  /** The drone does nothing this tick (stays put); it runs again next tick. */
+  /** Default, and what every campaign level uses (docs/design.md, "Robot deaths"):
+   *  a runtime error or memory death caused by the player's code ends the run like a
+   *  collision does, with a CrashReport of reason "error" or "memory". */
+  | "end"
+  /** Legacy (engine tests): the drone does nothing this tick (stays put); it runs again next tick. */
   | "skip"
-  /** The drone stops permanently and remains in its cell as an obstacle. */
+  /** Legacy (engine tests): the drone stops permanently and remains in its cell as an obstacle. */
   | "fry";
+
+/** Who caused a robot's death. Deaths caused by the player's code end the run;
+ *  deaths caused by the level (a turret, injected failures, an empty battery) are
+ *  a mechanic and the run continues. Only "code" exists today; level-caused deaths
+ *  are roadmap item 6 in docs/levels-plan.md (see World.kill). */
+export type DeathCause = "code" | "level";
 
 export interface CommConfig {
   /** Chebyshev radius, integer >= 2. */
@@ -56,6 +68,9 @@ export interface PictureCell {
   x: number;
   y: number;
   color: RGB;
+  /** Assigned drone id: the cell counts only when this drone fills it (binding
+   *  assignment). Omitted: any drone may fill the cell. */
+  drone?: number;
 }
 
 /** One step of a sequence goal. Every keyframe is a checkpoint. */
@@ -78,7 +93,8 @@ export type GoalPredicate =
   /** Every non-fried drone is inside the zone. */
   | { type: "inZone"; zone: Rect }
   /** Every target cell holds a live drone whose LED is within `tolerance` (per
-   *  channel, default 40) of the cell's colour; any drone may fill any cell.
+   *  channel, default 40) of the cell's colour. A cell with a `drone` id counts
+   *  only when that drone fills it; other cells may be filled by any drone.
    *  Every other live drone inside `frame` (default: the whole map) must be
    *  dark: every channel <= `darkMax` (default 16). */
   | { type: "picture"; cells: PictureCell[]; tolerance?: number; darkMax?: number; frame?: Rect }
@@ -103,7 +119,8 @@ export interface LevelConfig {
   comm: CommConfig;
   moveMode: MoveMode;
   vm: VMLimits;
-  onError: OnError;
+  /** Default "end": errors and memory deaths end the run. */
+  onError?: OnError;
   maxTicks: number;
   goal?: GoalConfig;
   /** Read-only data every drone can read with plan() (a "show file"). Same for every drone. */
@@ -115,15 +132,23 @@ export type CrashReason =
   | "obstacle" // moved into an obstacle
   | "edge" // moved off the map
   | "swap" // two drones swapped cells
-  | "blocked"; // moved into a cell whose occupant stayed put (possibly via a chain)
+  | "blocked" // moved into a cell whose occupant stayed put (possibly via a chain)
+  | "error" // the drone's code raised a Lua runtime error (onError "end")
+  | "memory"; // the drone's code hit the memory cap (onError "end")
 
+/** Collisions, errors and memory deaths caused by the player's code all end the
+ *  run as a "crash" outcome; the reason tells them apart. */
 export interface CrashReport {
   tick: number;
   /** Drone ids involved, ascending. For "blocked": [mover, occupant] (in that order). */
   drones: number[];
-  /** Cells involved: the contested/target cell(s); for "swap" both start cells. */
+  /** Cells involved: the contested/target cell(s); for "swap" both start cells;
+   *  for "error" and "memory" the drone's cell. */
   cells: Cell[];
   reason: CrashReason;
+  /** "error" and "memory": the Lua message (with its "chunk:line:" prefix) and the source line. */
+  message?: string;
+  line?: number | null;
 }
 
 export type RunOutcome =
@@ -163,6 +188,21 @@ export interface GoalState {
   /** Target pixels of the current keyframe if it is a picture (for ghost drawing). */
   targets: PictureCell[] | null;
   frame: Rect | null;
+  /** Picture keyframes, as of the last evaluation: target cells filled correctly
+   *  (right drone, right colour) out of targets.length. */
+  filled?: number;
+  /** Assigned cells held by the wrong drone, as of the last evaluation (at most 16). */
+  wrongDrone?: WrongDrone[];
+}
+
+/** An assigned picture cell occupied by a live drone that is not the one it wants. */
+export interface WrongDrone {
+  x: number;
+  y: number;
+  /** The drone the cell wants. */
+  want: number;
+  /** The drone that is there. */
+  have: number;
 }
 
 export interface DroneSnapshot {

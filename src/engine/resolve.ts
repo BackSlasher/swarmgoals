@@ -35,7 +35,8 @@ export interface ResolveResult {
   crashes: Omit<CrashReport, "tick">[];
 }
 
-const REASON_ORDER: Record<CrashReason, number> = { edge: 0, obstacle: 1, contest: 2, swap: 3, blocked: 4 };
+/** "error" and "memory" are reported by the World, never by the resolver. */
+const REASON_ORDER: Record<CrashReason, number> = { edge: 0, obstacle: 1, contest: 2, swap: 3, blocked: 4, error: 5, memory: 6 };
 
 export function resolveMoves(input: ResolveInput): ResolveResult {
   const { width, height, blocked, ids, from, to } = input;

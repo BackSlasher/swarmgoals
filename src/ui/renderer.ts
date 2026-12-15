@@ -12,6 +12,7 @@
 // their colour (solid once a matching drone holds them), a neon crash burst.
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
+import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
 import type { Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
 
@@ -63,6 +64,8 @@ export class GridRenderer implements Renderer {
   insets = { top: 0, bottom: 0 };
   /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
   private crashFx: { key: string; start: number; drones: Set<number> } | null = null;
+  /** Toy animals on drones and assigned tiles: automatic, or forced with ?animals=on|off. */
+  animals: "auto" | "on" | "off" = animalsOverride();
 
   // layout (CSS pixels)
   private cell = 10;
@@ -112,6 +115,51 @@ export class GridRenderer implements Renderer {
     ctx.beginPath();
     if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
     else ctx.rect(x, y, w, h);
+  }
+
+  /** Stamp animal sticker `index` centred at (cx, cy), `size` CSS px wide. */
+  private stamp(index: number, cx: number, cy: number, size: number, alpha = 1): void {
+    const img = animalAtlas();
+    if (!img) return;
+    const { x, y } = atlasSlot(index);
+    const a = this.ctx.globalAlpha;
+    this.ctx.globalAlpha = alpha;
+    this.ctx.drawImage(img, x, y, ATLAS_SLOT, ATLAS_SLOT, cx - size / 2, cy - size / 2, size, size);
+    this.ctx.globalAlpha = a;
+  }
+
+  /** Animals: a sticker on each drone's top-left corner; on assigned tiles, the wanted animal
+   *  (faint in the middle while empty, a small badge on the bottom-right corner once occupied,
+   *  ringed in the crash colour when the wrong drone is there). */
+  private drawAnimals(s: WorldSnapshot, pos: Map<number, { x: number; y: number }>, top: (y: number) => number, pal: ScenePalette, phase: "tiles" | "drones"): void {
+    const { cell, ox, ctx } = this;
+    if (cell < 14) return;
+    const assigned = (s.goal.targets ?? []).filter((t) => t.drone !== undefined);
+    if (!showAnimals(s.drones.length, assigned.length > 0, this.animals)) return;
+    const at = new Map<number, DroneSnapshot>();
+    for (const d of s.drones) if (d.alive) at.set(d.y * s.width + d.x, d);
+    if (phase === "tiles") {
+      for (const t of assigned) if (!at.has(t.y * s.width + t.x)) this.stamp(animalIndex(t.drone!), ox + (t.x + 0.5) * cell, top(t.y) + 0.5 * cell, cell * 0.62, 0.55);
+      return;
+    }
+    for (const d of s.drones) {
+      const p = pos.get(d.id)!;
+      this.stamp(animalIndex(d.id), ox + (p.x + 0.23) * cell, top(p.y) + 0.23 * cell, cell * 0.42);
+    }
+    for (const t of assigned) {
+      const d = at.get(t.y * s.width + t.x);
+      if (!d) continue;
+      const cx = ox + (t.x + 0.8) * cell;
+      const cy = top(t.y) + 0.8 * cell;
+      this.stamp(animalIndex(t.drone!), cx, cy, cell * 0.36);
+      if (d.id !== t.drone) {
+        ctx.strokeStyle = pal.crash;
+        ctx.lineWidth = Math.max(1.5, cell * 0.05);
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
   }
 
   /** Feed a new snapshot. `glideMs` is how long to interpolate towards it. */
@@ -280,6 +328,7 @@ export class GridRenderer implements Renderer {
 
     // the goal's ghost pixels and frame
     this.drawGoal(s, top, pal);
+    this.drawAnimals(s, new Map(), top, pal, "tiles");
 
     // crash cells
     if (s.crash) {
@@ -388,6 +437,7 @@ export class GridRenderer implements Renderer {
       }
     }
 
+    this.drawAnimals(s, pos, top, pal, "drones");
     this.drawCrashBurst(s, now, top, pal);
     this.drawDebugOverlay(s, pos, center, cell);
 
@@ -486,10 +536,12 @@ export class GridRenderer implements Renderer {
       ctx.setLineDash([]);
     }
     if (!g.targets) return;
-    // A tile is "held" when a live drone sits on it showing (about) its colour.
-    const close = (t: { x: number; y: number; color: readonly number[] }) => {
+    // A tile is "held" when a live drone sits on it showing (about) its colour (and,
+    // on an assigned tile, it is the right drone).
+    const close = (t: { x: number; y: number; color: readonly number[]; drone?: number }) => {
       for (const d of s.drones) {
         if (!d.alive || d.x !== t.x || d.y !== t.y) continue;
+        if (t.drone !== undefined && d.id !== t.drone) return false;
         if (Math.abs(d.led[0] - t.color[0]!) + Math.abs(d.led[1] - t.color[1]!) + Math.abs(d.led[2] - t.color[2]!) < 48) return true;
       }
       return false;

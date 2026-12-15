@@ -1,0 +1,100 @@
+{
+  "id": "head-count",
+  "act": 1,
+  "order": 4,
+  "title": "Head count",
+  "client": "Harbourside Astronomical Society",
+  "briefing": "The Harbourside Astronomical Society would like the Plough over the harbour for their anniversary, including Alcor, \"which most people miss\". Eight stars, eight drones. Alcor is the dim one; the Society will check.\n\nThe quay is wet, so the crew sets the drones down wherever there is a dry patch. The pad is fourteen cells wide, x = 1 to 14, and which eight cells are used changes from test to test, as does who stands where. The good news: these radios are excellent. Every drone can hear every other drone on the field.",
+  "goal": "Every star of the Plough is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any star. Any collision ends the show.",
+  "hints": [
+    "plan()[k] is the k-th star from the left: {x=, y=, r=, g=, b=}.",
+    "neighbors() lists the drones your radio can hear: {id=, dx=, dy=, dist=, data=}. dx and dy are where that drone is relative to you; dx < 0 means it is to your left.",
+    "Your place in line is one more than the number of drones to your left.",
+    "Work out your place on the pad, before anyone has moved."
+  ],
+  "starter": "head_count.lua",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "bunched left",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 3, "y": 0}, {"x": 1, "y": 0}, {"x": 6, "y": 0}, {"x": 2, "y": 0}, {"x": 8, "y": 0}, {"x": 4, "y": 0}, {"x": 7, "y": 0}, {"x": 5, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 2",
+      "label": "bunched right",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 12, "y": 0}, {"x": 9, "y": 0}, {"x": 14, "y": 0}, {"x": 7, "y": 0}, {"x": 11, "y": 0}, {"x": 13, "y": 0}, {"x": 8, "y": 0}, {"x": 10, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 3",
+      "label": "spread out",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 10, "y": 0}, {"x": 2, "y": 0}, {"x": 14, "y": 0}, {"x": 6, "y": 0}, {"x": 1, "y": 0}, {"x": 12, "y": 0}, {"x": 4, "y": 0}, {"x": 8, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 4",
+      "label": "two clumps",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 13, "y": 0}, {"x": 2, "y": 0}, {"x": 12, "y": 0}, {"x": 4, "y": 0}, {"x": 14, "y": 0}, {"x": 1, "y": 0}, {"x": 11, "y": 0}, {"x": 3, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 5",
+      "label": "one block",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 8, "y": 0}, {"x": 5, "y": 0}, {"x": 10, "y": 0}, {"x": 3, "y": 0}, {"x": 7, "y": 0}, {"x": 9, "y": 0}, {"x": 4, "y": 0}, {"x": 6, "y": 0}]
+      }
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "Head count",
+    "width": 16,
+    "height": 12,
+    "droneCount": 8,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [{"x": 3, "y": 0}, {"x": 1, "y": 0}, {"x": 6, "y": 0}, {"x": 2, "y": 0}, {"x": 8, "y": 0}, {"x": 4, "y": 0}, {"x": 7, "y": 0}, {"x": 5, "y": 0}]
+    },
+    "comm": {"range": 16, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 150,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 2, "y": 7, "color": [255, 250, 225]},
+          {"x": 4, "y": 8, "color": [235, 240, 255]},
+          {"x": 5, "y": 9, "color": [120, 125, 150]},
+          {"x": 6, "y": 7, "color": [255, 250, 225]},
+          {"x": 8, "y": 6, "color": [235, 240, 255]},
+          {"x": 9, "y": 4, "color": [255, 250, 225]},
+          {"x": 12, "y": 3, "color": [255, 250, 225]},
+          {"x": 13, "y": 6, "color": [235, 240, 255]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 2, "y": 7, "r": 255, "g": 250, "b": 225},
+      {"x": 4, "y": 8, "r": 235, "g": 240, "b": 255},
+      {"x": 5, "y": 9, "r": 120, "g": 125, "b": 150},
+      {"x": 6, "y": 7, "r": 255, "g": 250, "b": 225},
+      {"x": 8, "y": 6, "r": 235, "g": 240, "b": 255},
+      {"x": 9, "y": 4, "r": 255, "g": 250, "b": 225},
+      {"x": 12, "y": 3, "r": 255, "g": 250, "b": 225},
+      {"x": 13, "y": 6, "r": 235, "g": 240, "b": 255}
+    ]
+  }
+}

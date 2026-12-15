@@ -25,7 +25,7 @@ const verify = (l: Level, source: string) => verifySolution({ level: l.config, s
 
 describe("level registry", () => {
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "on-the-beat"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -60,6 +60,16 @@ describe("level registry", () => {
     expect(new Set(orders).size).toBe(beat.tests.length);
     expect(new Set(orders.map((o) => o.split(",").sort().join(","))).size).toBe(1);
     expect(beat.briefing).toMatch(/pad order changes between tests/);
+    // Out of the van announces the shuffled pad: Test 1 in id order, the rest shuffled cells of the same pad.
+    const van = levelById("out-of-the-van")!;
+    expect(van.tests[0]).toEqual({ name: "Test 1", label: "in id order" });
+    const vanOrders = van.tests.map((t) => {
+      const s = applyTestCase(van.config, t).level.spawn;
+      return s.mode === "fixed" ? s.cells.map((c) => c.x).join(",") : "";
+    });
+    expect(new Set(vanOrders).size).toBe(van.tests.length);
+    expect(new Set(vanOrders.map((o) => o.split(",").sort().join(","))).size).toBe(1);
+    expect(van.briefing).toMatch(/pad order is different/);
   });
 
   it("plan data agrees with the goal pictures", () => {
@@ -67,7 +77,7 @@ describe("level registry", () => {
     const key = (c: { x: number; y: number }, rgb: number[]) => `${c.x},${c.y}:${rgb.join(",")}`;
     type Slot = { x: number; y: number; r: number; g: number; b: number };
     const slotKeys = (slots: Slot[]) => slots.filter((s) => s.r || s.g || s.b).map((s) => key(s, [s.r, s.g, s.b])).sort();
-    for (const id of ["first-light", "crossing-paths"]) {
+    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
@@ -78,6 +88,15 @@ describe("level registry", () => {
     const kfs = keyframesOf(beat.config.goal!);
     expect(frames.length).toBe(kfs.length);
     kfs.forEach((k, i) => expect(slotKeys(frames[i]!)).toEqual(cellsOf(k.predicate).map((c) => key(c, c.color)).sort()));
+  });
+
+  it("Crossing paths assigns every pixel to the drone whose plan entry it is (binding)", () => {
+    const l = levelById("crossing-paths")!;
+    const cells = (l.config.goal!.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
+    const plan = l.config.plan as unknown as { x: number; y: number }[];
+    expect(cells.map((c) => c.drone)).toEqual(plan.map((_, i) => i + 1));
+    cells.forEach((c) => expect({ x: c.x, y: c.y }).toEqual({ x: plan[c.drone! - 1]!.x, y: plan[c.drone! - 1]!.y }));
+    expect(l.hints!.join(" ")).not.toMatch(/any drone may fill/i);
   });
 
   it("validation names the file and the problem", () => {
@@ -114,6 +133,9 @@ describe("Act 1 with real Lua", () => {
     expect(scores).toEqual({
       "first-light": { codeSize: 79, ticks: 18, drones: 8, energy: 204 },
       "crossing-paths": { codeSize: 127, ticks: 99, drones: 12, energy: 755 },
+      "out-of-the-van": { codeSize: 80, ticks: 18, drones: 10, energy: 234 },
+      "head-count": { codeSize: 111, ticks: 22, drones: 8, energy: 251 },
+      "count-off": { codeSize: 169, ticks: 33, drones: 12, energy: 353 },
       "on-the-beat": { codeSize: 265, ticks: 67, drones: 10, energy: 626 },
     });
   });
@@ -140,6 +162,37 @@ describe("Act 1 with real Lua", () => {
       expect(s.outcome).toMatchObject({ kind: "crash", tick: 4, crashes: [{ reason: "contest", drones: [10, 11], cells: [{ x: 8, y: 3 }] }] });
       expect(s.reason).toBe("crash at tick 4: drones 10, 11 all moved into (8,3)");
     }
+  });
+
+  it("Out of the van: the starter trusts id(), passes Test 1 and crashes on every shuffled pad", () => {
+    const l = levelById("out-of-the-van")!;
+    const r = verify(l, l.starterCode);
+    expect(r.tests[0]!.passed).toBe(true);
+    expect(r.tests.slice(1).map((s) => s.outcome?.kind)).toEqual(l.tests.slice(1).map(() => "crash"));
+  });
+
+  it("Head count: Out of the van's plan()[x - 2] passes only the one-block test", () => {
+    const l = levelById("head-count")!;
+    const r = verify(l, solution("out_of_the_van"));
+    expect(r.tests.map((s) => s.passed)).toEqual(l.tests.map((t) => t.label === "one block"));
+    // the pad cells used differ between tests
+    const used = l.tests.map((t) => {
+      const s = applyTestCase(l.config, t).level.spawn;
+      return s.mode === "fixed" ? s.cells.map((c) => c.x).sort((a, b) => a - b).join(",") : "";
+    });
+    expect(new Set(used).size).toBe(l.tests.length);
+  });
+
+  it("Count off: radio range 2, pads never split the line, and Head count's rank crashes", () => {
+    const l = levelById("count-off")!;
+    expect(l.config.comm.range).toBe(2);
+    for (const t of l.tests) {
+      const s = applyTestCase(l.config, t).level.spawn;
+      const xs = s.mode === "fixed" ? s.cells.map((c) => c.x).sort((a, b) => a - b) : [];
+      expect(xs.slice(1).every((x, i) => x - xs[i]! <= 2), t.name).toBe(true);
+    }
+    const r = verify(l, solution("head_count"));
+    expect(r.tests.every((s) => s.outcome?.kind === "crash")).toBe(true);
   });
 
   it("On the beat: hard-coding slots by id fails on the shuffled tests", () => {

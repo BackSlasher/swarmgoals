@@ -27,7 +27,7 @@
     "comm": {"range": 3, "latency": 1},
     "moveMode": "4way",
     "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
-    "onError": "skip",
+    "onError": "end",
     "maxTicks": 150,
     "goal": {
       "predicate": {

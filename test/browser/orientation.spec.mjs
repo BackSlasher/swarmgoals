@@ -112,6 +112,7 @@ test.describe("y-up orientation", () => {
   });
 
   test("a sandbox premade renders with y up and runs", async ({ page, openApp, shot }) => {
+    test.setTimeout(120_000); // per-pixel checks are slow under software WebGL when the whole suite runs in parallel
     await openApp("sandbox/walls");
     await page.waitForFunction(() => window.swarm.state.snap?.tick === 0 && window.swarm.state.snap.obstacles.length > 0);
     await page.waitForTimeout(300);

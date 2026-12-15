@@ -1,0 +1,88 @@
+{
+  "id": "out-of-the-van",
+  "act": 1,
+  "order": 3,
+  "title": "Out of the van",
+  "client": "Lumen & Daughters, event lighting",
+  "briefing": "Lumen & Daughters have landed a dental conference, and the dentists want a smile over the hotel lawn during the gala dinner: ten drones, one wide grin, teeth in the middle. The keynote is on flossing, so expectations are high.\n\nNew on this job, and on every job from now on: the ground crew loads the pad however the drones come out of the van. Your code now runs against several tests, and the pad order is different in each. Test 1 is in id order, to be kind. The others are not. The show file doesn't care who is who: it lists the grin left to right, one pixel for each pad cell, and the pad starts at x = 3.",
+  "goal": "Every pixel of the smile is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
+  "hints": [
+    "plan()[k] is the pixel for whoever stands on the k-th pad cell from the left: {x=, y=, r=, g=, b=}. The pad is x = 3 to 12 on row 0.",
+    "id() is a name, not a place. Switch tests to watch a different pad order.",
+    "Read your pad cell on the first tick, before you move, and remember it."
+  ],
+  "starter": "out_of_the_van.lua",
+  "tests": [
+    {"name": "Test 1", "label": "in id order"},
+    {
+      "name": "Test 2",
+      "label": "shuffled",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 7, "y": 0}, {"x": 11, "y": 0}, {"x": 4, "y": 0}, {"x": 9, "y": 0}, {"x": 3, "y": 0}, {"x": 12, "y": 0}, {"x": 6, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 8, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 3",
+      "label": "shuffled again",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 12, "y": 0}, {"x": 3, "y": 0}, {"x": 8, "y": 0}, {"x": 6, "y": 0}, {"x": 11, "y": 0}, {"x": 4, "y": 0}, {"x": 9, "y": 0}, {"x": 7, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 4",
+      "label": "reversed pad",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 12, "y": 0}, {"x": 11, "y": 0}, {"x": 10, "y": 0}, {"x": 9, "y": 0}, {"x": 8, "y": 0}, {"x": 7, "y": 0}, {"x": 6, "y": 0}, {"x": 5, "y": 0}, {"x": 4, "y": 0}, {"x": 3, "y": 0}]
+      }
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "Out of the van",
+    "width": 16,
+    "height": 10,
+    "droneCount": 10,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [{"x": 3, "y": 0}, {"x": 4, "y": 0}, {"x": 5, "y": 0}, {"x": 6, "y": 0}, {"x": 7, "y": 0}, {"x": 8, "y": 0}, {"x": 9, "y": 0}, {"x": 10, "y": 0}, {"x": 11, "y": 0}, {"x": 12, "y": 0}]
+    },
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 150,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 1, "y": 7, "color": [255, 110, 150]},
+          {"x": 2, "y": 5, "color": [255, 140, 170]},
+          {"x": 4, "y": 4, "color": [255, 190, 205]},
+          {"x": 6, "y": 3, "color": [235, 248, 255]},
+          {"x": 7, "y": 3, "color": [255, 255, 255]},
+          {"x": 8, "y": 3, "color": [255, 255, 255]},
+          {"x": 9, "y": 3, "color": [235, 248, 255]},
+          {"x": 11, "y": 4, "color": [255, 190, 205]},
+          {"x": 13, "y": 5, "color": [255, 140, 170]},
+          {"x": 14, "y": 7, "color": [255, 110, 150]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 1, "y": 7, "r": 255, "g": 110, "b": 150},
+      {"x": 2, "y": 5, "r": 255, "g": 140, "b": 170},
+      {"x": 4, "y": 4, "r": 255, "g": 190, "b": 205},
+      {"x": 6, "y": 3, "r": 235, "g": 248, "b": 255},
+      {"x": 7, "y": 3, "r": 255, "g": 255, "b": 255},
+      {"x": 8, "y": 3, "r": 255, "g": 255, "b": 255},
+      {"x": 9, "y": 3, "r": 235, "g": 248, "b": 255},
+      {"x": 11, "y": 4, "r": 255, "g": 190, "b": 205},
+      {"x": 13, "y": 5, "r": 255, "g": 140, "b": 170},
+      {"x": 14, "y": 7, "r": 255, "g": 110, "b": 150}
+    ]
+  }
+}

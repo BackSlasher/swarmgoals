@@ -13,6 +13,7 @@ import { SpatialHash } from "./spatial";
 import type {
   Cell,
   CrashReport,
+  DeathCause,
   DroneEvent,
   DroneEventKind,
   DroneInspect,
@@ -179,6 +180,8 @@ export class World implements HostBridge {
   private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0, moves: 0, ledTicks: 0 };
   /** Tick number currently being simulated (this.tick + 1 during tick()). */
   private cur = 0;
+  /** Errors and memory deaths in the tick being simulated that end the run (onError "end"). */
+  private codeDeaths: CrashReport[] = [];
 
   constructor(opts: WorldOptions) {
     this.level = normalizeLevel(opts.level);
@@ -275,6 +278,7 @@ export class World implements HostBridge {
   /** Tick phase 1: start tick this.tick + 1. */
   private beginTick(): void {
     this.cur = this.tick + 1;
+    this.codeDeaths = [];
 
     // 1. Deliver last tick's broadcasts.
     for (const d of this.drones) {
@@ -318,9 +322,11 @@ export class World implements HostBridge {
     }
     this.hash.rebuild(this.xs, this.ys, n);
 
-    // 4. Goal and lose conditions.
-    if (res.crashes.length > 0) {
-      const crashes: CrashReport[] = res.crashes.map((c) => ({ tick: this.cur, ...c }));
+    // 4. Goal and lose conditions. Deaths caused by the player's code (collisions,
+    // errors, memory) end the run, errors first: they are root causes, and an
+    // errored drone stayed put, so a collision with it may follow from the error.
+    if (this.codeDeaths.length > 0 || res.crashes.length > 0) {
+      const crashes: CrashReport[] = [...this.codeDeaths, ...res.crashes.map((c) => ({ tick: this.cur, ...c }))];
       this.outcome = { kind: "crash", tick: this.cur, crashes };
     }
     for (let i = 0; i < n; i++) {
@@ -551,7 +557,8 @@ export class World implements HostBridge {
         d.state = "idle";
         this.stats.budgetEvents++;
         this.record(d, "budget", "instruction budget exceeded; step() aborted", res.line);
-        this.onError(d);
+        // Going over the CPU budget is not a death (docs/design.md); only legacy "fry" levels fry the drone.
+        if (this.level.onError === "fry") this.kill(d, "fried", "code");
         return false;
       case "paused": // only reachable if the resume guard ran out
       case "error": {
@@ -559,18 +566,26 @@ export class World implements HostBridge {
         this.stats.errors++;
         const err = res.status === "error" ? res.error : { message: "paused too long", line: res.line };
         this.record(d, "error", err.message, err.line);
-        this.onError(d);
+        if (this.level.onError === "end") this.endRun(d, "error", err.message, err.line);
+        else if (this.level.onError === "fry") this.kill(d, "fried", "code");
         return false;
       }
       case "memory":
         this.stats.memoryDeaths++;
         this.record(d, "memory", res.error.message, res.error.line);
-        this.kill(d, "dead");
+        this.kill(d, "dead", "code");
+        if (this.level.onError === "end") this.endRun(d, "memory", res.error.message, res.error.line);
         return false;
       case "dead":
-        this.kill(d, "dead");
+        this.kill(d, "dead", "code");
         return false;
     }
+  }
+
+  /** A death caused by the player's code: the run ends at the end of this tick (as a crash). */
+  private endRun(d: Drone, reason: "error" | "memory", message: string, line: number | null): void {
+    const i = d.id - 1;
+    this.codeDeaths.push({ tick: this.cur, drones: [d.id], cells: [{ x: this.xs[i]!, y: this.ys[i]! }], reason, message, line });
   }
 
   private stepEnd(d: Drone, res: StepResult): StepEnd | null {
@@ -590,11 +605,12 @@ export class World implements HostBridge {
     }
   }
 
-  private onError(d: Drone): void {
-    if (this.level.config.onError === "fry") this.kill(d, "fried");
-  }
-
-  private kill(d: Drone, state: "fried" | "dead"): void {
+  /** Take a drone out of the show. `cause` is the hook for level-caused deaths
+   *  (roadmap item 6, not built yet): a "level" death would be a mechanic, so it
+   *  must not call endRun(); the run continues and goal predicates already ignore
+   *  dead drones. Every death today is caused by the player's code. */
+  private kill(d: Drone, state: "fried" | "dead", cause: DeathCause): void {
+    void cause;
     if (d.state === "fried" || d.state === "dead") return;
     d.state = state;
     d.ix = d.iy = 0;

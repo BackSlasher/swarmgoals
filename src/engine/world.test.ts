@@ -447,3 +447,52 @@ describe("determinism", () => {
     expect(a.hashState()).toBe(b.hashState());
   });
 });
+
+describe("errors end the run (onError: end, the default)", () => {
+  const end = { onError: undefined } as Partial<LevelConfig>;
+  it("defaults to end", () => {
+    expect(normalizeLevel(level([], end)).onError).toBe("end");
+    expect(() => normalizeLevel(level([], { onError: "explode" as never }))).toThrow(/onError must be "end", "skip" or "fry"/);
+  });
+  it("a runtime error ends the run as a crash naming the drone, its cell and the error; its move is dropped", () => {
+    const w = world([{ x: 1, y: 1 }, { x: 5, y: 5 }], (api) => {
+      api.move(1, 0);
+      if (api.id() === 2) throw new Error("boom");
+    }, end);
+    const out = w.step();
+    expect(out).toMatchObject({ kind: "crash", tick: 1, crashes: [{ tick: 1, drones: [2], cells: [{ x: 5, y: 5 }], reason: "error" }] });
+    if (out?.kind !== "crash") return;
+    expect(out.crashes[0]!.message).toMatch(/boom/);
+    expect(w.pos(1)).toEqual([5, 5]); // the errored drone stayed put
+    expect(w.pos(0)).toEqual([2, 1]); // the others' moves still apply this tick
+    expect(w.step()).toBe(out);
+    expect(w.tick).toBe(1);
+    expect(w.snapshot().crash).toHaveLength(1);
+  });
+  it("errors are listed before collisions in the same tick", () => {
+    const w = world([{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 8, y: 8 }], (api) => {
+      if (api.id() === 3) throw new Error("bad");
+      api.move(api.id() === 1 ? 1 : -1, 0);
+    }, end);
+    const out = w.step();
+    expect(out?.kind === "crash" && out.crashes.map((c) => c.reason)).toEqual(["error", "contest"]);
+  });
+  it("a memory death ends the run", () => {
+    const runtime = new MockLuaRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
+    const w = new World({ level: level([{ x: 0, y: 0 }], end), seed: 1, runtime, source: "mock:p" });
+    expect(w.step()).toMatchObject({ kind: "crash", crashes: [{ reason: "memory", drones: [1] }] });
+    expect(w.inspect(1)!.vmState).toBe("dead");
+  });
+  it("going over the CPU budget is not a death: the run goes on", () => {
+    const runtime = new MockLuaRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
+    const w = new World({ level: level([{ x: 0, y: 0 }], { ...end, maxTicks: 5 }), seed: 1, runtime, source: "mock:p" });
+    expect(w.run(5)).toMatchObject({ kind: "timeout", tick: 5 });
+    expect(w.inspect(1)!.alive).toBe(true);
+  });
+  it("legacy skip keeps running after an error", () => {
+    const w = world([{ x: 1, y: 1 }], () => {
+      throw new Error("boom");
+    }, { maxTicks: 3 });
+    expect(w.run(3)).toMatchObject({ kind: "timeout" });
+  });
+});

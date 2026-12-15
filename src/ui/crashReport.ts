@@ -2,6 +2,7 @@
 // and buttons to rewind or to replay the crash tick stepping into a robot.
 
 import type { CrashReport, DroneSnapshot, RunOutcome, WorldSnapshot } from "../engine/types";
+import { stripLocation } from "./diagnostics";
 import { describeRequest, h } from "./inspectorView";
 
 export interface CrashActions {
@@ -10,6 +11,18 @@ export interface CrashActions {
   selectDrone(id: number): void;
   /** Rewind to the start of `tick` and step into drone `id` there. */
   stepIntoAt(tick: number, id: number): void;
+  /** Show a source line in the editor (errors and memory deaths). */
+  gotoLine?(line: number): void;
+}
+
+/** True for deaths caused by a drone's own code failing (not a collision). */
+export function isCodeDeath(c: CrashReport): boolean {
+  return c.reason === "error" || c.reason === "memory";
+}
+
+/** " at line 12" or "". */
+function atLine(c: CrashReport): string {
+  return c.line ? ` at line ${c.line}` : "";
 }
 
 function reasonText(c: CrashReport): string {
@@ -25,6 +38,10 @@ function reasonText(c: CrashReport): string {
       return `a robot flew off the map at ${cells}`;
     case "obstacle":
       return `a robot hit an obstacle at ${cells}`;
+    case "error":
+      return `a robot's code failed${atLine(c)}: ${stripLocation(c.message ?? "runtime error")}`;
+    case "memory":
+      return `a robot's code ran out of memory${atLine(c)}`;
   }
 }
 
@@ -52,6 +69,10 @@ export function crashSentence(c: CrashReport): string {
       return `drone ${d[0]} flew off the map at ${at[0]}`;
     case "obstacle":
       return `drone ${d[0]} hit an obstacle at ${at[0]}`;
+    case "error":
+      return `drone ${d[0]}'s code failed${atLine(c)}: ${stripLocation(c.message ?? "runtime error")}`;
+    case "memory":
+      return `drone ${d[0]} ran out of memory${atLine(c)}`;
   }
 }
 
@@ -76,7 +97,9 @@ export function crashDrones(o: RunOutcome | null | undefined): number[] {
   return [...new Set(o.crashes.flatMap((c) => c.drones))].sort((a, b) => a - b);
 }
 
-function doing(d: DroneSnapshot): string {
+function doing(d: DroneSnapshot, c: CrashReport): string {
+  if (c.reason === "error") return "stopped: its step() raised an error";
+  if (c.reason === "memory") return "dead: over the memory cap";
   if (!d.alive) return "fried: not moving";
   if (!d.idx && !d.idy) return "stayed put";
   return `tried to ${describeRequest(d.idx, d.idy)} into (${d.x + d.idx}, ${d.y + d.idy})`;
@@ -118,7 +141,13 @@ export function renderCrashReport(el: HTMLElement, snap: WorldSnapshot | null, a
       };
       const into = btn("step into", `Replay tick ${tick} and pause at the first line of drone #${id}`, () => act.stepIntoAt(tick - 1, id));
       into.className = "small";
-      list.append(h("li", null, link, ` at (${d.x}, ${d.y}) ${doing(d)}`, d.status ? ` — status "${d.status}"` : "", " ", into));
+      const line = c.line;
+      let toLine: HTMLElement | null = null;
+      if (isCodeDeath(c) && line && act.gotoLine) {
+        toLine = btn(`line ${line}`, `Show line ${line} in the editor`, () => act.gotoLine!(line));
+        toLine.className = "small";
+      }
+      list.append(h("li", null, link, ` at (${d.x}, ${d.y}) ${doing(d, c)}`, d.status ? ` — status "${d.status}"` : "", " ", toLine, toLine ? " " : "", into));
     }
     el.append(h("div", { class: "crash-item" }, h("div", null, reasonText(c)), list));
   }

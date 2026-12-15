@@ -1,0 +1,108 @@
+{
+  "id": "count-off",
+  "act": 1,
+  "order": 5,
+  "title": "Count off",
+  "client": "Tidewater Arts Festival",
+  "briefing": "The Tidewater Arts Festival wants a wave rolling the length of the seafront: twelve drones in a long line, crest to trough to crest. To pay for the extra four, procurement bought cheaper radios.\n\nThey reach two cells. A drone at one end of the pad has never heard of the drone at the other, and the crew still loads the pad wherever it is dry, though never with more than one empty cell between two drones. Somebody will have to pass the word along.",
+  "goal": "Every pixel of the wave is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
+  "hints": [
+    "plan()[k] is the k-th pixel of the wave from the left: {x=, y=, r=, g=, b=}.",
+    "Radio range is 2: neighbors() only lists drones within two cells of you.",
+    "broadcast(key, value) is heard by your neighbours on the next tick, in neighbors()[i].data[key]. Broadcast every tick you want to be heard.",
+    "The drone with nobody on its left is number one. Everyone else is one more than the drone next to them on the left."
+  ],
+  "starter": "count_off.lua",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "gappy",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 9, "y": 0}, {"x": 2, "y": 0}, {"x": 13, "y": 0}, {"x": 5, "y": 0}, {"x": 16, "y": 0}, {"x": 1, "y": 0}, {"x": 10, "y": 0}, {"x": 6, "y": 0}, {"x": 15, "y": 0}, {"x": 4, "y": 0}, {"x": 12, "y": 0}, {"x": 8, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 2",
+      "label": "packed left",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 4, "y": 0}, {"x": 9, "y": 0}, {"x": 0, "y": 0}, {"x": 11, "y": 0}, {"x": 6, "y": 0}, {"x": 2, "y": 0}, {"x": 8, "y": 0}, {"x": 10, "y": 0}, {"x": 1, "y": 0}, {"x": 5, "y": 0}, {"x": 3, "y": 0}, {"x": 7, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 3",
+      "label": "packed right",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 13, "y": 0}, {"x": 8, "y": 0}, {"x": 16, "y": 0}, {"x": 10, "y": 0}, {"x": 7, "y": 0}, {"x": 14, "y": 0}, {"x": 11, "y": 0}, {"x": 17, "y": 0}, {"x": 6, "y": 0}, {"x": 12, "y": 0}, {"x": 15, "y": 0}, {"x": 9, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 4",
+      "label": "every other cell",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 12, "y": 0}, {"x": 0, "y": 0}, {"x": 15, "y": 0}, {"x": 6, "y": 0}, {"x": 17, "y": 0}, {"x": 4, "y": 0}, {"x": 13, "y": 0}, {"x": 2, "y": 0}, {"x": 16, "y": 0}, {"x": 8, "y": 0}, {"x": 14, "y": 0}, {"x": 10, "y": 0}]
+      }
+    },
+    {
+      "name": "Test 5",
+      "label": "middle, with gaps",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 7, "y": 0}, {"x": 14, "y": 0}, {"x": 3, "y": 0}, {"x": 10, "y": 0}, {"x": 12, "y": 0}, {"x": 5, "y": 0}, {"x": 15, "y": 0}, {"x": 2, "y": 0}, {"x": 9, "y": 0}, {"x": 13, "y": 0}, {"x": 6, "y": 0}, {"x": 11, "y": 0}]
+      }
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "Count off",
+    "width": 18,
+    "height": 10,
+    "droneCount": 12,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [{"x": 9, "y": 0}, {"x": 2, "y": 0}, {"x": 13, "y": 0}, {"x": 5, "y": 0}, {"x": 16, "y": 0}, {"x": 1, "y": 0}, {"x": 10, "y": 0}, {"x": 6, "y": 0}, {"x": 15, "y": 0}, {"x": 4, "y": 0}, {"x": 12, "y": 0}, {"x": 8, "y": 0}]
+    },
+    "comm": {"range": 2, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 150,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 1, "y": 5, "color": [40, 170, 240]},
+          {"x": 2, "y": 6, "color": [120, 220, 255]},
+          {"x": 4, "y": 7, "color": [225, 250, 255]},
+          {"x": 5, "y": 6, "color": [120, 220, 255]},
+          {"x": 7, "y": 5, "color": [40, 170, 240]},
+          {"x": 8, "y": 3, "color": [20, 110, 220]},
+          {"x": 10, "y": 2, "color": [10, 70, 200]},
+          {"x": 11, "y": 3, "color": [20, 110, 220]},
+          {"x": 13, "y": 5, "color": [40, 170, 240]},
+          {"x": 14, "y": 6, "color": [120, 220, 255]},
+          {"x": 15, "y": 7, "color": [225, 250, 255]},
+          {"x": 16, "y": 6, "color": [120, 220, 255]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 1, "y": 5, "r": 40, "g": 170, "b": 240},
+      {"x": 2, "y": 6, "r": 120, "g": 220, "b": 255},
+      {"x": 4, "y": 7, "r": 225, "g": 250, "b": 255},
+      {"x": 5, "y": 6, "r": 120, "g": 220, "b": 255},
+      {"x": 7, "y": 5, "r": 40, "g": 170, "b": 240},
+      {"x": 8, "y": 3, "r": 20, "g": 110, "b": 220},
+      {"x": 10, "y": 2, "r": 10, "g": 70, "b": 200},
+      {"x": 11, "y": 3, "r": 20, "g": 110, "b": 220},
+      {"x": 13, "y": 5, "r": 40, "g": 170, "b": 240},
+      {"x": 14, "y": 6, "r": 120, "g": 220, "b": 255},
+      {"x": 15, "y": 7, "r": 225, "g": 250, "b": 255},
+      {"x": 16, "y": 6, "r": 120, "g": 220, "b": 255}
+    ]
+  }
+}

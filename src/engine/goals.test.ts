@@ -136,3 +136,45 @@ describe("goal validation", () => {
 function atAny(): GoalPredicate {
   return { type: "connected" };
 }
+
+describe("assigned picture cells (binding assignment)", () => {
+  const assigned: GoalPredicate = {
+    type: "picture",
+    cells: [
+      { x: 1, y: 1, color: RED, drone: 1 },
+      { x: 2, y: 1, color: BLUE, drone: 2 },
+    ],
+  };
+  const right = [{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: BLUE }];
+  const swapped = [{ x: 2, y: 1, led: BLUE }, { x: 1, y: 1, led: RED }]; // drone 1 on drone 2's cell
+
+  it("counts a cell only when its own drone fills it", () => {
+    expect(evalPredicate(assigned, view(right))).toBe(true);
+    expect(evalPredicate(assigned, view(swapped))).toBe(false);
+    expect(evalPredicate(twoPixels, view(swapped))).toBe(true); // free assignment still accepts it
+  });
+
+  it("mixes assigned and free cells", () => {
+    const mixed: GoalPredicate = { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 2 }, { x: 2, y: 1, color: BLUE }] };
+    expect(evalPredicate(mixed, view([{ x: 2, y: 1, led: BLUE }, { x: 1, y: 1, led: RED }]))).toBe(true);
+    expect(evalPredicate(mixed, view(right))).toBe(false);
+  });
+
+  it("reports progress: cells filled correctly and wrong drones", () => {
+    const t = new GoalTracker({ predicate: assigned, holdTicks: 1 });
+    t.update(view(swapped), 1);
+    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 1, have: 2 }, { x: 2, y: 1, want: 2, have: 1 }] });
+    const t2 = new GoalTracker({ predicate: assigned, holdTicks: 5 });
+    t2.update(view([{ x: 1, y: 1, led: RED }, { x: 4, y: 4, led: OFF }]), 1);
+    expect(t2.state()).toMatchObject({ filled: 1, wrongDrone: [] });
+  });
+
+  it("validates drone ids", () => {
+    const bad = (cells: unknown) => validateGoal({ predicate: { type: "picture", cells } as GoalPredicate, holdTicks: 1 }, 10, 10);
+    expect(() => bad([{ x: 1, y: 1, color: RED, drone: 0 }])).toThrow(/drone id/);
+    expect(() => bad([{ x: 1, y: 1, color: RED, drone: 1.5 }])).toThrow(/drone id/);
+    expect(() => bad([{ x: 1, y: 1, color: RED, drone: 1 }, { x: 2, y: 1, color: RED, drone: 1 }])).toThrow(/drone 1 is assigned to two/);
+    const lvl = { ...gatherLevel(2), goal: { predicate: { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 3 }] } as GoalPredicate, holdTicks: 1 } };
+    expect(() => normalizeLevel(lvl)).toThrow(/assigned to drone 3, but there are only 2 drones/);
+  });
+});

@@ -64,7 +64,19 @@ function crashText(c: CrashReport): string {
       return `drone ${c.drones[0]} flew off the map at ${cells}`;
     case "obstacle":
       return `drone ${c.drones[0]} hit an obstacle at ${cells}`;
+    case "error":
+      return `drone ${c.drones[0]}'s code failed${c.line ? ` at line ${c.line}` : ""}: ${(c.message ?? "runtime error").replace(/^[^\s:]{1,64}:\d+:\s*/, "")}`;
+    case "memory":
+      return `drone ${c.drones[0]} ran out of memory${c.line ? ` at line ${c.line}` : ""}`;
   }
+}
+
+/** "; 9/12 pixels right, (7,5) wants drone 1 but has drone 3" for an unfinished picture. */
+function pictureText(goal: GoalState): string {
+  if (!goal.targets || goal.filled === undefined || goal.checkpoint >= goal.checkpoints) return "";
+  const w = goal.wrongDrone?.[0];
+  const wrong = w ? `, (${w.x},${w.y}) wants drone ${w.want} but has drone ${w.have}${goal.wrongDrone!.length > 1 ? ` (+${goal.wrongDrone!.length - 1} more)` : ""}` : "";
+  return `; ${goal.filled}/${goal.targets.length} pixels right${wrong}`;
 }
 
 export function describeRun(outcome: RunOutcome | null, goal: GoalState): string {
@@ -74,7 +86,7 @@ export function describeRun(outcome: RunOutcome | null, goal: GoalState): string
     case "goal":
       return `goal at tick ${outcome.tick}`;
     case "timeout":
-      return `time limit (${outcome.tick} ticks) reached${cp}`;
+      return `time limit (${outcome.tick} ticks) reached${cp}${pictureText(goal)}`;
     case "crash":
       return `crash at tick ${outcome.tick}: ${outcome.crashes.map(crashText).join("; ")}${cp}`;
   }
