@@ -60,7 +60,7 @@ import {
 import { NEON_NIGHT, rgb01, type ScenePalette } from "./palette";
 import { InstancePool } from "./pool";
 import { Scenery } from "./scenery";
-import { digitAtlas, solvedTexture } from "./textures";
+import { digitAtlas, displayFontReady, solvedTexture } from "./textures";
 import { heldTargets, neighboursOf, SnapshotTimeline } from "./timeline";
 
 ColorManagement.enabled = false; // colours are display values throughout the scene
@@ -132,12 +132,21 @@ export class SceneRenderer implements Renderer {
   private wasAnimating = false;
   private size = { w: 0, h: 0, dpr: 0, key: "" };
   private picks: PickDrone[] = [];
+  /** Level of detail: rounded cubes when a cell is big on screen, plain boxes (12 triangles) when small. */
+  private readonly bodyGeom = {
+    rounded: new RoundedBoxGeometry(DRONE_SIZE, DRONE_SIZE, DRONE_SIZE, 2, 0.1),
+    plain: new BoxGeometry(DRONE_SIZE, DRONE_SIZE, DRONE_SIZE),
+  };
+  private readonly blockGeom = { rounded: new RoundedBoxGeometry(0.9, 0.55, 0.9, 2, 0.06), plain: new BoxGeometry(0.9, 0.55, 0.9) };
+  private pad: Cell[] = [];
   /** Render every frame regardless (perf measurement). */
   forceContinuous = false;
   readonly stats: FrameStats = { frames: 0, rendered: 0, lastMs: 0, avgMs: 0 };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.gl = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    // ?msaa=0 turns multisampling off (for measuring; software GL pays most for it).
+    const msaa = new URLSearchParams(globalThis.location?.search ?? "").get("msaa") !== "0";
+    this.gl = new WebGLRenderer({ canvas, antialias: msaa, alpha: false, powerPreference: "high-performance" });
     this.gl.outputColorSpace = LinearSRGBColorSpace; // no conversion: shaders write display values
     this.gl.autoClear = false;
 
@@ -173,11 +182,10 @@ export class SceneRenderer implements Renderer {
 
     const p = this.palette;
     const atlas = digitAtlas();
-    const body = new RoundedBoxGeometry(DRONE_SIZE, DRONE_SIZE, DRONE_SIZE, 3, 0.1);
-    this.bodyMat = bodyMaterial(atlas, DRONE_SIZE, p.labelDark, p.labelLight);
+    const body = this.bodyGeom.rounded;
+    this.bodyMat = bodyMaterial(atlas, DRONE_SIZE, p.labelOnLit, p.labelOnDark);
     this.bodies = new InstancePool(this.world, body, this.bodyMat, { aColor: 3, aInfo: 2 }, 64);
-    const block = new RoundedBoxGeometry(0.9, 0.55, 0.9, 2, 0.06);
-    this.obstacles = new InstancePool(this.world, block, bodyMaterial(null, 1, p.labelDark, p.labelLight), { aColor: 3, aInfo: 2 }, 16);
+    this.obstacles = new InstancePool(this.world, this.blockGeom.rounded, bodyMaterial(null, 1, p.labelOnLit, p.labelOnDark), { aColor: 3, aInfo: 2 }, 16);
 
     // rotors: four rings above the top face, merged into one geometry (one instance per drone)
     const h = DRONE_SIZE / 2;
@@ -197,6 +205,17 @@ export class SceneRenderer implements Renderer {
     this.links.renderOrder = 7;
     this.links.frustumCulled = false;
     this.world.add(this.links);
+
+    // Redraw the glyphs once the display font is in (the theme self-hosts Fredoka; falls back to system fonts).
+    void displayFontReady().then(() => {
+      const old = this.bodyMat.uniforms.uAtlas!.value as { dispose(): void } | null;
+      this.bodyMat.uniforms.uAtlas!.value = digitAtlas();
+      old?.dispose();
+      const oldS = this.solvedMat.uniforms.uMap!.value as { dispose(): void };
+      this.solvedMat.uniforms.uMap!.value = solvedTexture();
+      oldS.dispose();
+      this.dirty = true;
+    });
 
     this.scene.add(this.world);
     this.bgScene.add(this.scenery.group);
@@ -235,6 +254,13 @@ export class SceneRenderer implements Renderer {
     this.dirty = true;
   }
 
+  /** Launch pad cells (from the level's spawn config; empty for none). */
+  setPad(cells: readonly Cell[]): void {
+    this.pad = [...cells];
+    this.lastVersion = -1; // rebuild the floor tiles
+    this.dirty = true;
+  }
+
   /** Swap colours (theme change). */
   setPalette(p: ScenePalette): void {
     this.palette = p;
@@ -249,9 +275,9 @@ export class SceneRenderer implements Renderer {
     setVec(fu.uField!, p.field);
     setVec(fu.uFieldFar!, p.fieldFar);
     setVec(fu.uGrid!, p.gridLine);
-    setVec(fu.uRim!, p.rim);
+    setVec(fu.uRim!, p.fieldEdge);
     for (const u of [this.slabMat.uniforms, this.rimGlowMat.uniforms]) {
-      setVec(u.uRim!, p.rim);
+      setVec(u.uRim!, p.fieldEdge);
       setVec(u.uRimNear!, p.rimNear);
     }
     setVec(this.groundMat.uniforms.uGround!, p.ground);
@@ -322,7 +348,7 @@ export class SceneRenderer implements Renderer {
       this.buildDrones(s, now, crashT);
       this.solved.visible = solvedT !== null;
       if (solvedT !== null) this.solvedMat.uniforms.uAlpha!.value = Math.min(1, solvedT / 450) * (0.85 + 0.15 * Math.sin(solvedT / 260));
-      this.rimGlowMat.uniforms.uStrength!.value = 1;
+      this.rimGlowMat.uniforms.uStrength!.value = this.palette.glow ? 1 : 0;
       this.scenery.fireworks(solvedT);
     }
     this.world.visible = !!s;
@@ -429,23 +455,29 @@ export class SceneRenderer implements Renderer {
     su.uHalfZ!.value = fh / 2;
     su.uTop!.value = 0.05;
     su.uDepth!.value = SLAB + 0.05;
+    const rw = Math.max(RIM, 4 / f.k); // at least 4 px wide on big maps
     const rh = 0.06; // rim bars stand slightly proud of the floor
     const [n, sth, e, wst] = this.rimBars as [Mesh, Mesh, Mesh, Mesh];
-    n.scale.set(fw + 2 * RIM, rh, RIM);
-    n.position.set(0, rh / 2 - 0.01, -fh / 2 - RIM / 2);
-    sth.scale.set(fw + 2 * RIM, rh, RIM);
-    sth.position.set(0, rh / 2 - 0.01, fh / 2 + RIM / 2);
-    e.scale.set(RIM, rh, fh);
-    e.position.set(fw / 2 + RIM / 2, rh / 2 - 0.01, 0);
-    wst.scale.set(RIM, rh, fh);
-    wst.position.set(-fw / 2 - RIM / 2, rh / 2 - 0.01, 0);
-    const halo = 3.2 + span * 0.02;
+    n.scale.set(fw + 2 * rw, rh, rw);
+    n.position.set(0, rh / 2 - 0.01, -fh / 2 - rw / 2);
+    sth.scale.set(fw + 2 * rw, rh, rw);
+    sth.position.set(0, rh / 2 - 0.01, fh / 2 + rw / 2);
+    e.scale.set(rw, rh, fh);
+    e.position.set(fw / 2 + rw / 2, rh / 2 - 0.01, 0);
+    wst.scale.set(rw, rh, fh);
+    wst.position.set(-fw / 2 - rw / 2, rh / 2 - 0.01, 0);
+    this.slab.scale.set(fw + 2 * rw, SLAB, fh + 2 * rw);
+    const halo = 120 / f.k; // the halo fades over ~120 px whatever the map size
+    this.rimGlowMat.uniforms.uFall!.value = f.k / 22;
     this.rimGlow.scale.set(fw + 2 * halo, 1, fh + 2 * halo);
     this.rimGlow.position.y = GROUND_Y + 0.01;
-    this.rimGlowMat.uniforms.uHalf!.value = [fw / 2 + RIM, fh / 2 + RIM];
+    this.rimGlowMat.uniforms.uHalf!.value = [fw / 2 + rw, fh / 2 + rw];
     const sw = Math.min(fw * 0.62, fh * 2.2);
     this.solved.scale.set(sw, 1, sw / 4);
     this.solved.position.set(0, 0.004, 0);
+    const lod = f.k >= 16 ? "rounded" : "plain";
+    this.bodies.setGeometry(this.bodyGeom[lod]);
+    this.obstacles.setGeometry(this.blockGeom[lod]);
   }
 
   /** Per-snapshot layers: ghost tiles, crash cells, pad, obstacles. */
@@ -460,8 +492,7 @@ export class SceneRenderer implements Renderer {
       t.set("aColor", i, ...rgb);
       t.set("aFilled", i, filled);
     };
-    const pad = rgb01(p.pad).map((v) => v * 0.55) as [number, number, number];
-    for (const c of this.tl.pad) tile(c.x, c.y, pad, 0.55, 0.06);
+    for (const c of this.pad) tile(c.x, c.y, rgb01(p.pad), -1, 0.08);
     const held = heldTargets(s);
     (s.goal.targets ?? []).forEach((c, i) => tile(c.x, c.y, [c.color[0] / 255, c.color[1] / 255, c.color[2] / 255], held.has(i) ? 1 : 0));
     for (const c of s.crash ?? []) for (const q of c.cells) tile(q.x, q.y, rgb01(p.crash), 0.8, 0.04);
@@ -526,7 +557,7 @@ export class SceneRenderer implements Renderer {
       S.setTS(sh, X, 0.006, Z, 0.95, 1, 0.95);
       S.set("aColor", sh, ...shadow, d.alive ? 0.7 : 0.45);
       S.set("aRing", sh, 1, 0, 0, 1.3);
-      if (lit || isCrashed) {
+      if ((lit || isCrashed) && p.glow) {
         const glow = isCrashed ? crash : c;
         const a = isCrashed ? 0.4 + 0.5 * pulse : 0.5;
         const g = P.add();
@@ -589,10 +620,10 @@ export class SceneRenderer implements Renderer {
             for (let k = 0; k < 3; k++) {
               const a = (crashT - k * 180) / 900;
               if (a <= 0 || a >= 1) continue;
-              ring(X, y, Z, 0.8 + a * 5.2, k === 0 ? p.crash : p.solved, 1 - a, 0.12 * (1 - a) + 0.03);
+              ring(X, y, Z, 0.8 + a * 5.2, k === 0 ? p.crash : p.crash2, 1 - a, 0.12 * (1 - a) + 0.03);
             }
             const a = Math.min(1, crashT / 700);
-            const sp = rgb01(p.crashSpark);
+            const sp = rgb01(p.spark);
             for (let k = 0; k < 12; k++) {
               const ang = (k / 12) * Math.PI * 2 + 0.3;
               const r = 0.4 + a * 1.6;

@@ -141,7 +141,7 @@ export function radialMaterial(blending: Blending): ShaderMaterial {
 }
 
 /** Ghost target tiles: a neon outline in the target colour, dashed and faint while waiting, solid when held.
- *  aColor = rgb, aFilled = 0..1. */
+ *  aColor = rgb, aFilled = 0..1 (or -1: a launch pad slot). */
 export function tileMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     transparent: true,
@@ -175,7 +175,8 @@ export function tileMaterial(): ShaderMaterial {
         float glow = exp(-d * 9.0);
         float waiting = line * (0.25 + 0.75 * dash) * 0.95 + 0.07 + glow * 0.12;
         float held = line + 0.42 + glow * 0.35;
-        float a = mix(waiting, held, vFilled);
+        float pad = line + 0.04 + glow * 0.2;  // aFilled < 0: launch pad slot, a solid neon outline
+        float a = vFilled < 0.0 ? pad : mix(waiting, held, vFilled);
         gl_FragColor = vec4(vColor * a, 1.0);
       }
     `,
@@ -236,6 +237,7 @@ export function rimGlowMaterial(): ShaderMaterial {
       uRim: { value: new Vector3() },
       uRimNear: { value: new Vector3() },
       uStrength: { value: 1 },
+      uFall: { value: 1.6 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vXZ;
@@ -250,11 +252,12 @@ export function rimGlowMaterial(): ShaderMaterial {
       uniform vec3 uRim;
       uniform vec3 uRimNear;
       uniform float uStrength;
+      uniform float uFall;
       varying vec2 vXZ;
       void main() {
         vec2 q = abs(vXZ) - uHalf;
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); // signed distance to the rectangle
-        float a = d > 0.0 ? exp(-d * 1.6) * 0.55 : 0.0;
+        float a = d > 0.0 ? exp(-d * uFall) * 0.55 : 0.0;
         vec3 c = mix(uRim, uRimNear, smoothstep(-uHalf.y, uHalf.y, vXZ.y));
         gl_FragColor = vec4(c * a * uStrength, 1.0);
       }

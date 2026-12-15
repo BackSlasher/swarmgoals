@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { paletteFromTheme, NEON_NIGHT, rgb01 } from "./palette";
-import { ease, heldTargets, neighboursOf, padCells, SnapshotTimeline } from "./timeline";
+import { ease, heldTargets, neighboursOf, padCells, padFromSpawn, SnapshotTimeline } from "./timeline";
 
 function drone(id: number, x: number, y: number, led: [number, number, number] = [0, 0, 0]): DroneSnapshot {
   return { id, x, y, mdx: 0, mdy: 0, idx: 0, idy: 0, led, status: "", alive: true, lastError: null };
@@ -89,11 +89,10 @@ describe("launch pad", () => {
     expect(padCells([])).toEqual([]);
   });
 
-  it("is kept through the run and recomputed at tick 0", () => {
-    const tl = new SnapshotTimeline();
-    tl.push(snap(0, [drone(1, 1, 0), drone(2, 2, 0)]), 0, 10);
-    tl.push(snap(1, [drone(1, 1, 1), drone(2, 2, 0)]), 10, 10);
-    expect(tl.pad).toHaveLength(2);
+  it("comes from fixed spawn cells only", () => {
+    expect(padFromSpawn({ mode: "fixed", cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }] })).toHaveLength(2);
+    expect(padFromSpawn({ mode: "random_in_zone", zones: [{ x: 0, y: 0, w: 4, h: 1 }] })).toEqual([]);
+    expect(padFromSpawn(undefined)).toEqual([]);
   });
 });
 
@@ -117,12 +116,19 @@ describe("targets and neighbours", () => {
 
 describe("palette adapter", () => {
   it("takes a theme's hex colours over the neon defaults and ignores the rest", () => {
-    const p = paletteFromTheme({ field: "#101010", shadow: "nope", link: "#ABCDEF", extra: 3 });
+    const p = paletteFromTheme({ field: "#101010", shadow: "nope", link: "#ABCDEF", fieldEdge: "#FF6AD5", glow: false });
     expect(p.field).toBe("#101010");
-    expect(p.link).toBe("#ABCDEF");
+    expect(p.link).toBe("#abcdef");
+    expect(p.fieldEdge).toBe("#ff6ad5");
     expect(p.shadow).toBe(NEON_NIGHT.shadow);
-    expect(p.rim).toBe(NEON_NIGHT.rim);
+    expect(p.skyTop).toBe(NEON_NIGHT.skyTop);
+    expect(p.glow).toBe(false);
     expect(paletteFromTheme(null)).toEqual(NEON_NIGHT);
+  });
+
+  it("flattens a translucent colour (grid lines over the field)", () => {
+    const p = paletteFromTheme({ field: "#000000", gridLine: "#ffffff80" });
+    expect(p.gridLine).toBe("#808080");
   });
 
   it("converts hex to 0..1 rgb", () => {

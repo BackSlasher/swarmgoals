@@ -2,7 +2,7 @@
 // drawn when it arrived (so glides chain smoothly), and the crash / solved
 // effect clocks. Same semantics as the 2D renderer. Pure: no DOM, no WebGL.
 
-import type { DroneSnapshot, WorldSnapshot } from "../../engine/types";
+import type { DroneSnapshot, SpawnConfig, WorldSnapshot } from "../../engine/types";
 
 export interface Pos {
   x: number;
@@ -24,9 +24,6 @@ export class SnapshotTimeline {
   crashFx: { key: string; start: number; drones: Set<number> } | null = null;
   /** Goal reached: start time of the celebration. */
   solvedFx: { key: string; start: number } | null = null;
-  /** Launch pad cells (the strip the drones started on), when they started in one row. */
-  pad: Pos[] = [];
-  private padKey = "";
   /** Bumped on every push, so the renderer knows to rebuild static layers. */
   version = 0;
 
@@ -46,7 +43,6 @@ export class SnapshotTimeline {
       const key = `${o.tick}:${snap.width}x${snap.height}`;
       if (this.solvedFx?.key !== key) this.solvedFx = { key, start: now };
     } else this.solvedFx = null;
-    this.updatePad(snap);
     this.arrivedAt = now;
     this.glideMs = Math.max(1, glideMs);
     this.version++;
@@ -64,20 +60,18 @@ export class SnapshotTimeline {
   gliding(now: number): boolean {
     return this.prevPos.size > 0 && now - this.arrivedAt < this.glideMs;
   }
-
-  /** The pad: at tick 0, if every drone sits in one row, that row's span [min x .. max x]. Kept for the same world. */
-  private updatePad(s: WorldSnapshot): void {
-    const key = `${s.width}x${s.height}:${s.drones.length}`;
-    if (s.tick !== 0) {
-      if (key !== this.padKey) this.pad = [];
-      return;
-    }
-    this.padKey = key;
-    this.pad = padCells(s.drones);
-  }
 }
 
-/** The launch pad strip for tick-0 drone positions: one row from the leftmost to the rightmost drone, or none. */
+/**
+ * The launch pad for a level's spawn: with fixed spawn cells all in one row,
+ * that row from the leftmost to the rightmost cell; otherwise (random zones,
+ * scattered cells) no pad. Snapshots don't carry the pad, so it comes from the config.
+ */
+export function padFromSpawn(spawn: SpawnConfig | undefined): Pos[] {
+  return spawn?.mode === "fixed" ? padCells(spawn.cells) : [];
+}
+
+/** One row of cells from the leftmost to the rightmost of `drones`, if they all share a row and are not scattered; else none. */
 export function padCells(drones: readonly { x: number; y: number }[]): Pos[] {
   if (drones.length === 0) return [];
   const y = drones[0]!.y;

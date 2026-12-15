@@ -5,6 +5,15 @@ import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter } from "three";
 
 const FONT_STACK = `"Fredoka", "Outfit", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif`;
 
+/** Resolves when the display font has loaded (or right away if there is none to load). */
+export async function displayFontReady(): Promise<void> {
+  try {
+    await Promise.all([document.fonts.load(`800 100px ${FONT_STACK}`, "0123456789"), document.fonts.load(`900 100px ${FONT_STACK}`, "SOLVED!")]);
+  } catch {
+    /* no font loading API: keep the fallback glyphs */
+  }
+}
+
 /** Ten glyphs 0-9 side by side, white on transparent (only alpha is used). */
 export function digitAtlas(): CanvasTexture {
   const cw = 96;

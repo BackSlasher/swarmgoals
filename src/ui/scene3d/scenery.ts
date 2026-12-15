@@ -138,14 +138,15 @@ export class Scenery {
     this.bulbs.end();
 
     // fireworks positions for the solved celebration
+    // over the ground beside the field and low in the sky (the toasts cover the top middle)
     this.fw = [
-      { x: W * 0.26, y: horizonY * 0.5, color: p.success, delay: 0, r: 80 * s },
-      { x: W * 0.72, y: horizonY * 0.45, color: p.bulbs[1]!, delay: 300, r: 90 * s },
-      { x: W * 0.5, y: horizonY * 0.35, color: p.solved, delay: 650, r: 70 * s },
-      { x: W * 0.09, y: H * 0.55, color: p.solved, delay: 900, r: 70 * s },
-      { x: W * 0.92, y: H * 0.7, color: p.success, delay: 1150, r: 70 * s },
-      { x: W * 0.12, y: H * 0.85, color: p.bulbs[0]!, delay: 1500, r: 60 * s },
+      { x: W * 0.09, y: H * 0.42, color: p.success, delay: 0, r: 80 * s },
+      { x: W * 0.92, y: H * 0.36, color: p.bulbs[1]!, delay: 250, r: 90 * s },
+      { x: W * 0.9, y: H * 0.78, color: p.solved, delay: 550, r: 75 * s },
+      { x: W * 0.1, y: H * 0.8, color: p.bulbs[0]!, delay: 800, r: 75 * s },
+      { x: W * 0.5, y: horizonY * 0.62, color: p.solved, delay: 1100, r: 70 * s },
     ];
+
   }
 
   /** Fireworks `t` ms into the celebration; false once they are over. */

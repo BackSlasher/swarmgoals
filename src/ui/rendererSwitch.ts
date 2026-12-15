@@ -6,9 +6,11 @@
 // transparent while the 3D canvas underneath is shown, so main.ts's click
 // handler works for either; hit-testing goes to the active renderer.
 
+import "./scene3d/scene3d.css";
 import type { Cell, WorldSnapshot } from "../engine/types";
 import type { Renderer } from "./rendererApi";
 import { GridRenderer } from "./renderer";
+import type { ScenePalette3D } from "./scene3d/palette";
 import type { SceneRenderer } from "./scene3d/SceneRenderer";
 
 export type ViewMode = "3d" | "2d";
@@ -39,7 +41,8 @@ export class RendererSwitch implements Renderer {
   private failed = false;
   private loading: Promise<boolean> | null = null;
   private last: { snap: WorldSnapshot; glideMs: number } | null = null;
-  private first: WorldSnapshot | null = null;
+  private pad: Cell[] = [];
+  private palette: ScenePalette3D | null = null;
   private readonly button: HTMLButtonElement;
   private _selected: number | null = null;
   private _paused: number | null = null;
@@ -147,16 +150,14 @@ export class RendererSwitch implements Renderer {
     r.pausedDrone = this._paused;
     r.showLinks = this._links;
     r.insets = this._insets;
-    const now = performance.now();
-    // Replay the world's first snapshot (it marks the launch pad), then the current one.
-    if (this.first && this.last && this.first !== this.last.snap && this.first.width === this.last.snap.width) r.push(this.first, now, 1);
-    if (this.last) r.push(this.last.snap, now, 1);
+    r.setPad(this.pad);
+    if (this.palette) r.setPalette(this.palette);
+    if (this.last) r.push(this.last.snap, performance.now(), 1);
   }
 
   // ------------------------------------------------------------ Renderer
 
   push(snap: WorldSnapshot, now: number, glideMs: number): void {
-    if (snap.tick === 0) this.first = snap;
     this.last = { snap, glideMs };
     this.r2.push(snap, now, glideMs);
     this.r3?.push(snap, now, glideMs);
@@ -173,6 +174,22 @@ export class RendererSwitch implements Renderer {
 
   droneAt(px: number, py: number): number | null {
     return this.active.droneAt(px, py);
+  }
+
+  /**
+   * Scene colours for the 3D view. To follow the theme module:
+   *   renderer.setPalette(paletteFromTheme(currentTheme().scene));
+   *   onThemeChange((t) => renderer.setPalette(paletteFromTheme(t.scene)));
+   */
+  setPalette(p: ScenePalette3D): void {
+    this.palette = p;
+    this.r3?.setPalette(p);
+  }
+
+  /** Launch pad cells for the loaded world (the 3D view draws them; snapshots don't carry them). */
+  setPad(cells: readonly Cell[]): void {
+    this.pad = [...cells];
+    this.r3?.setPad(this.pad);
   }
 
   /** The 2D layout (tests use it to find cells on the 2D canvas). */

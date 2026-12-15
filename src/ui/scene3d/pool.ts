@@ -12,7 +12,7 @@ export class InstancePool {
 
   constructor(
     private readonly parent: Object3D,
-    private readonly geometry: BufferGeometry,
+    private geometry: BufferGeometry,
     private readonly material: Material,
     private readonly spec: Record<string, number>,
     cap = 64,
@@ -37,6 +37,21 @@ export class InstancePool {
     m.count = 0;
     this.parent.add(m);
     return m;
+  }
+
+  /** Use another geometry for every instance (level of detail). Keeps the instances. */
+  setGeometry(g: BufferGeometry): void {
+    if (g === this.geometry) return;
+    this.geometry = g;
+    const old = this.mesh;
+    const oldAttrs = this.attrs;
+    this.attrs = {};
+    this.mesh = this.build(this.cap);
+    this.mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+    for (const k of Object.keys(oldAttrs)) (this.attrs[k]!.array as Float32Array).set(oldAttrs[k]!.array as Float32Array);
+    this.mesh.count = old.count;
+    this.parent.remove(old);
+    old.geometry.dispose();
   }
 
   begin(): void {

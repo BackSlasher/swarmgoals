@@ -159,50 +159,54 @@ test.describe("3D view", () => {
     await shot("3d-gather-500-start");
     await page.locator("#run").click();
     await page.waitForFunction(() => window.swarm.state.snap?.tick >= 3, null, { timeout: 60_000 });
-    const perf = await page.evaluate(async () => {
-      const r = window.swarm.renderer.r3;
-      r.forceContinuous = true;
-      const s0 = { ...r.stats };
-      const times = [];
-      await new Promise((done) => {
-        let last = performance.now();
-        const t0 = last;
-        const tick = (now) => {
-          times.push(now - last);
-          last = now;
-          if (now - t0 < 4000) requestAnimationFrame(tick);
-          else done();
+    const measure = () =>
+      page.evaluate(async () => {
+        const r = window.swarm.renderer.r3;
+        r.forceContinuous = true;
+        const s0 = { ...r.stats };
+        const times = [];
+        await new Promise((done) => {
+          let last = performance.now();
+          const t0 = last;
+          const tick = (now) => {
+            times.push(now - last);
+            last = now;
+            if (now - t0 < 4000) requestAnimationFrame(tick);
+            else done();
+          };
+          requestAnimationFrame(tick);
+        });
+        r.forceContinuous = false;
+        const s1 = { ...r.stats };
+        times.sort((a, b) => a - b);
+        const mean = times.reduce((a, b) => a + b, 0) / times.length;
+        const c = document.querySelector("canvas.view3d");
+        const g = c.getContext("webgl2");
+        const ext = g?.getExtension("WEBGL_debug_renderer_info");
+        return {
+          drones: window.swarm.state.snap.drones.length,
+          runState: window.swarm.state.runState,
+          tick: window.swarm.state.snap.tick,
+          frames: times.length,
+          fps: +(1000 / mean).toFixed(1),
+          frameMsMean: +mean.toFixed(1),
+          frameMsP50: +times[Math.floor(times.length / 2)].toFixed(1),
+          frameMsP95: +times[Math.floor(times.length * 0.95)].toFixed(1),
+          rendered: s1.rendered - s0.rendered,
+          cpuMsAvg: +s1.avgMs.toFixed(2),
+          cellPx: +r.cellPx.toFixed(2),
+          canvas: `${c.width}x${c.height}`,
+          gl: ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "unknown",
         };
-        requestAnimationFrame(tick);
       });
-      r.forceContinuous = false;
-      const s1 = { ...r.stats };
-      times.sort((a, b) => a - b);
-      const mean = times.reduce((a, b) => a + b, 0) / times.length;
-      return {
-        drones: window.swarm.state.snap.drones.length,
-        tick: window.swarm.state.snap.tick,
-        frames: times.length,
-        fps: 1000 / mean,
-        frameMsMean: mean,
-        frameMsP50: times[Math.floor(times.length / 2)],
-        frameMsP95: times[Math.floor(times.length * 0.95)],
-        rendered: s1.rendered - s0.rendered,
-        cpuMsAvg: s1.avgMs,
-        cellPx: r.cellPx,
-        dpr: devicePixelRatio,
-        gl: (() => {
-          const c = document.querySelector("canvas.view3d");
-          const g = c.getContext("webgl2");
-          const ext = g?.getExtension("WEBGL_debug_renderer_info");
-          return ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "unknown";
-        })(),
-      };
-    });
+    const running = await measure();
+    await page.locator("#pause").click();
+    await page.waitForFunction(() => window.swarm.state.runState === "paused");
+    const paused = await measure();
+    const perf = { running, paused };
     console.log(`GATHER500 ${JSON.stringify(perf)}`);
     test.info().annotations.push({ type: "gather-500 perf", description: JSON.stringify(perf) });
-    expect(perf.drones).toBe(500);
-    await page.locator("#pause").click();
+    expect(running.drones).toBe(500);
     await page.waitForTimeout(300);
     await shot("3d-gather-500-running");
   });

@@ -24,6 +24,7 @@ import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel, scoreLine } from "./ui/levelpanel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
+import { padFromSpawn } from "./ui/scene3d/timeline";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
 import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
 import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport";
@@ -620,6 +621,7 @@ function load(): void {
   renderer.pausedDrone = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
+  renderer.setPad(padFromSpawn(test.spawn ?? cfg.spawn));
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });
