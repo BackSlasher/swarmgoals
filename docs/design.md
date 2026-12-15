@@ -96,7 +96,7 @@ Each level sets a spawn mode:
 | Isolation | One `lua_State` per robot |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
 | World model | **Integer grid** for every chassis. Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
-| Rendering | Canvas 2D first; Three.js with instanced, flat- or cel-shaded low-poly meshes later |
+| Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed, slightly tilted orthographic camera, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. |
 | Build tooling | The Lua-to-wasm build runs Emscripten in a **podman** container (`emscripten/emsdk`), since nothing is installed on the host. Any other missing tool also goes in podman. Node, npm and bun are on the host. |
 | Web tooling | Vite, TypeScript and Vitest |
 
