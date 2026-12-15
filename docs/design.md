@@ -212,12 +212,13 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
   - Lua patterns can use CPU without counting instructions; this needs a patch to `lstrlib.c`.
   - Not yet tested in Firefox or Safari.
   - The glue reads and writes some Lua internals to work around two hook-yield problems in 5.4.9; see `native/swarm_lua.c`.
-- **Spike decisions awaiting review:**
-  - Drone ids start at 1.
-  - Fried drones appear in `neighbors()`, with empty data.
-  - In yield budget mode, a pending move applies on the tick `step()` completes.
-  - `random_in_zone` spawns have an opt-in `connected` flag that redraws them deterministically until the swarm starts comm-connected.
-  - The sandbox removes `warn`, `utf8` and `string.dump`, and `setmetatable` rejects `__gc`.
+- **Spike decisions:**
+  - Drone ids start at 1 (confirmed).
+  - Fried drones appear in `neighbors()`, with empty data. A fried drone is not a crash: it stays in its cell as an obstacle and the run continues. It must stay visible, or a crash into it could not be avoided using local information.
+  - Still awaiting review:
+    - In yield budget mode, a pending move applies on the tick `step()` completes.
+    - `random_in_zone` spawns have an opt-in `connected` flag that redraws them deterministically until the swarm starts comm-connected.
+    - The sandbox removes `warn`, `utf8` and `string.dump`, and `setmetatable` rejects `__gc`.
 
 ### M2
 A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
