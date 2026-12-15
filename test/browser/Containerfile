@@ -1,0 +1,6 @@
+# Browser smoke-test image: the pinned Playwright image (Chromium + Node) plus
+# the matching @playwright/test package. Built and tagged by
+# scripts/browser-smoke.sh; bump both versions together.
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
+WORKDIR /harness
+RUN npm init -y >/dev/null && npm install --no-audit --no-fund @playwright/test@1.66.0

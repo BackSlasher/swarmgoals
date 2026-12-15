@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "bench": "bun bench/tick.ts"
+    "bench": "bun bench/tick.ts",
+    "smoke": "scripts/browser-smoke.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
