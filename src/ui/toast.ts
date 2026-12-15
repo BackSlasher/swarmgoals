@@ -1,6 +1,10 @@
 // Toasts: short notices stacked over the viewport (crash, Solved!, unknown
 // level...). A toast with an `id` replaces any toast with the same id, so a
 // caller can update one in place ("Verifying..." -> "Solved!"). Plain DOM.
+// Crash and success toasts get a small kicker line above the title in the
+// theme's words ("Lights out", "Showtime"); the title keeps the plain words.
+
+import { currentTheme } from "./theme/index";
 
 export interface ToastAction {
   label: string;
@@ -13,6 +17,8 @@ export interface ToastOptions {
   id?: string;
   kind?: "info" | "success" | "failure" | "crash";
   title: string;
+  /** Small line above the title. Default: the theme's kicker for crash and success toasts; null for none. */
+  kicker?: string | null;
   body?: string | Node;
   actions?: ToastAction[];
   /** Auto-dismiss after this many ms (default: stays until closed or replaced). */
@@ -52,6 +58,9 @@ export class Toasts {
       x.onclick = handle.close;
       el.append(x);
     }
+    const words = currentTheme().words;
+    const kicker = o.kicker !== undefined ? o.kicker : o.kind === "crash" ? words.crashKicker : o.kind === "success" ? words.solvedKicker : null;
+    if (kicker) el.append(Object.assign(document.createElement("div"), { className: "toast-kicker", textContent: kicker }));
     el.append(Object.assign(document.createElement("div"), { className: "toast-title", textContent: o.title }));
     const body = document.createElement("div");
     body.className = "toast-body";

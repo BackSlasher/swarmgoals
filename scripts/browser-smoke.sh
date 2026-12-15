@@ -5,7 +5,8 @@
 #
 # Builds dist/ on the host (vite build), then runs Playwright + headless Chromium
 # in a throwaway podman container: dist/ is mounted read-only and served inside
-# the container on its own loopback (no host ports, --network none). Results go
+# the container on its own loopback (no host ports, --network none). The level
+# solutions (src/levels/solutions) are mounted read-only at /harness/solutions. Results go
 # to $SMOKE_OUT (default /tmp/swarmgoals-smoke): results.json, screenshots/,
 # test-results/ (traces of failed tests). Exits non-zero if any check fails.
 # Extra args go to `playwright test`, e.g. `-g "debug report"`.
@@ -42,6 +43,7 @@ status=0
 podman run --rm --name "$NAME" --init --network none --shm-size=1g \
   -v "$ROOT/dist:/app:ro,Z" \
   -v "$ROOT/test/browser:/harness/tests:ro,Z" \
+  -v "$ROOT/src/levels/solutions:/harness/solutions:ro,Z" \
   -v "$OUT:/out:Z" \
   -e SMOKE_OUT=/out -e CI=1 \
   -w /harness \

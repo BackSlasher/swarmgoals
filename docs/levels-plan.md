@@ -886,6 +886,8 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 
 Each has a suggested default; the plan above assumes the defaults.
 
+**Designer review (2026-12-15):** the level progression is accepted. Question 4 is decided: 8-way moves arrive in Act 3 (3-1). The rest are still open and get re-explained more simply.
+
 1. **How should 1-2 force "take turns"?** Binding assignment (lanterns; a small goal feature) or an archway that every drone must queue through (no engine work, different picture). *Default: lanterns.* The existing level, plan and reference survive unchanged, and "this file is final" is a good joke to keep.
 2. **Is a time limit an acceptable way to force a lesson?** 1-6 (curfew) and 1-8 (licence) rule out the slow-but-safe solution only through `maxTicks`. That is honest in the fiction, but it means a number in a JSON file carries the lesson, and it has to be tuned against real solutions. The alternative for 1-8 is an external cue that only some drones can hear (a transmitting fixture, roadmap item 13, pulled forward), which forces relaying with no time limit but changes the lesson from "agree" to "pass it on". *Default: time limits, tuned so the reference finishes with at least 25% to spare.*
 3. **What is a booting drone to its neighbours?** Listed in `neighbors()` with empty data (proposed: simple, and the current 1-8 reference passes as it stands), or absent until it boots (purer, but then "everyone" can only be known by counting against the plan, which makes 1-8 noticeably harder). *Default: listed, with `booting = true`.*

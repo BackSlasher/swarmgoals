@@ -39,6 +39,11 @@ async function clickCanvas(page, x, y) {
 }
 
 test.describe("y-up orientation", () => {
+  // These checks read pixels of the 2D schematic canvas: start in the 2D view.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("swarmgoals.ui.v1", JSON.stringify({ view: "2d" })));
+  });
+
   test("First light: drones start on the bottom row, the chevron lies above them", async ({ page, openApp, shot }) => {
     await openApp("first-light");
     await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("first-light");
@@ -113,7 +118,7 @@ test.describe("y-up orientation", () => {
     const g = await geometry(page);
     const l = g.layout;
     // Walls are drawn at their cells: wall (14, 0) sits on the bottom row.
-    const wallColour = [0x4b, 0x55, 0x63];
+    const wallColour = [0x4a, 0x3a, 0x86]; // scene.obstacle of the neon-night theme (src/ui/theme/neonNight.ts)
     const bottomWall = g.obstacles.find((o) => Math.abs(o.y - (l.oy + (l.height - 0.5) * l.cell)) < 1e-6);
     expect(bottomWall, "a wall cell on row 0 is drawn on the bottom row").toBeDefined();
     for (const o of g.obstacles) expect(await pixel(page, o.x, o.y)).toEqual(wallColour);

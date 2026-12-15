@@ -12,9 +12,11 @@ export interface UiPrefs {
   /** Last route hash in each mode, for the mode switch. */
   lastCampaign: string | null;
   lastSandbox: string | null;
+  /** Field view: the 3D scene (default) or the 2D schematic. */
+  view: "3d" | "2d";
 }
 
-const DEFAULTS: UiPrefs = { sideWidth: null, collapsed: {}, lastCampaign: null, lastSandbox: null };
+const DEFAULTS: UiPrefs = { sideWidth: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d" };
 
 export class UiPrefsStore {
   constructor(private readonly store: JsonStore = appStore()) {}
@@ -27,6 +29,7 @@ export class UiPrefsStore {
       collapsed: raw.collapsed && typeof raw.collapsed === "object" ? { ...raw.collapsed } : {},
       lastCampaign: typeof raw.lastCampaign === "string" ? raw.lastCampaign : null,
       lastSandbox: typeof raw.lastSandbox === "string" ? raw.lastSandbox : null,
+      view: raw.view === "2d" ? "2d" : "3d",
     };
   }
 

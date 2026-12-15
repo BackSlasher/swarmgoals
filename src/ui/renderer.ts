@@ -5,8 +5,26 @@
 // grows forward, away from the viewer. Row 0 (the launch pad in Act 1) is the
 // near edge, so it is drawn at the bottom and y increases upwards on screen,
 // for every level.
+//
+// This is the "schematic" view. Every colour comes from the theme's scene
+// palette (currentTheme().scene, src/ui/theme/): a dark field with a faint
+// grid, LEDs as glowing rounded squares, target tiles as dashed outlines in
+// their colour (solid once a matching drone holds them), a neon crash burst.
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
+import type { Renderer } from "./rendererApi";
+import { currentTheme, type ScenePalette } from "./theme/index";
+
+/** "#rrggbb" (or "#rrggbbaa") with its alpha replaced by `a` (0..1), as rgba(). */
+export function withAlpha(hex: string, a: number): string {
+  const h = hex.replace("#", "");
+  const n = (i: number) => parseInt(h.slice(i, i + 2), 16);
+  return `rgba(${n(0)},${n(2)},${n(4)},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+}
+
+const rgb = (c: readonly number[], a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+/** Perceived brightness 0..255 of an LED colour. */
+const brightness = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
 
 /** Where the grid sits on the canvas (CSS px): cell size, top-left corner, size in cells. */
 export interface GridLayout {
@@ -30,7 +48,7 @@ export function cellAt(px: number, py: number, l: GridLayout): { x: number; y: n
   return { x, y };
 }
 
-export class GridRenderer {
+export class GridRenderer implements Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private cur: WorldSnapshot | null = null;
   private arrivedAt = 0;
@@ -62,10 +80,38 @@ export class GridRenderer {
     return { cell: this.cell, ox: this.ox, oy: this.oy, width: this.cur?.width ?? 0, height: this.rows };
   }
 
+  /** Honour prefers-reduced-motion: no pulsing or expanding rings, a steady crash marker instead. */
+  private readonly reducedMotion: MediaQueryList | null;
+
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("no 2d context");
     this.ctx = ctx;
+    this.reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  }
+
+  private get still(): boolean {
+    return this.reducedMotion?.matches ?? false;
+  }
+
+  /** A soft glow around what is drawn next (off when the palette has glow off or cells are tiny). */
+  private glow(color: string, blur: number): void {
+    const pal = currentTheme().scene;
+    if (!pal.glow || this.cell < 8) return;
+    this.ctx.shadowColor = color;
+    this.ctx.shadowBlur = blur;
+  }
+
+  private noGlow(): void {
+    this.ctx.shadowBlur = 0;
+    this.ctx.shadowColor = "transparent";
+  }
+
+  private rr(x: number, y: number, w: number, h: number, r: number): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+    else ctx.rect(x, y, w, h);
   }
 
   /** Feed a new snapshot. `glideMs` is how long to interpolate towards it. */
@@ -116,6 +162,7 @@ export class GridRenderer {
     cell: number,
   ): void {
     const { ctx, ox } = this;
+    const pal = currentTheme().scene;
     const sel = this.selected;
     if (sel !== null && pos.has(sel)) {
       const nbs: number[] = [];
@@ -126,7 +173,7 @@ export class GridRenderer {
       // Highlight the neighbours themselves (no lines): a tinted fill plus a clear outline.
       if (this.showLinks) {
         const [sx, sy] = center(sel);
-        ctx.strokeStyle = "rgba(120,190,255,0.85)";
+        ctx.strokeStyle = withAlpha(pal.link, 0.85);
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         for (const id of nbs) {
@@ -136,26 +183,34 @@ export class GridRenderer {
         }
         ctx.stroke();
       }
-      const w = Math.max(2, Math.round(cell * 0.08));
+      const w = Math.max(1.5, Math.round(cell * 0.05));
       for (const id of nbs) {
         const p = pos.get(id);
         if (!p) continue;
         const x = ox + p.x * cell;
         const y = this.rowTop(p.y);
-        ctx.fillStyle = "rgba(120,190,255,0.18)";
-        ctx.fillRect(x, y, cell, cell);
-        ctx.strokeStyle = "rgba(120,190,255,0.95)";
+        ctx.fillStyle = withAlpha(pal.link, 0.12);
+        this.rr(x, y, cell, cell, cell * 0.22);
+        ctx.fill();
+        ctx.strokeStyle = withAlpha(pal.link, 0.9);
         ctx.lineWidth = w;
-        ctx.strokeRect(x + w / 2, y + w / 2, cell - w, cell - w);
+        this.glow(pal.link, 5);
+        this.rr(x + w / 2, y + w / 2, cell - w, cell - w, cell * 0.2);
+        ctx.stroke();
+        this.noGlow();
       }
     }
     const pd = this.pausedDrone;
     if (pd !== null && pos.has(pd)) {
       const p = pos.get(pd)!;
-      ctx.strokeStyle = "#f0b72f";
+      ctx.strokeStyle = pal.paused;
       ctx.lineWidth = 2.5;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(ox + p.x * cell - 3, this.rowTop(p.y) - 3, cell + 6, cell + 6);
+      ctx.setLineDash([5, 4]);
+      ctx.lineCap = "round";
+      this.glow(pal.paused, 8);
+      this.rr(ox + p.x * cell - 3, this.rowTop(p.y) - 3, cell + 6, cell + 6, cell * 0.28);
+      ctx.stroke();
+      this.noGlow();
       ctx.setLineDash([]);
     }
   }
@@ -170,7 +225,8 @@ export class GridRenderer {
       canvas.height = Math.round(cssH * dpr);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#0d1117";
+    const pal = currentTheme().scene;
+    ctx.fillStyle = pal.background;
     ctx.fillRect(0, 0, cssW, cssH);
     const s = this.cur;
     if (!s) return;
@@ -187,11 +243,20 @@ export class GridRenderer {
     const { ox, oy } = this;
     const top = (y: number) => this.rowTop(y);
 
-    // board + grid
-    ctx.fillStyle = "#161b22";
-    ctx.fillRect(ox, oy, cell * s.width, cell * s.height);
+    // board: the field with a neon rim, then the grid
+    const bw = cell * s.width;
+    const bh = cell * s.height;
+    const rim = Math.max(3, Math.min(10, cell * 0.25));
+    ctx.strokeStyle = pal.fieldEdge;
+    ctx.lineWidth = 2;
+    this.glow(pal.fieldEdge, 14);
+    this.rr(ox - rim, oy - rim, bw + 2 * rim, bh + 2 * rim, rim * 1.6);
+    ctx.stroke();
+    this.noGlow();
+    ctx.fillStyle = pal.field;
+    ctx.fill();
     if (cell >= 8) {
-      ctx.strokeStyle = "rgba(255,255,255,0.05)";
+      ctx.strokeStyle = pal.gridLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = 0; x <= s.width; x++) {
@@ -206,21 +271,28 @@ export class GridRenderer {
     }
 
     // obstacles
-    ctx.fillStyle = "#4b5563";
-    for (let i = 0; i < s.obstacles.length; i += 2) ctx.fillRect(ox + s.obstacles[i]! * cell, top(s.obstacles[i + 1]!), cell, cell);
+    ctx.fillStyle = pal.obstacle;
+    const oi = Math.max(1, cell * 0.06);
+    for (let i = 0; i < s.obstacles.length; i += 2) {
+      this.rr(ox + s.obstacles[i]! * cell + oi, top(s.obstacles[i + 1]!) + oi, cell - 2 * oi, cell - 2 * oi, cell * 0.18);
+      ctx.fill();
+    }
 
     // the goal's ghost pixels and frame
-    this.drawGoal(s, top);
+    this.drawGoal(s, top, pal);
 
     // crash cells
     if (s.crash) {
-      ctx.fillStyle = "rgba(255,40,40,0.35)";
-      ctx.strokeStyle = "#ff3b3b";
+      ctx.fillStyle = withAlpha(pal.crash, 0.25);
+      ctx.strokeStyle = pal.crash;
       ctx.lineWidth = 2;
       for (const c of s.crash) {
         for (const p of c.cells) {
-          ctx.fillRect(ox + p.x * cell, top(p.y), cell, cell);
-          ctx.strokeRect(ox + p.x * cell + 1, top(p.y) + 1, cell - 2, cell - 2);
+          this.rr(ox + p.x * cell + 1, top(p.y) + 1, cell - 2, cell - 2, cell * 0.18);
+          ctx.fill();
+          this.glow(pal.crash, 10);
+          ctx.stroke();
+          this.noGlow();
         }
       }
     }
@@ -234,7 +306,7 @@ export class GridRenderer {
 
     // comm links (off by default: too busy; the selected drone's neighbours are highlighted instead)
     if (this.showLinks) {
-    ctx.strokeStyle = "rgba(120,170,255,0.12)";
+    ctx.strokeStyle = withAlpha(pal.link, 0.22);
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 0; i < s.links.length; i += 2) {
@@ -246,49 +318,69 @@ export class GridRenderer {
     ctx.stroke();
     }
 
-    // drones
+    // drones: LEDs as glowing rounded squares; dark bodies when the LED is off
     const pad = Math.max(1, Math.floor(cell * 0.12));
+    const r = cell * 0.2;
     for (const d of s.drones) {
       const p = pos.get(d.id)!;
       const x = ox + p.x * cell + pad;
       const y = top(p.y) + pad;
       const w = cell - 2 * pad;
       const crashed = this.crashFx?.drones.has(d.id) ?? false;
+      const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
+      this.rr(x, y, w, w, r);
       if (crashed) {
-        const pulse = 0.55 + 0.45 * Math.sin((now - this.crashFx!.start) / 140);
-        ctx.fillStyle = `rgba(255,${Math.round(40 + 40 * pulse)},${Math.round(40 + 30 * pulse)},${(0.65 + 0.35 * pulse).toFixed(3)})`;
-      } else if (d.alive) {
-        const [r, g, b] = d.led;
-        ctx.fillStyle = r + g + b < 30 ? "#30363d" : `rgb(${r},${g},${b})`;
-      } else {
-        ctx.fillStyle = "#555";
-      }
-      ctx.fillRect(x, y, w, w);
-      if (crashed) {
-        ctx.strokeStyle = "#ff3b3b";
+        const pulse = this.still ? 1 : 0.55 + 0.45 * Math.sin((now - this.crashFx!.start) / 140);
+        ctx.fillStyle = withAlpha(pal.crash, 0.55 + 0.45 * pulse);
+        this.glow(pal.crash, 6 + 10 * pulse);
+        ctx.fill();
+        this.noGlow();
+        ctx.strokeStyle = pal.crash;
         ctx.lineWidth = 2;
-        ctx.strokeRect(x - 1, y - 1, w + 2, w + 2);
+        this.rr(x - 1, y - 1, w + 2, w + 2, r + 1);
+        ctx.stroke();
+      } else if (lit) {
+        ctx.fillStyle = rgb(d.led);
+        this.glow(rgb(d.led, 0.85), Math.max(6, cell * 0.45));
+        ctx.fill();
+        this.noGlow();
+        // a soft highlight along the top edge, jelly-cube style
+        if (w >= 12) {
+          ctx.fillStyle = "rgba(255,255,255,0.28)";
+          this.rr(x + w * 0.14, y + w * 0.12, w * 0.4, Math.max(2, w * 0.12), w * 0.06);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = d.alive ? pal.droneBody : pal.droneDead;
+        ctx.fill();
+        ctx.strokeStyle = d.alive ? pal.droneEdge : withAlpha(pal.droneEdge, 0.5);
+        ctx.lineWidth = 1.5;
+        this.rr(x + 0.75, y + 0.75, w - 1.5, w - 1.5, r);
+        ctx.stroke();
       }
       if (!d.alive && w >= 6) {
-        ctx.strokeStyle = "#222";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = pal.shadow;
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
         ctx.beginPath();
-        ctx.moveTo(x + 2, y + 2);
-        ctx.lineTo(x + w - 2, y + w - 2);
-        ctx.moveTo(x + w - 2, y + 2);
-        ctx.lineTo(x + 2, y + w - 2);
+        ctx.moveTo(x + w * 0.25, y + w * 0.25);
+        ctx.lineTo(x + w * 0.75, y + w * 0.75);
+        ctx.moveTo(x + w * 0.75, y + w * 0.25);
+        ctx.lineTo(x + w * 0.25, y + w * 0.75);
         ctx.stroke();
       }
       if (d.lastError && d.alive && d.lastError.tick === s.tick) {
-        ctx.strokeStyle = "#f0b72f";
+        ctx.strokeStyle = pal.paused;
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(x - 1, y - 1, w + 2, w + 2);
+        this.rr(x - 1.5, y - 1.5, w + 3, w + 3, r + 1.5);
+        ctx.stroke();
       }
       // where it was heading, on crash
       if (s.crash && (d.idx || d.idy) && s.crash.some((c) => c.drones.includes(d.id))) {
         const [cx, cy] = center(d.id);
-        ctx.strokeStyle = "#ff8080";
+        ctx.strokeStyle = pal.crash;
         ctx.lineWidth = 2;
+        ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(cx + d.idx * cell * 0.9, cy - d.idy * cell * 0.9);
@@ -296,54 +388,69 @@ export class GridRenderer {
       }
     }
 
-    this.drawCrashBurst(s, now, top);
+    this.drawCrashBurst(s, now, top, pal);
     this.drawDebugOverlay(s, pos, center, cell);
 
     if (this.selected !== null && pos.has(this.selected)) {
       const p = pos.get(this.selected)!;
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = pal.selection;
       ctx.lineWidth = 2;
-      ctx.strokeRect(ox + p.x * cell - 1, top(p.y) - 1, cell + 2, cell + 2);
+      ctx.setLineDash([Math.max(3, cell * 0.22), Math.max(2, cell * 0.14)]);
+      ctx.lineCap = "round";
+      this.glow(pal.selection, 8);
+      this.rr(ox + p.x * cell - 2, top(p.y) - 2, cell + 4, cell + 4, cell * 0.26);
+      ctx.stroke();
+      this.noGlow();
+      ctx.setLineDash([]);
     }
 
-    this.drawGoalText(s, ox, oy);
+    this.drawGoalText(s, ox, oy, pal);
 
     if (cell >= 18) {
-      ctx.fillStyle = "rgba(0,0,0,0.75)";
-      ctx.font = `${Math.floor(cell * 0.4)}px monospace`;
+      const font = currentTheme().fonts.display;
+      ctx.font = `600 ${Math.floor(cell * 0.42)}px ${font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const d of s.drones) {
         const [cx, cy] = center(d.id);
-        ctx.fillText(String(d.id), cx, cy);
+        const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
+        ctx.fillStyle = lit && brightness(d.led) > 110 ? pal.labelOnLit : pal.labelOnDark;
+        ctx.fillText(String(d.id), cx, cy + cell * 0.03);
       }
     }
   }
 
   /** Expanding rings and sparks at the crash cells (about 1.4 s), then a slow pulse ring. */
-  private drawCrashBurst(s: WorldSnapshot, now: number, top: (y: number) => number): void {
+  private drawCrashBurst(s: WorldSnapshot, now: number, top: (y: number) => number, pal: ScenePalette): void {
     const fx = this.crashFx;
     if (!fx || !s.crash) return;
     const { ctx, cell, ox } = this;
-    const t = now - fx.start;
+    // Reduced motion: one steady ring instead of the burst and the pulse.
+    const t = this.still ? -1 : now - fx.start;
     // Burst at the root causes; drones blocked behind them only pulse red.
     const roots = s.crash.filter((c) => c.reason !== "blocked");
     for (const c of roots.length ? roots : s.crash) {
       for (const p of c.cells) {
         const cx = ox + (p.x + 0.5) * cell;
         const cy = top(p.y) + 0.5 * cell;
-        if (t < 1400) {
+        if (t < 0) {
+          ctx.strokeStyle = withAlpha(pal.crash, 0.8);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cell * 1.1, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (t < 1400) {
           for (let k = 0; k < 3; k++) {
             const a = (t - k * 180) / 900;
             if (a <= 0 || a >= 1) continue;
-            ctx.strokeStyle = `rgba(255,${120 - k * 30},60,${(1 - a).toFixed(3)})`;
+            ctx.strokeStyle = withAlpha(k === 1 ? pal.crash2 : pal.crash, 1 - a);
             ctx.lineWidth = Math.max(1.5, cell * 0.18 * (1 - a));
             ctx.beginPath();
             ctx.arc(cx, cy, cell * (0.4 + a * 2.6), 0, Math.PI * 2);
             ctx.stroke();
           }
           const a = Math.min(1, t / 700);
-          ctx.strokeStyle = `rgba(255,210,120,${(1 - a).toFixed(3)})`;
+          ctx.strokeStyle = withAlpha(pal.spark, 1 - a);
           ctx.lineWidth = 2;
           ctx.beginPath();
           for (let k = 0; k < 10; k++) {
@@ -356,7 +463,7 @@ export class GridRenderer {
           ctx.stroke();
         } else {
           const a = ((t - 1400) % 1600) / 1600;
-          ctx.strokeStyle = `rgba(255,59,59,${(0.6 * (1 - a)).toFixed(3)})`;
+          ctx.strokeStyle = withAlpha(pal.crash, 0.6 * (1 - a));
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(cx, cy, cell * (0.6 + a * 1.2), 0, Math.PI * 2);
@@ -366,12 +473,12 @@ export class GridRenderer {
     }
   }
 
-  /** Target cells of the current keyframe as faint ghost pixels in their colours, plus the frame. */
-  private drawGoal(s: WorldSnapshot, top: (y: number) => number): void {
+  /** Target cells of the current keyframe as tiles in their colours (dashed while waiting, solid once held), plus the frame. */
+  private drawGoal(s: WorldSnapshot, top: (y: number) => number, pal: ScenePalette): void {
     const g = s.goal;
     const { ctx, cell, ox } = this;
     if (g.frame) {
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.strokeStyle = withAlpha(pal.text, 0.25);
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
       const y0 = top(g.frame.y + g.frame.h - 1); // the frame's far row is its top edge on screen
@@ -379,20 +486,37 @@ export class GridRenderer {
       ctx.setLineDash([]);
     }
     if (!g.targets) return;
+    // A tile is "held" when a live drone sits on it showing (about) its colour.
+    const close = (t: { x: number; y: number; color: readonly number[] }) => {
+      for (const d of s.drones) {
+        if (!d.alive || d.x !== t.x || d.y !== t.y) continue;
+        if (Math.abs(d.led[0] - t.color[0]!) + Math.abs(d.led[1] - t.color[1]!) + Math.abs(d.led[2] - t.color[2]!) < 48) return true;
+      }
+      return false;
+    };
+    const gh = pal.ghost;
+    const inset = Math.max(1.5, cell * 0.1);
+    const lw = Math.max(1.25, cell * gh.lineWidth);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     for (const t of g.targets) {
-      const [r, gr, b] = t.color;
-      const x = ox + t.x * cell;
-      const y = top(t.y);
-      ctx.fillStyle = `rgba(${r},${gr},${b},0.18)`;
-      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-      ctx.strokeStyle = `rgba(${r},${gr},${b},0.55)`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 1.5, y + 1.5, cell - 3, cell - 3);
+      const x = ox + t.x * cell + inset;
+      const y = top(t.y) + inset;
+      const w = cell - 2 * inset;
+      const solid = close(t);
+      this.rr(x, y, w, w, cell * 0.14);
+      ctx.fillStyle = rgb(t.color, solid ? 0.4 : gh.fillAlpha);
+      ctx.fill();
+      ctx.strokeStyle = rgb(t.color, gh.strokeAlpha);
+      ctx.lineWidth = lw;
+      ctx.setLineDash(solid || cell < 8 ? [] : [Math.max(2, cell * gh.dash[0]), Math.max(2, cell * gh.dash[1])]);
+      ctx.stroke();
     }
+    ctx.setLineDash([]);
   }
 
   /** Keyframe and checkpoint progress, top-left of the board. */
-  private drawGoalText(s: WorldSnapshot, ox: number, oy: number): void {
+  private drawGoalText(s: WorldSnapshot, ox: number, oy: number, pal: ScenePalette): void {
     const g = s.goal;
     if (!g.defined) return;
     const done = g.checkpoint >= g.checkpoints;
@@ -400,10 +524,10 @@ export class GridRenderer {
     const cp = `checkpoint ${g.checkpoint}/${g.checkpoints}${g.checkpoint > 0 ? ` at tick ${g.checkpointTicks[g.checkpoint - 1]}` : ""}`;
     const hold = done ? "" : `  hold ${g.heldFor}/${g.holdTicks}`;
     const { ctx } = this;
-    ctx.font = "12px monospace";
+    ctx.font = `500 12px ${currentTheme().fonts.ui}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillStyle = done ? "#56d364" : g.met ? "#f0b72f" : "#8b949e";
-    ctx.fillText(frame + cp + hold, ox + 4, oy + 4);
+    ctx.fillStyle = done ? pal.textDone : g.met ? pal.textMet : pal.text;
+    ctx.fillText((done ? "✓ " : "") + frame + cp + hold, ox + 6, oy + 6);
   }
 }

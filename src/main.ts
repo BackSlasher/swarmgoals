@@ -22,10 +22,14 @@ import { type ErrorGroup, errorsKey, groupErrors } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
-import { firstUnsolved, LevelPanel, scoreLine } from "./ui/levelpanel";
-import { GridRenderer } from "./ui/renderer";
+import { firstUnsolved, LevelPanel, solvedBody } from "./ui/levelpanel";
+import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
+import { padFromSpawn } from "./ui/scene3d/timeline";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
 import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
+import { syncRangeFill, trackRangeFill } from "./ui/style/rangeFill";
+import { applyTheme, currentTheme, onThemeChange, themeForLevel } from "./ui/theme/index";
+import { paletteFromTheme } from "./ui/scene3d/palette";
 import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport";
 import { Toasts } from "./ui/toast";
 import { UiPrefsStore } from "./ui/uiPrefs";
@@ -128,9 +132,17 @@ const currentConfig = (): LevelConfig => puzzle()?.config ?? premade()!.make();
 
 // ---------------------------------------------------------------- worker
 
-const renderer = new GridRenderer(canvas);
+// 3D scene by default, 2D schematic on request (V or the corner button) or without WebGL.
+const renderer = new RendererSwitch(canvas, {
+  mode: prefs.get().view,
+  save: (view) => prefs.update({ view }),
+  create3d: async (c) => new (await import("./ui/scene3d/SceneRenderer")).SceneRenderer(c),
+  notify: (body) => toasts.show({ id: "view-3d", kind: "info", title: "2D view", body, timeoutMs: 8000 }),
+});
 renderer.showLinks = DEV;
-renderer.insets = { top: 8, bottom: 56 };
+renderer.insets = { top: 8, bottom: 68 };
+renderer.setPalette(paletteFromTheme(currentTheme().scene));
+onThemeChange((t) => renderer.setPalette(paletteFromTheme(t.scene)));
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
 const send = (body: ToWorkerBody) => worker.postMessage(toWorker(body));
 
@@ -415,12 +427,13 @@ function renderMode(): void {
   $("programRow").style.display = sandbox && runtimeKind() === "mock" ? "" : "none";
   runtimeSel.closest("label")!.style.display = sandbox ? "" : "none";
   const c = ctx;
+  applyTheme(themeForLevel(c.kind === "level" ? c.level : null));
   if (c.kind === "level") {
     levelPanel.show(c.level);
-    whereEl.textContent = `${c.level.act}-${c.level.order}  ${c.level.title}`;
+    whereEl.replaceChildren(h("span", { class: "where-num" }, `${c.level.act}-${c.level.order}`), c.level.title);
   } else {
     sandboxPanel.setActive(selection());
-    whereEl.textContent = c.kind === "premade" ? `Sandbox: ${c.premade.label}` : `My sandbox: ${c.sandbox.name}`;
+    whereEl.replaceChildren(h("span", { class: "where-kind" }, c.kind === "premade" ? "Sandbox" : "My sandbox"), c.kind === "premade" ? c.premade.label : c.sandbox.name);
   }
 }
 
@@ -500,7 +513,7 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
   levelPanel.showResults(report, rec.progress.best, rec.improved);
   if (report.passed) {
     const s = report.scores;
-    const body = h("div", null, h("div", null, `${job.level.title}: every test passes.`), s ? h("div", { class: "muted" }, scoreLine(s) + (rec.improved.length ? `  (new best: ${rec.improved.join(", ")})` : "")) : null);
+    const body = solvedBody(job.level.title, s, rec.improved);
     const next = PUZZLES.find((l) => l !== job.level && !progress.get(l.id).solved && PUZZLES.indexOf(l) > PUZZLES.indexOf(job.level));
     toasts.show({
       id: "verdict",
@@ -614,6 +627,7 @@ function load(): void {
   renderer.pausedDrone = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
+  renderer.setPad(padFromSpawn(test.spawn ?? cfg.spawn));
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });
@@ -680,7 +694,7 @@ function renderStatus(): void {
         g.checkpoints > 1
           ? `Checkpoints: this goal is a sequence of ${g.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
           : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
-      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`, "", cpTip));
+      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`, g.checkpoint >= g.checkpoints ? "good" : "", cpTip));
       if (g.checkpoint < g.checkpoints)
         parts.push(
           span(
@@ -717,6 +731,7 @@ function renderTimeline(): void {
   const tick = state.snap?.tick ?? 0;
   scrub.max = String(Math.max(state.maxTick, tick));
   if (!state.scrubbing) scrub.value = String(tick);
+  syncRangeFill(scrub);
   const lr = state.lastRewind;
   const from = lr?.checkpointTick === null ? "" : ` from tick ${lr?.checkpointTick}`;
   timelineLabel.textContent = `${tick} / ${state.maxTick}`;
@@ -846,6 +861,7 @@ window.addEventListener(
     else if (e.key === "F11" && e.shiftKey) debug("stepOut");
     else if (e.key === "F11") debug("stepInto");
     else if (e.key === "F9") editor.toggleBreakpointAtCursor();
+    else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !isTypingTarget(e.target)) renderer.toggle();
     else handled = false;
     if (handled) {
       e.preventDefault(); // F5 would reload, F11 would go full screen
@@ -864,6 +880,8 @@ function frame(now: number) {
 }
 
 speedLabel.textContent = `${speedFromSlider()} t/s`;
+trackRangeFill(speedIn);
+trackRangeFill(scrub);
 // The hash wins; without one, the first unsolved level of the campaign.
 applyRoute(parseHash(location.hash));
 syncHash(false);
