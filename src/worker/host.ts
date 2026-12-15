@@ -5,6 +5,7 @@
 
 import { hex32 } from "../engine/hash";
 import { World } from "../engine/world";
+import { verifySolution } from "../verify/verify";
 import type { LuaRuntime } from "../vm/types";
 import { type FromWorker, type FromWorkerBody, fromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorker } from "./protocol";
 
@@ -73,12 +74,29 @@ export class SimHost {
           this.inspectId = msg.droneId;
           this.sendInspect();
           break;
+        case "verify":
+          await this.verify(msg);
+          break;
         default:
           this.send({ type: "error", message: `unknown message ${(msg as { type: string }).type}` });
       }
     } catch (e) {
       this.send({ type: "error", message: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /** Headless verification on a fresh World per seed; never touches the live world. */
+  private async verify(msg: Extract<ToWorker, { type: "verify" }>): Promise<void> {
+    const runtime = await this.env.createRuntime("lua");
+    const total = msg.seeds.length;
+    const report = verifySolution({
+      level: msg.level,
+      source: msg.source,
+      seeds: msg.seeds,
+      runtime,
+      onSeed: (result, index) => this.send({ type: "verifyProgress", requestId: msg.requestId, index, total, result }),
+    });
+    this.send({ type: "verifyResult", requestId: msg.requestId, report });
   }
 
   private send(body: FromWorkerBody): void {

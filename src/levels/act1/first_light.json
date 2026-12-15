@@ -1,0 +1,68 @@
+{
+  "id": "first-light",
+  "act": 1,
+  "order": 1,
+  "title": "First light",
+  "client": "Lumen & Daughters, event lighting",
+  "briefing": "Lumen & Daughters have booked their first drone show with us: a sunrise chevron over the harbour at dawn. Eight quadcopters, one pixel each.\n\nOur intern wrote the flight software. The drones climb beautifully. They also stop exactly above the launch pad, which is not where the client's pixels are. Please finish it before the client sees the rehearsal.",
+  "goal": "Every pixel of the chevron is filled by a drone showing its colour, held for 10 ticks.",
+  "hints": [
+    "plan()[id()] is this drone's own pixel: {x=, y=, r=, g=, b=}.",
+    "pos() returns x, y. y is altitude: 0 is the launch pad and it grows upwards.",
+    "move(dx, dy) moves one cell per tick, along one axis at a time."
+  ],
+  "starter": "first_light.lua",
+  "testSeeds": [1, 2, 3, 4, 5],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "First light",
+    "view": "side",
+    "width": 16,
+    "height": 12,
+    "droneCount": 8,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [
+        {"x": 4, "y": 0},
+        {"x": 5, "y": 0},
+        {"x": 6, "y": 0},
+        {"x": 7, "y": 0},
+        {"x": 8, "y": 0},
+        {"x": 9, "y": 0},
+        {"x": 10, "y": 0},
+        {"x": 11, "y": 0}
+      ]
+    },
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "skip",
+    "maxTicks": 150,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 2, "y": 4, "color": [255, 70, 40]},
+          {"x": 4, "y": 6, "color": [255, 140, 40]},
+          {"x": 6, "y": 8, "color": [255, 200, 60]},
+          {"x": 7, "y": 9, "color": [255, 245, 170]},
+          {"x": 8, "y": 9, "color": [255, 245, 170]},
+          {"x": 9, "y": 8, "color": [255, 200, 60]},
+          {"x": 11, "y": 6, "color": [255, 140, 40]},
+          {"x": 13, "y": 4, "color": [255, 70, 40]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 2, "y": 4, "r": 255, "g": 70, "b": 40},
+      {"x": 4, "y": 6, "r": 255, "g": 140, "b": 40},
+      {"x": 6, "y": 8, "r": 255, "g": 200, "b": 60},
+      {"x": 7, "y": 9, "r": 255, "g": 245, "b": 170},
+      {"x": 8, "y": 9, "r": 255, "g": 245, "b": 170},
+      {"x": 9, "y": 8, "r": 255, "g": 200, "b": 60},
+      {"x": 11, "y": 6, "r": 255, "g": 140, "b": 40},
+      {"x": 13, "y": 4, "r": 255, "g": 70, "b": 40}
+    ]
+  }
+}

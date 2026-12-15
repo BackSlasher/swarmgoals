@@ -6,7 +6,11 @@ import infiniteLua from "../scripts/infinite_loop.lua?raw";
 import memoryLua from "../scripts/memory_hog.lua?raw";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "./engine/levels";
 import type { LevelConfig, WorldSnapshot } from "./engine/types";
+import { describeCheckpoints } from "./engine/goals";
+import { LEVELS as PUZZLES, type Level } from "./levels/index";
+import { ProgressStore } from "./levels/progress";
 import { describeOutcome, formatInspect } from "./ui/inspector";
+import { LevelPanel } from "./ui/levelpanel";
 import { GridRenderer } from "./ui/renderer";
 import { DEFAULT_RUNTIME, type FromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorkerBody, toWorker } from "./worker/protocol";
 
@@ -55,8 +59,64 @@ function speedFromSlider(): number {
   return Math.max(1, Math.round(10 ** ((Number(speedIn.value) / 100) * 3))); // 1 .. 1000 ticks/s, log scale
 }
 
+// ---------------------------------------------------------------- puzzle levels (M2)
+// `puzzle` is the selected Act level, or null for the M1 sandbox controls.
+let puzzle: Level | null = null;
+const progress = new ProgressStore();
+let verifyWorker: Worker | null = null;
+let verifyRequest = 0;
+let verifyLevel: Level | null = null;
+
+function setSandboxControlsVisible(on: boolean) {
+  for (const e of [levelSel, runtimeSel]) e.closest("label")!.style.display = on ? "" : "none";
+  scriptSel.style.display = on ? "" : "none";
+}
+
+function selectPuzzle(level: Level | null) {
+  puzzle = level;
+  setSandboxControlsVisible(!level);
+  updateRuntimeUi();
+  if (level) {
+    sourceTa.value = progress.loadCode(level.id) ?? level.starterCode;
+    seedIn.value = String(level.testSeeds[0]);
+  } else selectLevel();
+  load();
+}
+
+function submit(level: Level) {
+  if (!verifyWorker) {
+    // A second worker, so verification never disturbs the live run.
+    verifyWorker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
+    verifyWorker.onmessage = (e: MessageEvent<FromWorker>) => {
+      const m = e.data;
+      if (m.type === "verifyProgress" && m.requestId === verifyRequest) levelPanel.progressSeed(m.result, m.index, m.total);
+      else if (m.type === "verifyResult" && m.requestId === verifyRequest && verifyLevel) {
+        const rec = progress.record(verifyLevel.id, m.report);
+        levelPanel.setProgress(progress.all());
+        levelPanel.showResults(m.report, rec.progress.best, rec.improved);
+      } else if (m.type === "error") levelPanel.verifyFailed(m.message);
+    };
+    verifyWorker.onerror = (e) => levelPanel.verifyFailed(e.message);
+  }
+  verifyLevel = level;
+  progress.saveCode(level.id, sourceTa.value);
+  levelPanel.verifying(level.testSeeds.length);
+  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: level.config, source: sourceTa.value, seeds: level.testSeeds }));
+}
+
+const levelPanel = new LevelPanel($("levelPanel"), PUZZLES, {
+  onSelect: selectPuzzle,
+  onSubmit: submit,
+  onResetCode: (level) => {
+    progress.clearCode(level.id);
+    sourceTa.value = level.starterCode;
+    load();
+  },
+});
+levelPanel.setProgress(progress.all());
+
 function updateRuntimeUi() {
-  const mock = (runtimeSel.value as RuntimeKind) === "mock";
+  const mock = !puzzle && (runtimeSel.value as RuntimeKind) === "mock";
   $("programRow").style.display = mock ? "" : "none";
   scriptNote.textContent = mock ? "(not used by the mock runtime)" : "";
 }
@@ -70,11 +130,14 @@ function selectLevel() {
 
 function load() {
   const l = LEVELS[Number(levelSel.value)]!;
-  const runtime = runtimeSel.value as RuntimeKind;
+  const runtime = puzzle ? "lua" : (runtimeSel.value as RuntimeKind);
   const source = runtime === "mock" ? `mock:${programSel.value}` : sourceTa.value;
   const seed = Number(seedIn.value) >>> 0;
+  const level = puzzle ? puzzle.config : l.make();
+  if (puzzle) progress.saveCode(puzzle.id, source);
+  renderer.sideView = level.view === "side";
   message = null;
-  send({ type: "load", level: l.make(), source, seed, runtime });
+  send({ type: "load", level, source, seed, runtime });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (selected !== null) send({ type: "inspect", droneId: selected });
 }
@@ -121,6 +184,7 @@ function renderStatus() {
   if (snap) {
     parts.push(`tick ${snap.tick}`, `${runState}`, `${tps} t/s`, `${snap.drones.length} drones`, `hash ${hash}`);
     if (snap.goal.defined) parts.push(`goal ${snap.goal.met ? "MET" : "not met"} (${snap.goal.heldFor}/${snap.goal.holdTicks})`);
+    if (snap.goal.checkpoints > 1) parts.push(`${snap.goal.label ? `${snap.goal.label}: ` : ""}${describeCheckpoints(snap.goal)}`);
     const st = snap.stats;
     if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(`errors ${st.errors}  budget ${st.budgetEvents}  oom ${st.memoryDeaths}  fried ${st.fried}`);
   }

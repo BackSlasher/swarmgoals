@@ -10,11 +10,19 @@ export class GridRenderer {
   private glideMs = 100;
   private prevPos = new Map<number, { x: number; y: number }>();
   selected: number | null = null;
+  /** Side view (light shows): row 0 is drawn at the bottom, so y is altitude. */
+  sideView = false;
 
   // layout (CSS pixels)
   private cell = 10;
   private ox = 0;
   private oy = 0;
+  private rows = 0;
+
+  /** Screen y (CSS px) of the top edge of grid row `y` (fractional for interpolation). */
+  private rowTop(y: number): number {
+    return this.oy + (this.sideView ? this.rows - 1 - y : y) * this.cell;
+  }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -49,7 +57,8 @@ export class GridRenderer {
   cellAt(px: number, py: number): { x: number; y: number } | null {
     if (!this.cur) return null;
     const x = Math.floor((px - this.ox) / this.cell);
-    const y = Math.floor((py - this.oy) / this.cell);
+    const r = Math.floor((py - this.oy) / this.cell);
+    const y = this.sideView ? this.cur.height - 1 - r : r;
     if (x < 0 || y < 0 || x >= this.cur.width || y >= this.cur.height) return null;
     return { x, y };
   }
@@ -79,7 +88,9 @@ export class GridRenderer {
     this.cell = cell;
     this.ox = Math.floor((cssW - cell * s.width) / 2);
     this.oy = Math.floor((cssH - cell * s.height) / 2);
+    this.rows = s.height;
     const { ox, oy } = this;
+    const top = (y: number) => this.rowTop(y);
 
     // board + grid
     ctx.fillStyle = "#161b22";
@@ -101,7 +112,14 @@ export class GridRenderer {
 
     // obstacles
     ctx.fillStyle = "#4b5563";
-    for (let i = 0; i < s.obstacles.length; i += 2) ctx.fillRect(ox + s.obstacles[i]! * cell, oy + s.obstacles[i + 1]! * cell, cell, cell);
+    for (let i = 0; i < s.obstacles.length; i += 2) ctx.fillRect(ox + s.obstacles[i]! * cell, top(s.obstacles[i + 1]!), cell, cell);
+
+    // side view: the launch pad row and the goal's ghost pixels
+    if (this.sideView) {
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.fillRect(ox, top(0), cell * s.width, cell);
+    }
+    this.drawGoal(s, top);
 
     // crash cells
     if (s.crash) {
@@ -110,8 +128,8 @@ export class GridRenderer {
       ctx.lineWidth = 2;
       for (const c of s.crash) {
         for (const p of c.cells) {
-          ctx.fillRect(ox + p.x * cell, oy + p.y * cell, cell, cell);
-          ctx.strokeRect(ox + p.x * cell + 1, oy + p.y * cell + 1, cell - 2, cell - 2);
+          ctx.fillRect(ox + p.x * cell, top(p.y), cell, cell);
+          ctx.strokeRect(ox + p.x * cell + 1, top(p.y) + 1, cell - 2, cell - 2);
         }
       }
     }
@@ -120,7 +138,7 @@ export class GridRenderer {
     for (const d of s.drones) pos.set(d.id, this.drawnPos(d, now));
     const center = (id: number) => {
       const p = pos.get(id)!;
-      return [ox + (p.x + 0.5) * cell, oy + (p.y + 0.5) * cell] as const;
+      return [ox + (p.x + 0.5) * cell, top(p.y) + 0.5 * cell] as const;
     };
 
     // comm links
@@ -140,7 +158,7 @@ export class GridRenderer {
     for (const d of s.drones) {
       const p = pos.get(d.id)!;
       const x = ox + p.x * cell + pad;
-      const y = oy + p.y * cell + pad;
+      const y = top(p.y) + pad;
       const w = cell - 2 * pad;
       if (d.alive) {
         const [r, g, b] = d.led;
@@ -171,7 +189,7 @@ export class GridRenderer {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + d.idx * cell * 0.9, cy + d.idy * cell * 0.9);
+        ctx.lineTo(cx + d.idx * cell * 0.9, cy + (this.sideView ? -d.idy : d.idy) * cell * 0.9);
         ctx.stroke();
       }
     }
@@ -180,8 +198,10 @@ export class GridRenderer {
       const p = pos.get(this.selected)!;
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 2;
-      ctx.strokeRect(ox + p.x * cell - 1, oy + p.y * cell - 1, cell + 2, cell + 2);
+      ctx.strokeRect(ox + p.x * cell - 1, top(p.y) - 1, cell + 2, cell + 2);
     }
+
+    this.drawGoalText(s, ox, oy);
 
     if (cell >= 18) {
       ctx.fillStyle = "rgba(0,0,0,0.75)";
@@ -193,5 +213,46 @@ export class GridRenderer {
         ctx.fillText(String(d.id), cx, cy);
       }
     }
+  }
+
+  /** Target cells of the current keyframe as faint ghost pixels in their colours, plus the frame. */
+  private drawGoal(s: WorldSnapshot, top: (y: number) => number): void {
+    const g = s.goal;
+    const { ctx, cell, ox } = this;
+    if (g.frame) {
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      const y0 = this.sideView ? top(g.frame.y + g.frame.h - 1) : top(g.frame.y);
+      ctx.strokeRect(ox + g.frame.x * cell + 0.5, y0 + 0.5, g.frame.w * cell - 1, g.frame.h * cell - 1);
+      ctx.setLineDash([]);
+    }
+    if (!g.targets) return;
+    for (const t of g.targets) {
+      const [r, gr, b] = t.color;
+      const x = ox + t.x * cell;
+      const y = top(t.y);
+      ctx.fillStyle = `rgba(${r},${gr},${b},0.18)`;
+      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      ctx.strokeStyle = `rgba(${r},${gr},${b},0.55)`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 1.5, y + 1.5, cell - 3, cell - 3);
+    }
+  }
+
+  /** Keyframe and checkpoint progress, top-left of the board. */
+  private drawGoalText(s: WorldSnapshot, ox: number, oy: number): void {
+    const g = s.goal;
+    if (!g.defined) return;
+    const done = g.checkpoint >= g.checkpoints;
+    const frame = g.checkpoints > 1 ? `keyframe ${Math.min(g.keyframe + 1, g.checkpoints)}/${g.checkpoints}${g.label ? ` "${g.label}"` : ""}  ` : "";
+    const cp = `checkpoint ${g.checkpoint}/${g.checkpoints}${g.checkpoint > 0 ? ` at tick ${g.checkpointTicks[g.checkpoint - 1]}` : ""}`;
+    const hold = done ? "" : `  hold ${g.heldFor}/${g.holdTicks}`;
+    const { ctx } = this;
+    ctx.font = "12px monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = done ? "#56d364" : g.met ? "#f0b72f" : "#8b949e";
+    ctx.fillText(frame + cp + hold, ox + 4, oy + 4);
   }
 }

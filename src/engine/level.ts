@@ -1,6 +1,8 @@
 // Level validation and normalisation, plus spawn placement.
 
 import type { Cell, LevelConfig, Rect } from "./types";
+import { validateGoal } from "./goals";
+import { validatePlan } from "./plan";
 import { Xoshiro128ss } from "./prng";
 
 export class LevelError extends Error {}
@@ -81,11 +83,20 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
   if (!isInt(vm.memoryCap) || vm.memoryCap < 1) throw new LevelError("vm.memoryCap must be a positive integer");
 
   if (config.goal) {
-    if (!isInt(config.goal.holdTicks) || config.goal.holdTicks < 1) throw new LevelError("goal.holdTicks must be a positive integer");
-    const p = config.goal.predicate;
-    if (p.type === "cluster" && (!isInt(p.size) || p.size < 1)) throw new LevelError("goal cluster size must be a positive integer");
-    if (p.type === "inZone") checkRect(p.zone, "goal zone");
+    try {
+      validateGoal(config.goal, width, height);
+    } catch (e) {
+      throw new LevelError((e as Error).message);
+    }
   }
+  if (config.plan !== undefined) {
+    try {
+      validatePlan(config.plan);
+    } catch (e) {
+      throw new LevelError((e as Error).message);
+    }
+  }
+  if (config.view !== undefined && config.view !== "top" && config.view !== "side") throw new LevelError('view must be "top" or "side"');
 
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {

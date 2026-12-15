@@ -48,6 +48,24 @@ export interface CommConfig {
   maxKeys?: number;
 }
 
+export type RGB = [r: number, g: number, b: number];
+
+/** One target pixel of a picture goal. */
+export interface PictureCell {
+  x: number;
+  y: number;
+  color: RGB;
+}
+
+/** One step of a sequence goal. Every keyframe is a checkpoint. */
+export interface Keyframe {
+  label?: string;
+  /** Any predicate except another sequence. */
+  predicate: GoalPredicate;
+  /** Defaults to the goal's holdTicks. */
+  holdTicks?: number;
+}
+
 /** Built-in goal predicates (data, so they can be sent to the worker). */
 export type GoalPredicate =
   /** Every non-fried drone fits inside a size x size box. */
@@ -57,7 +75,14 @@ export type GoalPredicate =
   /** Every non-fried drone shows the same LED colour (e.g. synchronised blinking). */
   | { type: "ledUniform" }
   /** Every non-fried drone is inside the zone. */
-  | { type: "inZone"; zone: Rect };
+  | { type: "inZone"; zone: Rect }
+  /** Every target cell holds a live drone whose LED is within `tolerance` (per
+   *  channel, default 40) of the cell's colour; any drone may fill any cell.
+   *  Every other live drone inside `frame` (default: the whole map) must be
+   *  dark: every channel <= `darkMax` (default 16). */
+  | { type: "picture"; cells: PictureCell[]; tolerance?: number; darkMax?: number; frame?: Rect }
+  /** Keyframes met and held in order (see src/engine/goals.ts). */
+  | { type: "sequence"; keyframes: Keyframe[] };
 
 export interface GoalConfig {
   predicate: GoalPredicate;
@@ -80,6 +105,10 @@ export interface LevelConfig {
   onError: OnError;
   maxTicks: number;
   goal?: GoalConfig;
+  /** Read-only data every drone can read with plan() (a "show file"). Same for every drone. */
+  plan?: LuaValue;
+  /** "side": y is altitude and is drawn upwards (y = 0 at the bottom). Default "top". Rendering only. */
+  view?: "top" | "side";
 }
 
 export type CrashReason =
@@ -119,9 +148,22 @@ export interface LogLine {
 
 export interface GoalState {
   defined: boolean;
+  /** The current keyframe's predicate held on the last tick. */
   met: boolean;
   heldFor: number;
+  /** Hold needed by the current keyframe. */
   holdTicks: number;
+  /** Checkpoints (keyframes) completed so far, and in total. A plain goal has 1. */
+  checkpoint: number;
+  checkpoints: number;
+  /** Tick on which each completed checkpoint was reached. */
+  checkpointTicks: number[];
+  /** Index (0-based) of the keyframe being worked on, or the last one once done. */
+  keyframe: number;
+  label: string | null;
+  /** Target pixels of the current keyframe if it is a picture (for ghost drawing). */
+  targets: PictureCell[] | null;
+  frame: Rect | null;
 }
 
 export interface DroneSnapshot {
@@ -153,7 +195,18 @@ export interface WorldSnapshot {
   crash: CrashReport[] | null;
   outcome: RunOutcome | null;
   goal: GoalState;
-  stats: { errors: number; budgetEvents: number; memoryDeaths: number; fried: number };
+  stats: WorldStats;
+}
+
+export interface WorldStats {
+  errors: number;
+  budgetEvents: number;
+  memoryDeaths: number;
+  fried: number;
+  /** Cells moved by all drones so far (energy). */
+  moves: number;
+  /** Drone-ticks with the LED not fully off, counted at the end of each tick (energy). */
+  ledTicks: number;
 }
 
 export interface DroneInspect {

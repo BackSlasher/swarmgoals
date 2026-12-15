@@ -3,9 +3,11 @@
 
 import { HostError } from "../vm/types";
 import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepResult } from "../vm/types";
+import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
+import { PLAN_CHUNK, planPrelude } from "./plan";
 import { resolveMoves } from "./resolve";
 import { SpatialHash } from "./spatial";
 import type {
@@ -18,6 +20,7 @@ import type {
   GoalState,
   LevelConfig,
   LogLine,
+  RGB,
   RunOutcome,
   WorldSnapshot,
 } from "./types";
@@ -129,9 +132,9 @@ export class World implements HostBridge {
   private readonly hash: SpatialHash;
   private readonly obstaclesFlat: number[];
   private readonly maxLinks: number;
-  private heldFor = 0;
-  private goalMet = false;
-  private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0 };
+  private readonly goal: GoalTracker | null;
+  private readonly goalView: GoalView;
+  private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0, moves: 0, ledTicks: 0 };
   /** Tick number currently being simulated (this.tick + 1 during tick()). */
   private cur = 0;
 
@@ -178,9 +181,14 @@ export class World implements HostBridge {
         instructionsLastTick: 0,
       });
     }
+    this.goal = config.goal ? new GoalTracker(config.goal) : null;
+    this.goalView = this.makeGoalView();
     const chunk = opts.chunkName ?? "drone";
+    // plan(): a generated prelude chunk loaded before (not prepended to) the player's chunk; see plan.ts.
+    const prelude = config.plan !== undefined ? planPrelude(config.plan) : null;
     for (const d of this.drones) {
-      const r = d.vm.load(opts.source, chunk);
+      const p = prelude !== null ? d.vm.load(prelude, PLAN_CHUNK) : { ok: true };
+      const r = p.ok ? d.vm.load(opts.source, chunk) : p;
       if (!r.ok) {
         this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
         this.stats.errors++;
@@ -265,6 +273,7 @@ export class World implements HostBridge {
       const d = this.drones[i]!;
       d.movedX = toX[i]! - this.xs[i]!;
       d.movedY = toY[i]! - this.ys[i]!;
+      this.stats.moves += Math.abs(d.movedX) + Math.abs(d.movedY);
       this.xs[i] = toX[i]!;
       this.ys[i] = toY[i]!;
     }
@@ -275,11 +284,11 @@ export class World implements HostBridge {
       const crashes: CrashReport[] = res.crashes.map((c) => ({ tick: this.cur, ...c }));
       this.outcome = { kind: "crash", tick: this.cur, crashes };
     }
-    if (config.goal) {
-      this.goalMet = this.evalGoal();
-      this.heldFor = this.goalMet ? this.heldFor + 1 : 0;
-      if (!this.outcome && this.heldFor >= config.goal.holdTicks) this.outcome = { kind: "goal", tick: this.cur };
+    for (let i = 0; i < n; i++) {
+      const l = this.drones[i]!.led;
+      if (this.alive(i) && (l[0] | l[1] | l[2]) !== 0) this.stats.ledTicks++;
     }
+    if (this.goal && this.goal.update(this.goalView, this.cur) && !this.outcome) this.outcome = { kind: "goal", tick: this.cur };
     if (!this.outcome && this.cur >= config.maxTicks) this.outcome = { kind: "timeout", tick: this.cur };
 
     // 5. Advance.
@@ -357,39 +366,17 @@ export class World implements HostBridge {
     return s === "idle" || s === "suspended";
   }
 
-  private evalGoal(): boolean {
-    const goal = this.level.config.goal;
-    if (!goal) return false;
-    const n = this.drones.length;
-    const live: number[] = [];
-    for (let i = 0; i < n; i++) if (this.alive(i)) live.push(i);
-    if (live.length === 0) return false;
-    const p = goal.predicate;
-    switch (p.type) {
-      case "cluster": {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const i of live) {
-          x0 = Math.min(x0, this.xs[i]!);
-          x1 = Math.max(x1, this.xs[i]!);
-          y0 = Math.min(y0, this.ys[i]!);
-          y1 = Math.max(y1, this.ys[i]!);
-        }
-        return x1 - x0 < p.size && y1 - y0 < p.size;
-      }
-      case "inZone":
-        return live.every((i) => {
-          const x = this.xs[i]!, y = this.ys[i]!;
-          return x >= p.zone.x && y >= p.zone.y && x < p.zone.x + p.zone.w && y < p.zone.y + p.zone.h;
-        });
-      case "ledUniform": {
-        const [r, g, b] = this.drones[live[0]!]!.led;
-        return live.every((i) => {
-          const l = this.drones[i]!.led;
-          return l[0] === r && l[1] === g && l[2] === b;
-        });
-      }
-      case "connected": {
-        const seen = new Uint8Array(n);
+  private makeGoalView(): GoalView {
+    return {
+      n: this.drones.length,
+      width: this.level.grid.width,
+      height: this.level.grid.height,
+      xs: this.xs,
+      ys: this.ys,
+      alive: (i) => this.alive(i),
+      led: (i): RGB => this.drones[i]!.led,
+      commConnected: (live) => {
+        const seen = new Uint8Array(this.drones.length);
         const stack = [live[0]!];
         seen[live[0]!] = 1;
         let count = 0;
@@ -405,8 +392,8 @@ export class World implements HostBridge {
           });
         }
         return count === live.length;
-      }
-    }
+      },
+      };
   }
 
   // ---------------------------------------------------------------- HostBridge
@@ -509,8 +496,7 @@ export class World implements HostBridge {
   }
 
   goalState(): GoalState {
-    const goal = this.level.config.goal;
-    return { defined: !!goal, met: this.goalMet, heldFor: this.heldFor, holdTicks: goal?.holdTicks ?? 0 };
+    return this.goal ? this.goal.state() : noGoalState();
   }
 
   snapshot(): WorldSnapshot {

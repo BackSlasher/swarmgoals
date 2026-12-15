@@ -1,0 +1,131 @@
+{
+  "id": "on-the-beat",
+  "act": 1,
+  "order": 3,
+  "title": "On the beat",
+  "client": "Tidewater Arts Festival",
+  "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nTwo complications. The ground crew loads the drones onto the pad in whatever order they come out of the van, so a drone's id says nothing about where it stands. And the festival's sound desk has no time code for us. Every drone must decide for itself when the whole swarm is ready for the next frame.",
+  "goal": "Show the three frames in order. Each frame's lit pixels are filled with the right colours (drones in dark slots keep their LED off) and held for 10 ticks before the next frame counts.",
+  "hints": [
+    "plan().frames[k] lists frame k's slots, one per pad column, left to right: {x=, y=, r=, g=, b=}. A slot with r = g = b = 0 is dark.",
+    "Spawn order changes with every test seed. pos() is more useful than id() here.",
+    "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]."
+  ],
+  "starter": "on_the_beat.lua",
+  "testSeeds": [11, 22, 33, 44, 55],
+  "meta": {"draft": true, "note": "Draft content: briefing, frames and numbers await designer review."},
+  "config": {
+    "name": "On the beat",
+    "view": "side",
+    "width": 14,
+    "height": 10,
+    "droneCount": 10,
+    "spawn": {"mode": "random_in_zone", "zones": [{"x": 2, "y": 0, "w": 10, "h": 1}]},
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "skip",
+    "maxTicks": 400,
+    "goal": {
+      "predicate": {
+        "type": "sequence",
+        "keyframes": [
+          {
+            "label": "Wave",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 2, "y": 3, "color": [40, 120, 255]},
+                {"x": 3, "y": 4, "color": [48, 130, 255]},
+                {"x": 4, "y": 5, "color": [56, 140, 255]},
+                {"x": 5, "y": 6, "color": [64, 150, 255]},
+                {"x": 6, "y": 7, "color": [72, 160, 255]},
+                {"x": 7, "y": 7, "color": [80, 170, 255]},
+                {"x": 8, "y": 6, "color": [88, 180, 255]},
+                {"x": 9, "y": 5, "color": [96, 190, 255]},
+                {"x": 10, "y": 4, "color": [104, 200, 255]},
+                {"x": 11, "y": 3, "color": [112, 210, 255]}
+              ]
+            }
+          },
+          {
+            "label": "Valley",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 3, "y": 6, "color": [255, 60, 180]},
+                {"x": 4, "y": 5, "color": [255, 60, 180]},
+                {"x": 5, "y": 4, "color": [255, 60, 180]},
+                {"x": 6, "y": 3, "color": [255, 60, 180]},
+                {"x": 7, "y": 3, "color": [255, 60, 180]},
+                {"x": 8, "y": 4, "color": [255, 60, 180]},
+                {"x": 9, "y": 5, "color": [255, 60, 180]},
+                {"x": 10, "y": 6, "color": [255, 60, 180]}
+              ]
+            }
+          },
+          {
+            "label": "Finale",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 2, "y": 5, "color": [255, 215, 80]},
+                {"x": 3, "y": 5, "color": [255, 215, 80]},
+                {"x": 4, "y": 5, "color": [255, 215, 80]},
+                {"x": 5, "y": 5, "color": [255, 215, 80]},
+                {"x": 6, "y": 5, "color": [255, 215, 80]},
+                {"x": 7, "y": 5, "color": [255, 215, 80]},
+                {"x": 8, "y": 5, "color": [255, 215, 80]},
+                {"x": 9, "y": 5, "color": [255, 215, 80]},
+                {"x": 10, "y": 5, "color": [255, 215, 80]},
+                {"x": 11, "y": 5, "color": [255, 215, 80]}
+              ]
+            }
+          }
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": {
+      "frames": [
+        [
+          {"x": 2, "y": 3, "r": 40, "g": 120, "b": 255},
+          {"x": 3, "y": 4, "r": 48, "g": 130, "b": 255},
+          {"x": 4, "y": 5, "r": 56, "g": 140, "b": 255},
+          {"x": 5, "y": 6, "r": 64, "g": 150, "b": 255},
+          {"x": 6, "y": 7, "r": 72, "g": 160, "b": 255},
+          {"x": 7, "y": 7, "r": 80, "g": 170, "b": 255},
+          {"x": 8, "y": 6, "r": 88, "g": 180, "b": 255},
+          {"x": 9, "y": 5, "r": 96, "g": 190, "b": 255},
+          {"x": 10, "y": 4, "r": 104, "g": 200, "b": 255},
+          {"x": 11, "y": 3, "r": 112, "g": 210, "b": 255}
+        ],
+        [
+          {"x": 2, "y": 7, "r": 0, "g": 0, "b": 0},
+          {"x": 3, "y": 6, "r": 255, "g": 60, "b": 180},
+          {"x": 4, "y": 5, "r": 255, "g": 60, "b": 180},
+          {"x": 5, "y": 4, "r": 255, "g": 60, "b": 180},
+          {"x": 6, "y": 3, "r": 255, "g": 60, "b": 180},
+          {"x": 7, "y": 3, "r": 255, "g": 60, "b": 180},
+          {"x": 8, "y": 4, "r": 255, "g": 60, "b": 180},
+          {"x": 9, "y": 5, "r": 255, "g": 60, "b": 180},
+          {"x": 10, "y": 6, "r": 255, "g": 60, "b": 180},
+          {"x": 11, "y": 7, "r": 0, "g": 0, "b": 0}
+        ],
+        [
+          {"x": 2, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 3, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 4, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 5, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 6, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 7, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 8, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 9, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 10, "y": 5, "r": 255, "g": 215, "b": 80},
+          {"x": 11, "y": 5, "r": 255, "g": 215, "b": 80}
+        ]
+      ],
+      "hold": 10
+    }
+  }
+}

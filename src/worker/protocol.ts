@@ -2,6 +2,7 @@
 // Every message carries `v: PROTOCOL_VERSION`; receivers reject other versions.
 
 import type { DroneInspect, LevelConfig, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { SeedResult, VerifyReport } from "../verify/verify";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -28,7 +29,11 @@ export type ToWorker =
   /** Rebuild the world from the last load (same level, source and seed). */
   | { v: number; type: "reset" }
   | { v: number; type: "setSpeed"; ticksPerSecond: number }
-  | { v: number; type: "inspect"; droneId: number | null };
+  | { v: number; type: "inspect"; droneId: number | null }
+  /** Submit: run `source` headlessly on every seed and score it. Answered with
+   *  verifyProgress (one per seed) and then verifyResult. Blocks the worker while
+   *  it runs, so the UI sends it to a second worker, not the one doing the live run. */
+  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; seeds: number[] };
 
 // ---------------------------------------------------------------- worker -> UI
 
@@ -54,6 +59,8 @@ export type FromWorker =
     }
   | { v: number; type: "inspectResult"; drone: DroneInspect | null }
   | { v: number; type: "runEnded"; outcome: RunOutcome }
+  | { v: number; type: "verifyProgress"; requestId: number; index: number; total: number; result: SeedResult }
+  | { v: number; type: "verifyResult"; requestId: number; report: VerifyReport }
   | { v: number; type: "error"; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
