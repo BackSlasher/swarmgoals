@@ -288,7 +288,6 @@ function showContextCode(): void {
 
 const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
   onSelect: (l) => navigate({ mode: "campaign", levelId: l.id, test: null }),
-  onSubmit: (l) => submit(l, editor.code, null),
   onResetCode: (l) => {
     codes.clearCode(l.id);
     setEditorCode(l.starterCode, editor.breakpoints);
@@ -354,6 +353,7 @@ function setContext(next: Context, ti: number): void {
   contextShown = true;
   flushSave();
   if (!same) {
+    toasts.close("verdict"); // a Solved / Not solved verdict belongs to the level it was about
     ctx = next;
     lastResults = null;
     testIndex = ti;
@@ -437,7 +437,7 @@ function renderMode(): void {
   }
 }
 
-/** The test selector in the briefing: "Test 1 … Test N", coloured by the last Submit. */
+/** The test selector in the briefing: "Test 1 … Test N", coloured by the last check. */
 function renderTests(): void {
   const l = puzzle();
   const el = levelPanel.testsEl;
@@ -445,7 +445,7 @@ function renderTests(): void {
   el.replaceChildren(
     ...l.tests.map((t, i) => {
       const r = lastResults?.[i];
-      const b = Object.assign(document.createElement("button"), { textContent: t.name, title: r ? `${testTitle(t)}\nlast Submit: ${r.reason}` : testTitle(t) });
+      const b = Object.assign(document.createElement("button"), { textContent: t.name, title: r ? `${testTitle(t)}\nlast check: ${r.reason}` : testTitle(t) });
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(i === testIndex));
       b.dataset.test = slug(t.name);
@@ -510,6 +510,8 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
     renderTests();
   }
   levelPanel.setProgress(progress.all());
+  // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
+  if (job.level !== puzzle()) return;
   levelPanel.showResults(report, rec.progress.best, rec.improved);
   if (report.passed) {
     const s = report.scores;

@@ -290,9 +290,7 @@ legend { color: var(--muted); }
 .lp .lp-actions, .lp .sb-actions, .lp .sb-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .lp .sb-actions { padding: 2px 0 4px 8px; } .lp .sb-form { padding: 2px 0 4px 0; } .lp .sb-form input { flex: 1; min-width: 80px; }
 .lp .lp-tests { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 2px; }
-.lp .lp-tests [data-role="submit"] { margin-left: auto; }
-.lp button[data-role="submit"] { font: 700 15px var(--font-display); padding: 5px 24px; border: none; background: var(--grad-primary); color: var(--on-accent); box-shadow: var(--glow-accent); }
-.lp button[data-role="submit"]:hover:not(:disabled) { border: none; background: var(--grad-primary); filter: brightness(1.08); }
+.lp .lp-tests .lp-check-note { margin-left: auto; font-size: 12px; color: var(--muted); }
 .lp .lp-actions .lp-reset { font-size: 12px; color: var(--muted); }
 .lp tr.lp-load { cursor: pointer; } .lp tr.lp-load:hover td { background: var(--glass); text-decoration: underline; }
 

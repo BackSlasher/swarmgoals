@@ -1,4 +1,4 @@
-// Level select, briefing, Submit and results panel. Plain DOM, no framework.
+// Level select, briefing and results panel. Plain DOM, no framework.
 // main.ts owns the worker(s) and the editor; this panel only renders and calls back.
 // Styles: src/ui/style/app.css (.lp).
 
@@ -9,7 +9,6 @@ import type { TestResult, VerifyReport } from "../verify/verify";
 
 export interface LevelPanelHooks {
   onSelect(level: Level): void;
-  onSubmit(level: Level): void;
   onResetCode(level: Level): void;
   /** Load test case `index` of the active level into the live view (e.g. a failed one from the results). */
   onLoadTest(index: number): void;
@@ -58,8 +57,8 @@ export class LevelPanel {
   /** Test selector; main.ts renders the buttons into it. */
   readonly testsEl = el("span", { className: "seg" });
   private readonly resultsEl = el("div");
-  private readonly submitBtn = el("button", { textContent: "Submit", title: "Submit: run your code on every test case and score it" });
-  private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.submitBtn);
+  private readonly checkNote = el("span", { className: "lp-check-note", textContent: "Reach the goal in a run and every test is checked." });
+  private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.checkNote);
   private readonly resetBtn = el("button", { className: "small lp-reset", textContent: "Reset to starter code" });
   private busy = false;
 
@@ -71,8 +70,6 @@ export class LevelPanel {
   ) {
     listRoot.classList.add("lp");
     root.classList.add("lp");
-    this.submitBtn.dataset.role = "submit";
-    this.submitBtn.onclick = () => this.active && !this.busy && this.hooks.onSubmit(this.active);
     this.resetBtn.onclick = () => this.active && this.hooks.onResetCode(this.active);
     this.resultsEl.dataset.role = "results";
     root.append(this.briefEl, this.testsRow, el("div", { className: "lp-actions" }, this.resetBtn), this.resultsEl);
@@ -93,7 +90,10 @@ export class LevelPanel {
 
   /** Show a level without notifying main. */
   show(level: Level): void {
-    if (this.active !== level) this.resultsEl.replaceChildren();
+    if (this.active !== level) {
+      this.resultsEl.replaceChildren();
+      this.busy = false; // a check still running belongs to the level we left
+    }
     this.active = level;
     this.renderList();
     this.renderBriefing();
@@ -143,7 +143,6 @@ export class LevelPanel {
   /** Submission started. */
   verifying(total: number, why?: string): void {
     this.busy = true;
-    this.submitBtn.disabled = true;
     this.resultsEl.replaceChildren(el("div", { className: "lp-hist", textContent: `${why ? `${why} ` : ""}Verifying ${total} test${total === 1 ? "" : "s"}...` }));
   }
 
@@ -153,14 +152,12 @@ export class LevelPanel {
 
   verifyFailed(message: string): void {
     this.busy = false;
-    this.submitBtn.disabled = false;
     this.resultsEl.replaceChildren(el("div", { className: "lp-fail", textContent: `Verification failed to run: ${message}` }));
   }
 
   /** Show a finished report. `best` is the stored best after recording this report. */
   showResults(report: VerifyReport, best: Scores | null, improved: (keyof Scores)[]): void {
     this.busy = false;
-    this.submitBtn.disabled = false;
     const failed = report.tests.filter((t) => !t.passed).length;
     const head = el("div", { className: `lp-verdict ${report.passed ? "lp-pass" : "lp-fail"}`, textContent: report.passed ? "Solved! Every test passes." : `Not solved: ${failed} of ${report.tests.length} test${report.tests.length === 1 ? "" : "s"} failed. Click a failed test to load it.` });
     head.dataset.role = "verdict";
