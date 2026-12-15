@@ -25,7 +25,7 @@ const verify = (l: Level, source: string) => verifySolution({ level: l.config, s
 
 describe("level registry", () => {
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "on-the-beat"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -77,7 +77,7 @@ describe("level registry", () => {
     const key = (c: { x: number; y: number }, rgb: number[]) => `${c.x},${c.y}:${rgb.join(",")}`;
     type Slot = { x: number; y: number; r: number; g: number; b: number };
     const slotKeys = (slots: Slot[]) => slots.filter((s) => s.r || s.g || s.b).map((s) => key(s, [s.r, s.g, s.b])).sort();
-    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count"]) {
+    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
@@ -126,6 +126,7 @@ describe("Act 1 with real Lua", () => {
       "crossing-paths": { codeSize: 127, ticks: 99, drones: 12, energy: 755 },
       "out-of-the-van": { codeSize: 80, ticks: 18, drones: 10, energy: 234 },
       "head-count": { codeSize: 111, ticks: 22, drones: 8, energy: 251 },
+      "count-off": { codeSize: 169, ticks: 33, drones: 12, energy: 353 },
       "on-the-beat": { codeSize: 265, ticks: 67, drones: 10, energy: 626 },
     });
   });
@@ -171,6 +172,18 @@ describe("Act 1 with real Lua", () => {
       return s.mode === "fixed" ? s.cells.map((c) => c.x).sort((a, b) => a - b).join(",") : "";
     });
     expect(new Set(used).size).toBe(l.tests.length);
+  });
+
+  it("Count off: radio range 2, pads never split the line, and Head count's rank crashes", () => {
+    const l = levelById("count-off")!;
+    expect(l.config.comm.range).toBe(2);
+    for (const t of l.tests) {
+      const s = applyTestCase(l.config, t).level.spawn;
+      const xs = s.mode === "fixed" ? s.cells.map((c) => c.x).sort((a, b) => a - b) : [];
+      expect(xs.slice(1).every((x, i) => x - xs[i]! <= 2), t.name).toBe(true);
+    }
+    const r = verify(l, solution("head_count"));
+    expect(r.tests.every((s) => s.outcome?.kind === "crash")).toBe(true);
   });
 
   it("On the beat: hard-coding slots by id fails on the shuffled tests", () => {
