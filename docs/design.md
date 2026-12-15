@@ -86,6 +86,11 @@ Each level sets a spawn mode:
 - **Rewind and timeline scrubbing.** This follows from determinism: re-simulate from tick 0, or restore a snapshot of the wasm linear memory taken every N ticks (about 25 MB at 500 robots).
 - Comm links between robots are drawn faintly.
 
+### Debugger implementation (M2)
+- **VM:** breakpoints are a fixed bitmap per drone (lines 1-8191) and step modes (into, over, out) compare the paused frame's call depth; the line hook is installed only while one of them is active. `"paused"` results carry `depth` and `reason`. `getLocals()` and `getCallStack()` read a suspended drone's frames with `lua_getlocal`/`lua_getupvalue`/`lua_getinfo`. Nothing the debugger does allocates in wasm memory, because a moved Lua object could change `pairs()` order over table keys.
+- **Engine:** `World.advance()` runs a tick until it ends or a drone pauses; `resume(mode)` continues. `step()` keeps its old meaning and never stops. When a step leaves `step()`, the debugger follows that drone to its first line in the next tick. A breakpoint hit in another drone cancels the pending step, as in Visual Studio. A test drives thousands of pauses and step commands and checks that the result matches a straight run exactly.
+- **Rewind:** every 25 ticks the host keeps a checkpoint: a copy of wasm linear memory up to the program break, plus a generic deep copy of `World`'s fields. A rewind restores the nearest checkpoint and re-simulates the rest. The worker uses a fresh Lua module per load, which keeps checkpoints small (about 3 MB at 20 drones and 23 MB at 500) and makes reloads byte-identical. The mock runtime re-simulates from tick 0.
+
 ## 8. Tech architecture
 
 | Area | Decision |
