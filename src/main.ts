@@ -1,25 +1,64 @@
-// UI entry: controls, worker wiring, render loop.
+// UI entry: wires the simulation worker to the canvas, the code editor, the
+// debugger controls, the timeline and the inspector.
+//
+// Sections: levels and examples / DOM / state / worker / editor / actions /
+// rendering / keyboard / start-up.
 
 import fireflyLua from "../scripts/firefly.lua?raw";
 import gatherLua from "../scripts/gather.lua?raw";
 import infiniteLua from "../scripts/infinite_loop.lua?raw";
 import memoryLua from "../scripts/memory_hog.lua?raw";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "./engine/levels";
-import type { LevelConfig, WorldSnapshot } from "./engine/types";
-import { describeOutcome, formatInspect } from "./ui/inspector";
+import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
+import { loadBreakpoints, loadCode, saveBreakpoints, saveCode } from "./ui/codeStore";
+import { renderCrashReport } from "./ui/crashReport";
+import { type ErrorGroup, errorsKey, groupErrors } from "./ui/diagnostics";
+import { CodeEditor } from "./ui/editor";
+import { describeOutcome } from "./ui/inspector";
+import { h, renderInspector } from "./ui/inspectorView";
 import { GridRenderer } from "./ui/renderer";
-import { DEFAULT_RUNTIME, type FromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorkerBody, toWorker } from "./worker/protocol";
+import {
+  DEFAULT_RUNTIME,
+  type DebugAction,
+  type FromWorker,
+  PROTOCOL_VERSION,
+  type RunState,
+  type RuntimeKind,
+  type ToWorkerBody,
+  toWorker,
+} from "./worker/protocol";
 
-const LEVELS: { label: string; make: () => LevelConfig; program: string; script: string }[] = [
-  { label: "Gather (20)", make: () => gatherLevel(20), program: "gather", script: "gather" },
-  { label: "Gather (100)", make: () => gatherLevel(100, { width: 60, height: 50 }), program: "gather", script: "gather" },
-  { label: "Gather (500)", make: () => gatherLevel(500, { width: 120, height: 90 }), program: "gather", script: "gather" },
-  { label: "Firefly (20)", make: () => fireflyLevel(20), program: "firefly", script: "firefly" },
-  { label: "Firefly (60)", make: () => ({ ...fireflyLevel(60), width: 40, height: 28, spawn: { mode: "random_in_zone", zones: [{ x: 4, y: 4, w: 32, h: 20 }] } }), program: "firefly", script: "firefly" },
-  { label: "Sandbox (20, walls)", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
+// ---------------------------------------------------------------- levels and examples
+
+interface LevelEntry {
+  /** Key for saved code (see ui/codeStore.ts). */
+  id: string;
+  label: string;
+  make: () => LevelConfig;
+  /** Mock-runtime program. */
+  program: string;
+  /** Default example script. */
+  script: string;
+}
+
+const LEVELS: LevelEntry[] = [
+  { id: "gather", label: "Gather (20)", make: () => gatherLevel(20), program: "gather", script: "gather" },
+  { id: "gather", label: "Gather (100)", make: () => gatherLevel(100, { width: 60, height: 50 }), program: "gather", script: "gather" },
+  { id: "gather", label: "Gather (500)", make: () => gatherLevel(500, { width: 120, height: 90 }), program: "gather", script: "gather" },
+  { id: "firefly", label: "Firefly (20)", make: () => fireflyLevel(20), program: "firefly", script: "firefly" },
+  {
+    id: "firefly",
+    label: "Firefly (60)",
+    make: () => ({ ...fireflyLevel(60), width: 40, height: 28, spawn: { mode: "random_in_zone", zones: [{ x: 4, y: 4, w: 32, h: 20 }] } }),
+    program: "firefly",
+    script: "firefly",
+  },
+  { id: "sandbox", label: "Sandbox (20, walls)", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
 ];
 const PROGRAMS = ["gather", "firefly", "chaos", "diagonal", "busy", "hog", "noop"];
 const SCRIPTS: Record<string, string> = { gather: gatherLua, firefly: fireflyLua, infinite_loop: infiniteLua, memory_hog: memoryLua };
+
+// ---------------------------------------------------------------- DOM
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
@@ -27,126 +66,341 @@ const levelSel = $<HTMLSelectElement>("level");
 const programSel = $<HTMLSelectElement>("program");
 const runtimeSel = $<HTMLSelectElement>("runtime");
 const scriptSel = $<HTMLSelectElement>("script");
-const sourceTa = $<HTMLTextAreaElement>("source");
 const seedIn = $<HTMLInputElement>("seed");
 const speedIn = $<HTMLInputElement>("speed");
 const speedLabel = $<HTMLSpanElement>("speedLabel");
 const inspectorEl = $<HTMLDivElement>("inspector");
 const statusEl = $<HTMLDivElement>("status");
 const scriptNote = $<HTMLSpanElement>("scriptNote");
+const debugLocation = $<HTMLSpanElement>("debugLocation");
+const problemsEl = $<HTMLDivElement>("problems");
+const crashEl = $<HTMLDivElement>("crashReport");
+const scrub = $<HTMLInputElement>("scrub");
+const timelineLabel = $<HTMLSpanElement>("timelineLabel");
+const debugGroup = $<HTMLDivElement>("debugGroup");
 
 for (const [i, l] of LEVELS.entries()) levelSel.add(new Option(l.label, String(i)));
 for (const p of PROGRAMS) programSel.add(new Option(p, p));
 for (const s of Object.keys(SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
 runtimeSel.value = DEFAULT_RUNTIME;
 
+// ---------------------------------------------------------------- state
+
+const state = {
+  snap: null as WorldSnapshot | null,
+  runState: "idle" as RunState,
+  tps: 10,
+  hash: "",
+  message: null as { text: string; cls: string } | null,
+  selected: null as number | null,
+  inspect: null as DroneInspect | null,
+  /** Where the debugger is paused mid-tick (state "break"). */
+  pause: null as PauseInfo | null,
+  /** Furthest tick reached since the last load: the timeline's end. */
+  maxTick: 0,
+  lastRewind: null as { ms: number; resimulated: number } | null,
+  /** Source and level of the world the worker is running. */
+  loaded: { source: "", levelIndex: -1 },
+  limits: null as { instructionBudget: number; memoryCap: number } | null,
+  errors: [] as ErrorGroup[],
+  errorsKey: "",
+  crashKey: "",
+  scrubbing: false,
+};
+
+const level = () => LEVELS[Number(levelSel.value)]!;
+const runtimeKind = () => runtimeSel.value as RuntimeKind;
+
+// ---------------------------------------------------------------- worker
+
 const renderer = new GridRenderer(canvas);
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
 const send = (body: ToWorkerBody) => worker.postMessage(toWorker(body));
 
-let snap: WorldSnapshot | null = null;
-let runState: RunState = "idle";
-let tps = 10;
-let hash = "";
-let message: { text: string; cls: string } | null = null;
-let selected: number | null = null;
-
-function speedFromSlider(): number {
-  return Math.max(1, Math.round(10 ** ((Number(speedIn.value) / 100) * 3))); // 1 .. 1000 ticks/s, log scale
-}
-
-function updateRuntimeUi() {
-  const mock = (runtimeSel.value as RuntimeKind) === "mock";
-  $("programRow").style.display = mock ? "" : "none";
-  scriptNote.textContent = mock ? "(not used by the mock runtime)" : "";
-}
-
-function selectLevel() {
-  const l = LEVELS[Number(levelSel.value)]!;
-  programSel.value = l.program;
-  scriptSel.value = l.script;
-  sourceTa.value = SCRIPTS[l.script]!;
-}
-
-function load() {
-  const l = LEVELS[Number(levelSel.value)]!;
-  const runtime = runtimeSel.value as RuntimeKind;
-  const source = runtime === "mock" ? `mock:${programSel.value}` : sourceTa.value;
-  const seed = Number(seedIn.value) >>> 0;
-  message = null;
-  send({ type: "load", level: l.make(), source, seed, runtime });
-  send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
-  if (selected !== null) send({ type: "inspect", droneId: selected });
-}
-
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
   if (m.v !== PROTOCOL_VERSION) {
-    message = { text: `worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`, cls: "crash" };
-    return;
+    state.message = { text: `worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`, cls: "crash" };
+    return renderStatus();
   }
   switch (m.type) {
     case "ready":
-      message = m.loadErrors.length ? { text: `Script failed to load: ${m.loadErrors[0]!.message}`, cls: "crash" } : null;
+      state.message = m.loadErrors.length ? { text: `Script failed to load: ${m.loadErrors[0]!.message}`, cls: "crash" } : null;
+      state.maxTick = 0;
+      state.lastRewind = null;
       break;
-    case "snapshot": {
-      const glide = m.state === "running" ? Math.max(16, 1000 / m.ticksPerSecond) : 120;
-      renderer.push(m.snapshot, performance.now(), glide);
-      snap = m.snapshot;
-      runState = m.state;
-      tps = m.ticksPerSecond;
-      hash = m.hash;
-      const o = describeOutcome(m.snapshot);
-      if (o) message = o;
+    case "snapshot":
+      onSnapshot(m);
       break;
-    }
+    case "debugPaused":
+      onDebugPaused(m.pause);
+      break;
     case "inspectResult":
-      inspectorEl.textContent = formatInspect(m.drone);
+      state.inspect = m.drone;
+      renderInspectorPanel();
+      break;
+    case "rewound":
+      state.lastRewind = { ms: m.ms, resimulated: m.resimulated };
+      state.message = null;
+      renderTimeline();
       break;
     case "runEnded":
       break; // the snapshot that precedes it carries the outcome
     case "error":
-      message = { text: `Error: ${m.message}`, cls: "crash" };
+      state.message = { text: `Error: ${m.message}`, cls: "crash" };
       break;
   }
   renderStatus();
 };
 worker.onerror = (e) => {
-  message = { text: `Worker failed: ${e.message}`, cls: "crash" };
+  state.message = { text: `Worker failed: ${e.message}`, cls: "crash" };
   renderStatus();
 };
 
-function renderStatus() {
-  const parts: string[] = [];
-  if (snap) {
-    parts.push(`tick ${snap.tick}`, `${runState}`, `${tps} t/s`, `${snap.drones.length} drones`, `hash ${hash}`);
-    if (snap.goal.defined) parts.push(`goal ${snap.goal.met ? "MET" : "not met"} (${snap.goal.heldFor}/${snap.goal.holdTicks})`);
-    const st = snap.stats;
-    if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(`errors ${st.errors}  budget ${st.budgetEvents}  oom ${st.memoryDeaths}  fried ${st.fried}`);
+function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
+  const glide = m.state === "running" ? Math.max(16, 1000 / m.ticksPerSecond) : 120;
+  renderer.push(m.snapshot, performance.now(), glide);
+  state.snap = m.snapshot;
+  state.runState = m.state;
+  state.tps = m.ticksPerSecond;
+  state.hash = m.hash;
+  state.maxTick = Math.max(state.maxTick, m.snapshot.tick);
+  const o = describeOutcome(m.snapshot);
+  if (o) state.message = o;
+  else if (state.message && state.message.cls !== "crash") state.message = null;
+  if (m.state !== "break" && state.pause) {
+    state.pause = null;
+    editor.setCurrentLine(null);
+    renderer.pausedDrone = null;
   }
-  statusEl.replaceChildren(...parts.map((p) => Object.assign(document.createElement("span"), { textContent: p })));
-  if (message) statusEl.append(Object.assign(document.createElement("span"), { textContent: message.text, className: message.cls }));
+  updateErrors(m.snapshot);
+  const crashKey = m.snapshot.outcome?.kind === "crash" ? `${m.snapshot.outcome.tick}` : "";
+  if (crashKey !== state.crashKey) {
+    state.crashKey = crashKey;
+    renderCrashReport(crashEl, m.snapshot, {
+      rewind: (t) => rewind(t),
+      selectDrone,
+      stepIntoAt: (t, id) => {
+        rewind(t);
+        selectDrone(id);
+        send({ type: "debug", action: "stepInto", droneId: id });
+      },
+    });
+  }
+  renderTimeline();
+  renderDebugUi();
 }
 
+function onDebugPaused(p: PauseInfo): void {
+  state.pause = p;
+  renderer.pausedDrone = p.droneId;
+  state.selected = p.droneId;
+  renderer.selected = p.droneId;
+  editor.setCurrentLine(p.line);
+  renderDebugUi();
+}
+
+// ---------------------------------------------------------------- editor
+
+function persistKey(): string {
+  return level().id;
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const editor = new CodeEditor({
+  parent: $("editor"),
+  doc: "",
+  onChange: (code) => {
+    if (saveTimer) clearTimeout(saveTimer);
+    const key = persistKey();
+    saveTimer = setTimeout(() => saveCode(key, code), 300);
+    renderDebugUi();
+  },
+  onBreakpointsChange: (lines) => {
+    saveBreakpoints(persistKey(), lines);
+    send({ type: "setBreakpoints", lines });
+  },
+});
+
+/** Put the level's saved code (or its example) into the editor. */
+function showLevelCode(): void {
+  const l = level();
+  const saved = loadCode(l.id);
+  editor.setCode(saved ?? SCRIPTS[l.script]!, loadBreakpoints(l.id));
+  scriptSel.value = l.script;
+  programSel.value = l.program;
+}
+
+function updateErrors(snap: WorldSnapshot): void {
+  const groups = groupErrors(snap.drones);
+  const key = errorsKey(groups);
+  if (key === state.errorsKey) return;
+  state.errorsKey = key;
+  state.errors = groups;
+  editor.setErrors(groups, selectDrone);
+  problemsEl.replaceChildren(
+    ...groups.map((g) => {
+      const row = h(
+        "div",
+        { class: `problem ${g.kind === "budget" ? "warning" : "error"}`, title: `Drones: ${g.droneIds.join(", ")}` },
+        h("span", { class: "where" }, g.line !== null ? `line ${g.line}` : "—"),
+        h("span", { class: "what" }, `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}`),
+        h("span", { class: "muted" }, `${g.kind}, last tick ${g.lastTick}`),
+      );
+      row.onclick = () => {
+        if (g.line !== null) editor.gotoLine(g.line);
+        selectDrone(g.droneIds[0]!);
+      };
+      return row;
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- actions
+
+function speedFromSlider(): number {
+  return Math.max(1, Math.round(10 ** ((Number(speedIn.value) / 100) * 3))); // 1 .. 1000 ticks/s, log scale
+}
+
+/** (Re)load the world with the editor's current code. */
+function load(): void {
+  const l = level();
+  const cfg = l.make();
+  const source = runtimeKind() === "mock" ? `mock:${programSel.value}` : editor.code;
+  state.loaded = { source, levelIndex: Number(levelSel.value) };
+  state.limits = { instructionBudget: cfg.vm.instructionBudget, memoryCap: cfg.vm.memoryCap };
+  state.message = null;
+  state.pause = null;
+  state.maxTick = 0;
+  state.crashKey = "";
+  editor.setCurrentLine(null);
+  renderer.pausedDrone = null;
+  send({ type: "setBreakpoints", lines: editor.breakpoints });
+  send({ type: "load", level: cfg, source, seed: Number(seedIn.value) >>> 0, runtime: runtimeKind() });
+  send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
+  if (state.selected !== null) send({ type: "inspect", droneId: state.selected });
+}
+
+function codeModified(): boolean {
+  return runtimeKind() === "lua" && editor.code !== state.loaded.source;
+}
+
+function run(): void {
+  // Fresh code on a fresh or finished run: load it first (the worker handles messages in order).
+  if (codeModified() && (state.runState === "idle" || state.runState === "ended" || state.snap?.tick === 0)) load();
+  send({ type: "run" });
+}
+
+function debug(action: DebugAction): void {
+  if (action === "continue" && state.runState !== "break") return run();
+  send({ type: "debug", action, droneId: state.selected });
+}
+
+function rewind(tick: number): void {
+  state.message = { text: `rewinding to tick ${tick}…`, cls: "warn" };
+  renderStatus();
+  send({ type: "rewind", tick: Math.max(0, tick) });
+}
+
+function selectDrone(id: number | null): void {
+  state.selected = id;
+  renderer.selected = id;
+  send({ type: "inspect", droneId: id });
+  if (id === null) {
+    state.inspect = null;
+    renderInspectorPanel();
+  }
+}
+
+// ---------------------------------------------------------------- rendering
+
+function renderStatus(): void {
+  const parts: HTMLElement[] = [];
+  const span = (text: string, cls = "") => Object.assign(document.createElement("span"), { textContent: text, className: cls });
+  const s = state.snap;
+  if (s) {
+    parts.push(span(`tick ${s.tick}`), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
+    parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`));
+    if (s.goal.defined) parts.push(span(`goal ${s.goal.met ? "MET" : "not met"} (${s.goal.heldFor}/${s.goal.holdTicks})`));
+    const st = s.stats;
+    if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(span(`errors ${st.errors}  budget ${st.budgetEvents}  oom ${st.memoryDeaths}  fried ${st.fried}`));
+  }
+  if (state.message) parts.push(span(state.message.text, state.message.cls));
+  statusEl.replaceChildren(...parts);
+}
+
+function renderDebugUi(): void {
+  const p = state.pause;
+  debugLocation.textContent = p ? `⏸ tick ${p.tick} · drone #${p.droneId} · line ${p.line} · ${p.reason} · depth ${p.depth}` : "";
+  debugGroup.classList.toggle("active", !!p);
+  const ended = state.runState === "ended";
+  const mock = runtimeKind() === "mock";
+  for (const id of ["dbgInto", "dbgOver", "dbgOut"]) $<HTMLButtonElement>(id).disabled = ended || mock;
+  $<HTMLButtonElement>("dbgContinue").disabled = ended;
+  $<HTMLButtonElement>("run").disabled = state.runState === "running" || ended;
+  $<HTMLButtonElement>("pause").disabled = state.runState !== "running";
+  $<HTMLButtonElement>("step").disabled = ended;
+  scriptNote.textContent = mock ? "(the mock runtime ignores this code)" : codeModified() ? "modified: Reset (or Run from tick 0) to apply" : "";
+}
+
+function renderTimeline(): void {
+  const tick = state.snap?.tick ?? 0;
+  scrub.max = String(Math.max(state.maxTick, tick));
+  if (!state.scrubbing) scrub.value = String(tick);
+  const rw = state.lastRewind ? ` · last rewind ${state.lastRewind.resimulated} ticks in ${state.lastRewind.ms.toFixed(0)} ms` : "";
+  timelineLabel.textContent = `tick ${tick} / ${state.maxTick}${rw}`;
+  $<HTMLButtonElement>("stepBack").disabled = tick === 0 && state.runState !== "break";
+}
+
+function renderInspectorPanel(): void {
+  renderInspector(inspectorEl, state.selected === null ? null : state.inspect, {
+    snapshot: state.snap,
+    limits: state.limits,
+    onGotoLine: (line) => editor.gotoLine(line),
+    onSelectDrone: selectDrone,
+  });
+}
+
+// ---------------------------------------------------------------- controls
+
 levelSel.onchange = () => {
-  selectLevel();
+  showLevelCode();
   load();
 };
 programSel.onchange = load;
 runtimeSel.onchange = () => {
-  updateRuntimeUi();
+  $("programRow").style.display = runtimeKind() === "mock" ? "" : "none";
   load();
 };
 scriptSel.onchange = () => {
-  sourceTa.value = SCRIPTS[scriptSel.value]!;
+  const code = editor.code;
+  const isExample = Object.values(SCRIPTS).includes(code);
+  if (!isExample && !confirm("Replace your code with this example? Your current code will be lost.")) {
+    scriptSel.value = level().script;
+    return;
+  }
+  editor.setCode(SCRIPTS[scriptSel.value]!);
+  saveCode(persistKey(), editor.code);
 };
-$("load").onclick = load;
-$("run").onclick = () => send({ type: "run" });
+$("run").onclick = run;
 $("pause").onclick = () => send({ type: "pause" });
 $("step").onclick = () => send({ type: "step" });
-$("reset").onclick = () => {
-  message = null;
-  send({ type: "reset" });
+$("reset").onclick = load;
+$("dbgContinue").onclick = () => debug("continue");
+$("dbgInto").onclick = () => debug("stepInto");
+$("dbgOver").onclick = () => debug("stepOver");
+$("dbgOut").onclick = () => debug("stepOut");
+$("clearBps").onclick = () => editor.clearBreakpoints();
+$("stepBack").onclick = () => {
+  const tick = state.snap?.tick ?? 0;
+  rewind(state.runState === "break" ? tick : tick - 1); // mid-tick: back to the start of this tick
+};
+scrub.onpointerdown = () => (state.scrubbing = true);
+scrub.onpointerup = () => (state.scrubbing = false);
+scrub.oninput = () => (timelineLabel.textContent = `go to tick ${scrub.value} / ${state.maxTick}`);
+scrub.onchange = () => {
+  state.scrubbing = false;
+  if (Number(scrub.value) !== state.snap?.tick || state.runState === "break") rewind(Number(scrub.value));
 };
 speedIn.oninput = () => {
   speedLabel.textContent = `${speedFromSlider()} t/s`;
@@ -154,11 +408,30 @@ speedIn.oninput = () => {
 };
 canvas.onclick = (e) => {
   const r = canvas.getBoundingClientRect();
-  selected = renderer.droneAt(e.clientX - r.left, e.clientY - r.top);
-  renderer.selected = selected;
-  send({ type: "inspect", droneId: selected });
-  if (selected === null) inspectorEl.textContent = "No drone selected.";
+  selectDrone(renderer.droneAt(e.clientX - r.left, e.clientY - r.top));
 };
+
+// ---------------------------------------------------------------- keyboard (Visual Studio style)
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    let handled = true;
+    if (e.key === "F5") debug("continue");
+    else if (e.key === "F10") debug("stepOver");
+    else if (e.key === "F11" && e.shiftKey) debug("stepOut");
+    else if (e.key === "F11") debug("stepInto");
+    else if (e.key === "F9") editor.toggleBreakpointAtCursor();
+    else handled = false;
+    if (handled) {
+      e.preventDefault(); // F5 would reload, F11 would go full screen
+      e.stopPropagation();
+    }
+  },
+  { capture: true },
+);
+
+// ---------------------------------------------------------------- start-up
 
 function frame(now: number) {
   renderer.draw(now);
@@ -166,7 +439,12 @@ function frame(now: number) {
 }
 
 speedLabel.textContent = `${speedFromSlider()} t/s`;
-selectLevel();
-updateRuntimeUi();
+$("programRow").style.display = runtimeKind() === "mock" ? "" : "none";
+showLevelCode();
 load();
+renderInspectorPanel();
+renderDebugUi();
 requestAnimationFrame(frame);
+
+// For the headless smoke test and for poking around in the console.
+(window as unknown as { swarm: unknown }).swarm = { state, editor, send, selectDrone, debug, rewind, load };

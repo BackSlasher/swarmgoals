@@ -10,6 +10,8 @@ export class GridRenderer {
   private glideMs = 100;
   private prevPos = new Map<number, { x: number; y: number }>();
   selected: number | null = null;
+  /** Drone the debugger is paused at (drawn with an amber marker). */
+  pausedDrone: number | null = null;
 
   // layout (CSS pixels)
   private cell = 10;
@@ -58,6 +60,49 @@ export class GridRenderer {
     const c = this.cellAt(px, py);
     if (!c || !this.cur) return null;
     return this.cur.drones.find((d) => d.x === c.x && d.y === c.y)?.id ?? null;
+  }
+
+  /** Selected drone's comm links and neighbours; the drone paused at in the debugger. */
+  private drawDebugOverlay(
+    s: WorldSnapshot,
+    pos: Map<number, { x: number; y: number }>,
+    center: (id: number) => readonly [number, number],
+    cell: number,
+  ): void {
+    const { ctx, ox, oy } = this;
+    const sel = this.selected;
+    if (sel !== null && pos.has(sel)) {
+      const nbs: number[] = [];
+      for (let i = 0; i < s.links.length; i += 2) {
+        if (s.links[i] === sel) nbs.push(s.links[i + 1]!);
+        else if (s.links[i + 1] === sel) nbs.push(s.links[i]!);
+      }
+      const [sx, sy] = center(sel);
+      ctx.strokeStyle = "rgba(120,190,255,0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const id of nbs) {
+        const [nx, ny] = center(id);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(nx, ny);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(120,190,255,0.9)";
+      ctx.lineWidth = 1;
+      for (const id of nbs) {
+        const p = pos.get(id);
+        if (p) ctx.strokeRect(ox + p.x * cell + 0.5, oy + p.y * cell + 0.5, cell - 1, cell - 1);
+      }
+    }
+    const pd = this.pausedDrone;
+    if (pd !== null && pos.has(pd)) {
+      const p = pos.get(pd)!;
+      ctx.strokeStyle = "#f0b72f";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(ox + p.x * cell - 3, oy + p.y * cell - 3, cell + 6, cell + 6);
+      ctx.setLineDash([]);
+    }
   }
 
   draw(now: number): void {
@@ -175,6 +220,8 @@ export class GridRenderer {
         ctx.stroke();
       }
     }
+
+    this.drawDebugOverlay(s, pos, center, cell);
 
     if (this.selected !== null && pos.has(this.selected)) {
       const p = pos.get(this.selected)!;
