@@ -1,7 +1,7 @@
 // Level validation and normalisation, plus spawn placement.
 
-import type { Cell, LevelConfig, Rect } from "./types";
-import { validateGoal } from "./goals";
+import type { Cell, LevelConfig, OnError, Rect } from "./types";
+import { keyframesOf, validateGoal } from "./goals";
 import { validatePlan } from "./plan";
 import { Xoshiro128ss } from "./prng";
 
@@ -41,6 +41,8 @@ export interface NormalizedLevel {
   maxKeyLength: number;
   maxValueBytes: number;
   maxKeys: number;
+  /** config.onError with its default ("end") applied. */
+  onError: OnError;
 }
 
 function isInt(n: unknown): n is number {
@@ -74,7 +76,8 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
   if (config.moveMode === "8way") throw new LevelError('moveMode "8way" is not implemented yet (diagonal corner-cutting rules are still open)');
   if (config.moveMode !== "4way") throw new LevelError(`unknown moveMode ${String(config.moveMode)}`);
 
-  if (config.onError !== "skip" && config.onError !== "fry") throw new LevelError(`onError must be "skip" or "fry"`);
+  const onError = config.onError ?? "end";
+  if (onError !== "end" && onError !== "skip" && onError !== "fry") throw new LevelError(`onError must be "end", "skip" or "fry"`);
   if (!isInt(config.maxTicks) || config.maxTicks < 1) throw new LevelError("maxTicks must be a positive integer");
 
   const vm = config.vm;
@@ -87,6 +90,15 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
       validateGoal(config.goal, width, height);
     } catch (e) {
       throw new LevelError((e as Error).message);
+    }
+    // Assigned picture cells must name drones that exist.
+    for (const k of keyframesOf(config.goal)) {
+      if (k.predicate.type !== "picture") continue;
+      for (const c of k.predicate.cells) {
+        if (c.drone !== undefined && c.drone > config.droneCount) {
+          throw new LevelError(`goal: picture cell (${c.x}, ${c.y}) is assigned to drone ${c.drone}, but there are only ${config.droneCount} drones`);
+        }
+      }
     }
   }
   if (config.plan !== undefined) {
@@ -114,7 +126,7 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
   const obstacleCells: Cell[] = [];
   for (let i = 0; i < blocked.length; i++) if (blocked[i]) obstacleCells.push(grid.cellOf(i));
 
-  return { config, grid, blocked, obstacleCells, maxKeyLength, maxValueBytes, maxKeys };
+  return { config, grid, blocked, obstacleCells, maxKeyLength, maxValueBytes, maxKeys, onError };
 }
 
 /** Place config.droneCount drones. Deterministic from rng. Result index i = drone index i. */

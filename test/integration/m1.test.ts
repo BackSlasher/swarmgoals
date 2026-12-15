@@ -43,8 +43,21 @@ describe("M1 with real Lua", () => {
     w.dispose();
   });
 
-  it("memory hogs hit the cap cleanly and the simulation keeps running", async () => {
+  it("a memory hog hits the cap cleanly and ends the run, naming the drone and line", async () => {
     const w = await makeWorld({ ...sandboxLevel(5), maxTicks: 50 }, script("memory_hog"), 1);
+    const outcome = w.run(50);
+    expect(outcome?.kind).toBe("crash");
+    if (outcome?.kind !== "crash") return;
+    expect(outcome.crashes.length).toBeGreaterThan(0);
+    expect(outcome.crashes.every((c) => c.reason === "memory" && c.drones.length === 1 && typeof c.line === "number")).toBe(true);
+    const s = w.snapshot();
+    expect(s.stats.memoryDeaths).toBe(outcome.crashes.length);
+    expect(s.tick).toBe(outcome.tick);
+    w.dispose();
+  });
+
+  it("legacy onError skip: memory hogs die and the simulation keeps running", async () => {
+    const w = await makeWorld({ ...sandboxLevel(5), maxTicks: 50, onError: "skip" }, script("memory_hog"), 1);
     const outcome = w.run(50);
     expect(outcome?.kind).toBe("timeout");
     const s = w.snapshot();

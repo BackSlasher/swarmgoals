@@ -64,6 +64,10 @@ function crashText(c: CrashReport): string {
       return `drone ${c.drones[0]} flew off the map at ${cells}`;
     case "obstacle":
       return `drone ${c.drones[0]} hit an obstacle at ${cells}`;
+    case "error":
+      return `drone ${c.drones[0]}'s code failed${c.line ? ` at line ${c.line}` : ""}: ${(c.message ?? "runtime error").replace(/^[^\s:]{1,64}:\d+:\s*/, "")}`;
+    case "memory":
+      return `drone ${c.drones[0]} ran out of memory${c.line ? ` at line ${c.line}` : ""}`;
   }
 }
 

@@ -1,6 +1,7 @@
 // Formats DroneInspect results for the inspector panel.
 
 import type { DroneInspect, WorldSnapshot } from "../engine/types";
+import { crashSentence } from "./crashReport";
 
 export function formatInspect(d: DroneInspect | null): string {
   if (!d) return "No such drone.";
@@ -35,15 +36,6 @@ export function describeOutcome(s: WorldSnapshot): { text: string; cls: string }
   if (!o) return null;
   if (o.kind === "goal") return { text: `Goal reached at tick ${o.tick}`, cls: "goal" };
   if (o.kind === "timeout") return { text: `Time limit reached at tick ${o.tick}`, cls: "warn" };
-  const parts = o.crashes.map((c) => {
-    const cells = c.cells.map((p) => `(${p.x},${p.y})`).join("/");
-    switch (c.reason) {
-      case "contest": return `drones ${c.drones.join(", ")} all moved into ${cells}`;
-      case "swap": return `drones ${c.drones.join(" and ")} swapped places ${cells}`;
-      case "blocked": return `drone ${c.drones[0]} moved into ${cells} but drone ${c.drones[1]} stayed there`;
-      case "edge": return `drone ${c.drones[0]} flew off the map at ${cells}`;
-      case "obstacle": return `drone ${c.drones[0]} hit an obstacle at ${cells}`;
-    }
-  });
+  const parts = o.crashes.map(crashSentence);
   return { text: `CRASH at tick ${o.tick}: ${parts.join("; ")}`, cls: "crash" };
 }

@@ -5,8 +5,11 @@ import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } 
 import type { TestCase } from "../engine/testcase";
 import type { TestResult, VerifyReport } from "../verify/verify";
 
-/** v3: test cases replace seeds in load, ready and verify. */
-export const PROTOCOL_VERSION = 3;
+/** v3: test cases replace seeds in load, ready and verify.
+ *  v4: errors and memory deaths end the run: crash outcomes may carry reasons
+ *  "error" and "memory" (with message and line); picture goal states carry
+ *  assigned cells (`drone`), `filled` and `wrongDrone`. */
+export const PROTOCOL_VERSION = 4;
 
 export type RuntimeKind = "mock" | "lua";
 

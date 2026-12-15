@@ -26,7 +26,7 @@ export function gatherLevel(droneCount = 20, size?: { width: number; height: num
     comm: { range: 4, latency: 1 },
     moveMode: "4way",
     vm: DEFAULT_VM_LIMITS,
-    onError: "skip",
+    onError: "end", // errors and memory deaths end the run (docs/design.md, "Robot deaths")
     maxTicks: 2000,
     goal: { predicate: { type: "cluster", size: Math.ceil(Math.sqrt(1.5 * droneCount)) + 2 }, holdTicks: 20 },
   };
@@ -43,7 +43,7 @@ export function fireflyLevel(droneCount = 20): LevelConfig {
     comm: { range: 4, latency: 1 },
     moveMode: "4way",
     vm: DEFAULT_VM_LIMITS,
-    onError: "skip",
+    onError: "end", // errors and memory deaths end the run (docs/design.md, "Robot deaths")
     maxTicks: 3000,
     goal: { predicate: { type: "ledUniform" }, holdTicks: 72 },
   };
@@ -64,7 +64,7 @@ export function sandboxLevel(droneCount = 20): LevelConfig {
     comm: { range: 3, latency: 1 },
     moveMode: "4way",
     vm: DEFAULT_VM_LIMITS,
-    onError: "skip",
+    onError: "end", // errors and memory deaths end the run (docs/design.md, "Robot deaths")
     maxTicks: 1000,
   };
 }

@@ -17,5 +17,11 @@ describe("crash summary", () => {
     const chain = o("blocked", [7], [{ x: 14, y: 0 }], [{ tick: 42, reason: "edge", drones: [8], cells: [{ x: 16, y: 0 }] }]);
     expect(crashSummary(chain)).toBe("Crash at tick 42: drone 8 flew off the map at (16, 0) (and 1 more crash)");
     expect(crashSummary({ kind: "goal", tick: 3 } as RunOutcome)).toBeNull();
+    const err = o("error", [3], [{ x: 4, y: 0 }]);
+    Object.assign((err as { crashes: object[] }).crashes[0]!, { message: "drone:12: attempt to index a nil value (local 'me')", line: 12 });
+    expect(crashSummary(err)).toBe("Crash at tick 42: drone 3's code failed at line 12: attempt to index a nil value (local 'me')");
+    const oom = o("memory", [5], [{ x: 1, y: 0 }]);
+    Object.assign((oom as { crashes: object[] }).crashes[0]!, { message: "not enough memory", line: 4 });
+    expect(crashSummary(oom)).toBe("Crash at tick 42: drone 5 ran out of memory at line 4");
   });
 });
