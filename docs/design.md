@@ -1,0 +1,165 @@
+# SwarmGoals: design overview
+
+This is a working summary of where the design stands. It mixes decisions that are made with ideas that are still open; section 10 lists the open ones.
+
+## 1. Concept
+
+SwarmGoals is a browser-based programming puzzle game. Each stage provides an environment, a goal and a set of robots: flying drones, and other chassis in later acts. The player writes **Lua** that the robots run. Every robot runs its own copy of the program and senses and talks only locally, so the solution has to come from **emergent behaviour under local rules**. There is no central brain.
+
+The board "wins" when it reaches and holds a preconfigured correct state, as in *The Incredible Machine*. Solutions are scored the way Zachtronics games score them.
+
+Influences: Zachtronics (TIS-100, Exapunks, Opus Magnum), *The Incredible Machine*, Screeps, and swarm-robotics research (ARGoS, the Buzz language).
+
+## 2. Pillars
+
+1. **Local rules only.** Robots sense neighbours within range and communicate only with them. Global state exists only where a level explicitly allows it.
+2. **The limits are the puzzle.** Sensor range, comms bandwidth and latency, packet loss, battery, robot failures and the CPU budget are introduced one at a time.
+3. **Deterministic and replayable.** The simulation is seeded with a fixed timestep, so the same code and seed always give the same result. This makes solutions shareable and verifiable, and makes replays and rewinds cheap.
+4. **Robust solutions.** Each level is verified on several seeds. Hardcoded paths fail, while real swarm logic passes.
+5. **Scoring.** Histograms for code size, time, robots used and energy (plus per-act metrics, such as throughput in the warehouse).
+6. **Debugging is the product.** Run, reset, step, breakpoints, per-robot inspection, visible comm links and a rewind timeline.
+
+## 3. Content: one campaign, three acts
+
+A possible framing is a swarm-robotics contractor taking jobs from different clients. Each act introduces a chassis and a family of constraints. The sensing, comms and groups API stays the same across chassis; only actuation differs, so skills carry over between acts.
+
+### Act 1: Light shows (tutorial, quadcopters)
+- The goal is easy to read (match the picture), and a solved level is itself a show worth sharing.
+- Viewed side-on as a **vertical 2D plane** (x and altitude), which gives quadcopters without needing 3D.
+- New actuator: `light(r, g, b)`.
+- A rough progression:
+  1. Move to fixed points.
+  2. Form a shape when a drone doesn't know which slot is its own (assignment and consensus).
+  3. Keep in time across keyframes (clock sync, which motivates `broadcast`).
+  4. Hold the shape while drones fail.
+
+### Act 2: Warehouse (wheeled robots that lift shelves from beneath)
+- Discrete grid movement makes levels easier to design and keep deterministic.
+- Problems: task allocation, avoiding deadlock and gridlock, routing.
+- Level fixtures such as conveyors, stations and chutes give it the Incredible Machine feel.
+- Throughput (items per minute) is a natural scoring metric.
+
+### Act 3: Capture the flag (endgame)
+- Steal the enemy's flag while staying hidden, and defend your own.
+- Needs a vision model: sensor cones and line of sight.
+- The opponent AI is written in the **same Lua API**, which dogfoods the API and keeps matches deterministic.
+- Possible long tail after launch: async PvP between player solutions, Screeps-style, where every match is a replay.
+
+These are candidates. Any of them may be cut, merged or reordered.
+
+## 4. Robots, programs and groups
+
+- **Chassis**: a robot type (quadcopter, wheeled lifter and so on) that defines physics and actuation. Identity, sensing, comms and stigmergy are common to all chassis.
+- **Programs** (also called roles): static. Each group of robots is assigned its own Lua script *before* the run. Early levels have a single program; multiple programs unlock later.
+- **Swarms**: dynamic, Buzz-style (`swarm.join/leave/in_group`). Robots join and leave groups at runtime, inside one program. This gives single-program levels depth before multiple programs are allowed.
+
+## 5. Deployment
+
+Each level sets a spawn mode:
+- `fixed`: positions are predetermined. Used in early levels.
+- `random_in_zone`: positions are randomised per seed inside zones. Used for robustness tests.
+- `player_placed`: the player places robots inside zones. This is a later puzzle layer and is possibly scored. It is a deliberate leak of "central brain" knowledge, so it should be introduced intentionally.
+
+## 6. Goals, checkpoints and verification
+
+- A win means the goal predicate is **held for N ticks**, not just reached once, because swarms oscillate.
+- Shape goals match **without caring which robot fills which slot** (an assignment with a tolerance).
+- **Checkpoints** are intermediate predicates. They give partial credit and serve as debugging anchors ("failed at checkpoint 3 on seed 4").
+- A level declares a time limit and lose conditions (collisions, battery, losing the flag and so on).
+- A solution passes only if it wins on every test seed.
+
+## 7. Debugging and UI
+
+- **Run / Reset / Step 1**, where one step is one simulation tick.
+- **Click a robot** to open the inspector. It shows:
+  - the engine-known current action (for example "moving to (40, 12), 63%")
+  - the player's own variables and state
+  - an optional label the player sets with `status("searching")`
+  - the robot's log and its errors, with line numbers
+- **Line-level stepping** (step into, over and out) and breakpoints, as in Visual Studio. This is implemented with Lua's line hook yielding from a suspended coroutine, with `lua_getinfo`/`lua_getlocal` for the stack and locals.
+  - Pausing one robot mid-tick is safe: movement is applied only after every robot has stepped, and messages arrive next tick, so nothing it does mid-tick is visible to others until the tick ends.
+  - The CPU budget counts instructions, not wall-clock time, so a debug session produces exactly the same results as a normal run.
+- **Rewind and timeline scrubbing.** This follows from determinism: re-simulate from tick 0, or restore a snapshot of the wasm linear memory taken every N ticks (about 25 MB at 500 robots).
+- Comm links between robots are drawn faintly.
+
+## 8. Tech architecture
+
+| Area | Decision |
+|---|---|
+| Platform | Browser |
+| Game code | TypeScript |
+| Player language | Lua 5.4: the stock C source built to wasm with Emscripten **by us** (wasmoon only if it exposes the hooks we need) |
+| Isolation | One `lua_State` per robot |
+| Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
+| Rendering | Canvas 2D first; Three.js with instanced, flat- or cel-shaded low-poly meshes later |
+
+Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its interrupts aren't exactly deterministic), raw JS with `new Function` (no real sandbox), Godot and Unity (not needed for this scope).
+
+### Lua runtime
+- **Sandbox:** only `base` (without `load`, `loadfile`, `dofile`, `require` or `collectgarbage`), `string`, `table` and `math`. No `io`, `os`, `package` or `debug`.
+- **`math.random`** is replaced with a seeded RNG for each robot.
+- **CPU budget:** a count hook (`LUA_MASKCOUNT`). What happens when a robot exceeds it is set per level: it skips the tick, it is "fried", or (possibly) it **yields and continues next tick**, so it simply thinks more slowly. The budget is also a visible game mechanic.
+- **Memory cap:** a custom `lua_Alloc` that tracks bytes per state.
+- **`step()` is called through `lua_resume` on a coroutine** rather than `lua_pcall`, from the spike onwards. This keeps mid-tick pausing, line stepping and budget yields possible.
+- **Determinism fix:** Lua 5.4 randomises its string hash seed (`luai_makeseed`), which changes the order of `pairs()`. We pin it at build time.
+- **Owning the build** means we *can* patch the VM. Policy: use hooks and the C API first, and patch only for a concrete need, keeping each patch small, documented and covered by a determinism test.
+- **Callback-taking API functions** (`neighbors_filter`, `listen` and so on) are written in a Lua prelude, or with `lua_callk`, so that a future yield inside them doesn't fail with "yield across a C-call boundary".
+
+### Script models
+- **Now:** a per-tick `step()` (plus an optional `init()`), suited to reactive behaviour such as boids.
+- **Deferred:** a sequential `main()` run as a coroutine, with blocking helpers (`move_to`, `wait`, `wait_for`). Lua coroutines are stackful, so players write plain Lua (`if`, loops, functions) and never touch coroutines themselves. This would be purely additive later.
+
+## 9. Robot API (Buzz-inspired)
+
+```lua
+id()  pos()  vel()  battery()
+move(vx, vy)  stop()                  -- applied after all robots step
+neighbors()                           -- {id, dx, dy, dist, data} within comm range
+neighbors_filter(fn) / neighbors_map(fn) / neighbors_reduce(fn, acc)
+broadcast(key, value)  listen(key, fn) -- delivered next tick; size-limited
+sense()                               -- obstacles and targets in sensor range
+stigmergy.put(k, v) / stigmergy.get(k) -- spreads hop by hop, eventually consistent
+swarm.join(g) / swarm.leave(g) / swarm.in_group(g)
+log(...)  status(label)
+-- by chassis: light(r,g,b) for quadcopters; lift()/drop() for warehouse robots
+```
+
+### Simulation tick
+1. Deliver messages.
+2. Run `step()` for every robot in id order.
+3. Apply movement (velocity, speed clamp, acceleration limit).
+4. Resolve collisions.
+5. Check win, lose and checkpoint predicates.
+
+Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
+
+### Level format (draft JSON)
+Map size, obstacles, spawn mode and zones, chassis and count for each program group, targets, physics, comms parameters (range, latency, loss, bandwidth), budgets (CPU, memory, battery), goal predicate with hold duration, checkpoints, time limit and test seeds.
+
+## 10. Open questions
+
+- Which acts go in, and in what order. Is light shows → warehouse → CTF right?
+- Whether the default spawn mode should be fixed, zoned or placed, and when placement unlocks.
+- The CTF opponent: scripted AI only, or async PvP as well?
+- The default behaviour when the CPU budget is exceeded: skip, fry, or yield and continue.
+- Whether, when and how to add the coroutine `main()` model.
+- Scoring metrics for each act.
+
+## 11. Milestones
+
+### M1: technical spike
+1. Build Lua 5.4 to wasm: create a state, load a script, resume `step` on a coroutine, count hook, custom allocator, pinned hash seed.
+2. A Web Worker hosting N = 20 robots with one state each, running the fixed-timestep loop.
+3. The minimal API: `id`, `pos`, `move`, `neighbors`, `broadcast`, `log`.
+4. A Canvas 2D renderer that draws robots, with comm links drawn faintly.
+5. A sample boids script using only `neighbors()`.
+6. Things to prove:
+   - flocking emerges
+   - `while true do end` is cut off by the budget and the simulation keeps running (and test a yield-on-budget variant)
+   - allocating without limit hits the memory cap cleanly
+   - the same seed gives an identical hash of positions after 1,000 ticks, including a script that iterates string keys with `pairs`
+   - a line hook can pause and resume a drone mid-`step`
+   - time per tick at 20, 100 and 500 robots
+
+### M2
+A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
