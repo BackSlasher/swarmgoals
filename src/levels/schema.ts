@@ -41,6 +41,12 @@ export interface LevelFile {
    * omitted: each act names its theme in ACT_THEMES. Unknown ids fall back.
    */
   theme?: string;
+  /**
+   * How drones find their row of `config.plan`: "id" when plan()[id()] is each
+   * drone's own row (the Briefing's plan table then links rows to drones and
+   * shows their animals). Omitted when rows aren't tied to drone ids.
+   */
+  planIndex?: "id";
   /** File name of the starter code in src/levels/starter/. */
   starter: string;
   /** The fixed, named test cases; a solution must win every one. */
@@ -114,6 +120,10 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
     } catch (e) {
       fail(file, `${t.name}: ${(e as Error).message}`);
     }
+  }
+  if (o.planIndex !== undefined) {
+    if (o.planIndex !== "id") fail(file, 'planIndex must be "id" (or omitted)');
+    if (!Array.isArray(config.plan) || config.plan.length !== config.droneCount) fail(file, 'planIndex "id" needs config.plan to be an array with one entry per drone');
   }
   return o as unknown as LevelFile;
 }

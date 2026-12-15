@@ -295,6 +295,19 @@ const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
     load();
   },
   onLoadTest: (i) => selectTest(i),
+  plan: {
+    onHover: (hl) => (renderer.highlight = hl),
+    onToggle: (open) => prefs.update({ collapsed: { ...prefs.get().collapsed, plan: !open } }),
+    copy: async (text) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  },
+  planOpen: !prefs.get().collapsed.plan,
 });
 levelPanel.setProgress(progress.all());
 
@@ -643,6 +656,7 @@ function load(): void {
   editor.setCurrentLine(null);
   editor.setLastLine(null);
   renderer.pausedDrone = null;
+  renderer.highlight = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
   renderer.setPad(padFromSpawn(test.spawn ?? cfg.spawn));
@@ -877,6 +891,33 @@ speedIn.oninput = () => {
   speedLabel.textContent = `${speedFromSlider()} t/s`;
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
 };
+// Hovering the field marks the plan rows of the drone or cell under the pointer (once per frame).
+{
+  let pending: { x: number; y: number } | null = null;
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const p = pending;
+    if (!levelPanel.plan.active && !renderer.highlight) return;
+    const hover = p ? { drone: renderer.droneAt(p.x, p.y), cell: renderer.cellAt(p.x, p.y) } : null;
+    renderer.highlight = levelPanel.plan.hoverField(hover);
+  };
+  canvas.addEventListener("pointermove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    pending = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(update);
+    }
+  });
+  canvas.addEventListener("pointerleave", () => {
+    pending = null;
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(update);
+    }
+  });
+}
 canvas.onclick = (e) => {
   const r = canvas.getBoundingClientRect();
   selectDrone(renderer.droneAt(e.clientX - r.left, e.clientY - r.top));

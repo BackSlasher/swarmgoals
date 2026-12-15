@@ -293,6 +293,37 @@ legend { color: var(--muted); }
 .lp .lp-tests .lp-check-note { margin-left: auto; font-size: 12px; color: var(--muted); }
 .lp .lp-actions .lp-reset { font-size: 12px; color: var(--muted); }
 .lp tr.lp-load { cursor: pointer; } .lp tr.lp-load:hover td { background: var(--glass); text-decoration: underline; }
+/* plan() data under the goal (.lp-plan, src/ui/planPanel.ts): a collapsible block, a compact mono table, hover linked to the field */
+.lp .lp-plan { margin: 0 0 8px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--glass); }
+.lp .lp-plan > summary { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; list-style: none; font: 600 12px var(--font-display); color: var(--accent3); }
+.lp .lp-plan > summary::-webkit-details-marker { display: none; }
+.lp .lp-plan > summary::after { content: ""; order: 10; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
+.lp .lp-plan[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+.lp .lp-plan-title { font: 600 12px var(--font-display); letter-spacing: 1px; text-transform: uppercase; }
+.lp .lp-plan-count { font: 400 11.5px var(--font-ui); color: var(--muted); word-spacing: 2px; }
+.lp .lp-plan-head { display: flex; align-items: flex-start; gap: 8px; padding: 0 10px 4px; }
+.lp .lp-brief .lp-plan-intro { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.lp .lp-plan-intro code { color: var(--text); font-size: 11.5px; }
+.lp .lp-plan-copy { flex: none; color: var(--muted); }
+.lp .lp-plan-scroll { max-height: 232px; overflow: auto; overscroll-behavior: contain; margin: 0 4px 6px; border-radius: 8px; }
+.lp .lp-plan-table, .lp .lp-plan-kv { width: auto; min-width: 100%; font: 12px/1.35 var(--font-mono); font-variant-numeric: tabular-nums; }
+.lp .lp-plan-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 2px 6px; text-align: right; font: 500 11px var(--font-mono); color: var(--muted); }
+.lp .lp-plan-table td { padding: 1px 6px; text-align: right; color: var(--text); white-space: nowrap; }
+.lp .lp-plan-table td:not(.num) { text-align: left; }
+.lp .lp-plan-table .lp-plan-idx { text-align: left; color: var(--muted); padding-left: 6px; }
+.lp .lp-plan-table tr.linked { cursor: default; }
+.lp .lp-plan-table tbody tr:hover td, .lp .lp-plan-table tbody tr.hl td { background: color-mix(in srgb, var(--accent2) 16%, transparent); }
+.lp .lp-plan-table tbody tr.hl td:first-child { box-shadow: inset 2px 0 0 var(--accent2); }
+.lp .lp-plan-table tbody tr:hover .lp-plan-idx, .lp .lp-plan-table tbody tr.hl .lp-plan-idx { color: var(--text); }
+.lp .lp-plan-animal { display: inline-block; width: 15px; height: 15px; margin-right: 4px; vertical-align: -3px; background-repeat: no-repeat; }
+.lp .lp-plan-sw { width: 14px; padding-left: 0 !important; }
+.lp .lp-plan-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); }
+.lp .lp-plan-kv th { padding: 1px 8px 1px 6px; color: var(--muted); font: 500 11.5px var(--font-mono); }
+.lp .lp-plan-kv td { color: var(--text); }
+.lp .lp-plan-sub { margin-top: 4px; } .lp .lp-plan-sub .lp-plan-sub { margin-left: 8px; }
+.lp .lp-plan-key { padding: 3px 6px 1px; font-size: 11.5px; color: var(--accent2); }
+.lp .lp-plan-scalar { padding: 1px 6px; font: 12px var(--font-mono); color: var(--text); }
+.lp .lp-plan-more { padding: 3px 6px; color: var(--muted); font-size: 11.5px; font-style: italic; }
 
 /* ---------------------------------------------------------- inspector */
 #inspector { font-size: 12.5px; }

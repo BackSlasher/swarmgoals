@@ -99,6 +99,10 @@ describe("level registry", () => {
     expect(l.hints!.join(" ")).not.toMatch(/any drone may fill/i);
   });
 
+  it("planIndex \"id\" marks the levels where plan()[id()] is each drone's own row", () => {
+    expect(LEVELS.filter((l) => l.planIndex === "id").map((l) => l.id)).toEqual(["first-light", "crossing-paths"]);
+  });
+
   it("validation names the file and the problem", () => {
     const good = JSON.parse(JSON.stringify(levelById("first-light")!));
     expect(() => validateLevelFile({ ...good, id: "Bad Id" }, "x.json")).toThrow(/x\.json: id/);
@@ -112,6 +116,8 @@ describe("level registry", () => {
     const tooFew = { mode: "fixed", cells: [{ x: 1, y: 0 }] };
     expect(() => validateLevelFile({ ...good, tests: [{ name: "Test 1", spawn: tooFew }] }, "x.json")).toThrow(/Test 1: fixed spawn lists 1 cells for 8 drones/);
     expect(() => validateLevelFile({ ...good, meta: {} }, "x.json")).toThrow(/meta\.draft/);
+    expect(() => validateLevelFile({ ...good, planIndex: "pad" }, "x.json")).toThrow(/planIndex must be "id"/);
+    expect(() => validateLevelFile({ ...good, planIndex: "id", config: { ...good.config, plan: { a: 1 } } }, "x.json")).toThrow(/one entry per drone/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, goal: undefined } }, "x.json")).toThrow(/goal is required/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, droneCount: 9 } }, "x.json")).toThrow(/fixed spawn lists 8 cells for 9 drones/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, plan: { x: Infinity } } }, "x.json")).toThrow(/finite/);

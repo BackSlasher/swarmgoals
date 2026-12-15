@@ -8,7 +8,7 @@
 
 import "./scene3d/scene3d.css";
 import type { Cell, WorldSnapshot } from "../engine/types";
-import type { Renderer } from "./rendererApi";
+import type { Highlight, Renderer } from "./rendererApi";
 import { GridRenderer } from "./renderer";
 import type { ScenePalette3D } from "./scene3d/palette";
 import type { SceneRenderer } from "./scene3d/SceneRenderer";
@@ -47,6 +47,7 @@ export class RendererSwitch implements Renderer {
   private _selected: number | null = null;
   private _paused: number | null = null;
   private _links = false;
+  private _highlight: Highlight | null = null;
   private _insets = { top: 0, bottom: 0 };
 
   constructor(
@@ -149,6 +150,7 @@ export class RendererSwitch implements Renderer {
     r.selected = this._selected;
     r.pausedDrone = this._paused;
     r.showLinks = this._links;
+    r.highlight = this._highlight;
     r.insets = this._insets;
     r.setPad(this.pad);
     if (this.palette) r.setPalette(this.palette);
@@ -215,6 +217,13 @@ export class RendererSwitch implements Renderer {
   set pausedDrone(v: number | null) {
     this._paused = v;
     this.each((r) => (r.pausedDrone = v));
+  }
+  get highlight(): Highlight | null {
+    return this._highlight;
+  }
+  set highlight(v: Highlight | null) {
+    this._highlight = v;
+    this.each((r) => (r.highlight = v));
   }
   get showLinks(): boolean {
     return this._links;

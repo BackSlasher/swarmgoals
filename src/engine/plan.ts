@@ -28,11 +28,11 @@ export const PLAN_MAX_LITERAL = 64 * 1024;
 
 export class PlanError extends Error {}
 
-const LUA_KEYWORDS = new Set(
+export const LUA_KEYWORDS = new Set(
   "and break do else elseif end false for function goto if in local nil not or repeat return then true until while".split(" "),
 );
 
-function luaString(s: string): string {
+export function luaString(s: string): string {
   let out = '"';
   for (const ch of s) {
     const c = ch.codePointAt(0)!;
@@ -45,7 +45,7 @@ function luaString(s: string): string {
   return out + '"';
 }
 
-function luaNumber(n: number): string {
+export function luaNumber(n: number): string {
   if (!Number.isFinite(n)) throw new PlanError("plan data: numbers must be finite");
   if (Object.is(n, -0)) return "0";
   if (Number.isSafeInteger(n)) return String(n);

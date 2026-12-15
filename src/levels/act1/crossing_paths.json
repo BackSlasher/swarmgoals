@@ -11,6 +11,7 @@
     "Two drones entering the same cell crash. So do two drones swapping places, or one flying into a drone that stays put.",
     "Every drone starts on the same tick, so a tick counter of your own is a shared clock."
   ],
+  "planIndex": "id",
   "starter": "crossing_paths.lua",
   "tests": [{"name": "Test 1"}],
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review. Binding assignment (mascots) per the designer review of 2026-12-15."},

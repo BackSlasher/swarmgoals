@@ -4,11 +4,19 @@
 
 import type { Cell, WorldSnapshot } from "../engine/types";
 
+/** A soft highlight of some cells and drones (the plan panel's hovered rows). */
+export interface Highlight {
+  cells: readonly Cell[];
+  drones: readonly number[];
+}
+
 export interface Renderer {
   /** Selected drone: outlined, its comm neighbours highlighted. */
   selected: number | null;
   /** Drone the debugger is paused at (amber marker). */
   pausedDrone: number | null;
+  /** Cells and drones to highlight softly (plan rows hovered in the Briefing), or null. */
+  highlight: Highlight | null;
   /** Draw every comm link (busy; on in ?dev mode only). */
   showLinks: boolean;
   /** Space (CSS px) kept free at the top and bottom of the view for overlaid UI. */

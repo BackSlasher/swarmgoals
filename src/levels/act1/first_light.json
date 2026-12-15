@@ -12,6 +12,7 @@
     "move(dx, dy) moves one cell per tick, along one axis at a time.",
     "This job has a single test: the pad is loaded the same way every time."
   ],
+  "planIndex": "id",
   "starter": "first_light.lua",
   "tests": [{"name": "Test 1"}],
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},

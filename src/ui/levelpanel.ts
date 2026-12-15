@@ -6,12 +6,27 @@ import { SCORE_KEYS, SCORE_LABELS, type Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
 import type { LevelProgress, ProgressMap } from "../levels/progress";
 import type { TestResult, VerifyReport } from "../verify/verify";
+import type { GoalPredicate } from "../engine/types";
+import { animalsOverride, showAnimals } from "./animals";
+import { PlanPanel, type PlanPanelHooks } from "./planPanel";
 
 export interface LevelPanelHooks {
   onSelect(level: Level): void;
   onResetCode(level: Level): void;
   /** Load test case `index` of the active level into the live view (e.g. a failed one from the results). */
   onLoadTest(index: number): void;
+  /** The Plan section (hover linking, open state, clipboard). */
+  plan: PlanPanelHooks;
+  /** Whether the Plan section starts open. */
+  planOpen?: boolean;
+}
+
+/** Whether a goal predicate assigns picture cells to drones (anywhere in a sequence). */
+function assignsCells(p: GoalPredicate | undefined): boolean {
+  if (!p) return false;
+  if (p.type === "picture") return p.cells.some((c) => c.drone !== undefined);
+  if (p.type === "sequence") return p.keyframes.some((k) => assignsCells(k.predicate));
+  return false;
 }
 
 
@@ -61,6 +76,8 @@ export class LevelPanel {
   private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.checkNote);
   private readonly resetBtn = el("button", { className: "small lp-reset", textContent: "Reset to starter code" });
   private busy = false;
+  /** The level's plan() data, under the goal. */
+  readonly plan: PlanPanel;
 
   constructor(
     private readonly listRoot: HTMLElement,
@@ -68,6 +85,7 @@ export class LevelPanel {
     private readonly levels: readonly Level[],
     private readonly hooks: LevelPanelHooks,
   ) {
+    this.plan = new PlanPanel(hooks.plan, hooks.planOpen ?? true);
     listRoot.classList.add("lp");
     root.classList.add("lp");
     this.resetBtn.onclick = () => this.active && this.hooks.onResetCode(this.active);
@@ -130,6 +148,12 @@ export class LevelPanel {
     if (l.meta.draft) parts.push(el("div", { className: "lp-draft", textContent: `DRAFT: ${l.meta.note ?? "content awaiting review"}` }));
     for (const para of l.briefing.split(/\n\s*\n/)) parts.push(el("p", { textContent: para }));
     parts.push(el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal));
+    if (l.config.plan !== undefined) parts.push(this.plan.el);
+    this.plan.show({
+      plan: l.config.plan,
+      idIndexed: l.planIndex === "id",
+      animals: showAnimals(l.config.droneCount, assignsCells(l.config.goal?.predicate), animalsOverride()),
+    });
     if (l.hints?.length) parts.push(el("ul", {}, ...l.hints.map((h) => el("li", { textContent: h }))));
     parts.push(
       el("div", {

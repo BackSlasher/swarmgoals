@@ -5,6 +5,7 @@
 import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
 import type { LuaValue } from "../vm/types";
 import { animalOf, mascotLabel } from "./animals";
+import { orderFields } from "./planView";
 
 /** Drone `id`'s mascot and, when the goal assigns picture cells, its own cell and
  *  whether it is there: "the duck · its spot (6, 6): in place", "... on (7, 5), which wants the cat (drone 3)". */
@@ -63,7 +64,8 @@ function luaTable(v: LuaValue[] | { [k: string]: LuaValue }): string {
   // shallow inspection turns sequences into {"1": .., "2": ..}: show them as lists
   const keys = Object.keys(v);
   if (keys.length > 0 && keys.every((k, i) => k === String(i + 1))) return luaTable(keys.map((k) => v[k]!));
-  const parts = Object.keys(v).map((k) => `${/^[A-Za-z_]\w*$/.test(k) ? k : `[${JSON.stringify(k)}]`} = ${formatValue(v[k]!, 40)}`);
+  // fields in the plan table's order: x, y, then r, g, b, then the rest alphabetically
+  const parts = orderFields(keys).map((k) => `${/^[A-Za-z_]\w*$/.test(k) ? k : `[${JSON.stringify(k)}]`} = ${formatValue(v[k]!, 40)}`);
   return `{${parts.join(", ")}}`;
 }
 

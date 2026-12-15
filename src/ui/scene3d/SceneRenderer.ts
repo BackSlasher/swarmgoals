@@ -30,7 +30,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Cell, DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { ATLAS_COLS, ATLAS_ROWS, animalIndex, animalsOverride, showAnimals } from "../animals";
-import type { Renderer } from "../rendererApi";
+import type { Highlight, Renderer } from "../rendererApi";
 import {
   cameraBasis,
   cellToWorld,
@@ -136,6 +136,7 @@ export class SceneRenderer implements Renderer {
   private _selected: number | null = null;
   private _paused: number | null = null;
   private _links = false;
+  private _highlight: Highlight | null = null;
   private _insets = { top: 0, bottom: 0 };
   private dirty = true;
   private lastVersion = -1;
@@ -256,6 +257,14 @@ export class SceneRenderer implements Renderer {
   set pausedDrone(v: number | null) {
     if (v !== this._paused) this.dirty = true;
     this._paused = v;
+  }
+  /** Plan rows hovered in the Briefing: floor rings on their cells, a ring under their drones. */
+  get highlight(): Highlight | null {
+    return this._highlight;
+  }
+  set highlight(v: Highlight | null) {
+    if (v !== this._highlight) this.dirty = true;
+    this._highlight = v;
   }
   get showLinks(): boolean {
     return this._links;
@@ -675,6 +684,18 @@ export class SceneRenderer implements Renderer {
       const q = where.get(sel)!;
       ring(q.X, 0.014, q.Z, 1.12, p.selection, 1, 0.14);
       ring(q.X, 0.013, q.Z, 1.5, p.selection, 0.35, 1);
+    }
+    const hl = this._highlight;
+    if (hl) {
+      for (const c of hl.cells) {
+        const { X, Z } = cellToWorld(c.x, c.y, s.width, s.height);
+        ring(X, 0.0125, Z, 0.98, p.selection, 0.9, 0.1);
+        ring(X, 0.0115, Z, 0.98, p.selection, 0.14, 1);
+      }
+      for (const id of hl.drones) {
+        const q = where.get(id);
+        if (q) ring(q.X, 0.015, q.Z, 1.3, p.selection, 0.85, 0.1);
+      }
     }
     const pd = this._paused;
     if (pd !== null && where.has(pd)) {

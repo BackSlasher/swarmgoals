@@ -13,7 +13,7 @@
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
 import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
-import type { Renderer } from "./rendererApi";
+import type { Highlight, Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
 
 /** "#rrggbb" (or "#rrggbbaa") with its alpha replaced by `a` (0..1), as rgba(). */
@@ -60,6 +60,8 @@ export class GridRenderer implements Renderer {
   pausedDrone: number | null = null;
   /** Draw every comm link (busy; on in ?dev mode only). */
   showLinks = false;
+  /** Plan rows hovered in the Briefing: their cells and drones get a soft ring. */
+  highlight: Highlight | null = null;
   /** Space (CSS px) kept free at the top and bottom of the canvas for overlaid UI. */
   insets = { top: 0, bottom: 0 };
   /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
@@ -440,6 +442,7 @@ export class GridRenderer implements Renderer {
     this.drawAnimals(s, pos, top, pal, "drones");
     this.drawCrashBurst(s, now, top, pal);
     this.drawDebugOverlay(s, pos, center, cell);
+    this.drawHighlight(pos, top, pal);
 
     if (this.selected !== null && pos.has(this.selected)) {
       const p = pos.get(this.selected)!;
@@ -467,6 +470,38 @@ export class GridRenderer implements Renderer {
         ctx.fillStyle = lit && brightness(d.led) > 110 ? pal.labelOnLit : pal.labelOnDark;
         ctx.fillText(String(d.id), cx, cy + cell * 0.03);
       }
+    }
+  }
+
+  /** The plan hover: a soft solid ring (and faint fill) on each cell, a ring around each drone. */
+  private drawHighlight(pos: Map<number, { x: number; y: number }>, top: (y: number) => number, pal: ScenePalette): void {
+    const h = this.highlight;
+    if (!h) return;
+    const { ctx, cell, ox } = this;
+    const w = Math.max(1.5, cell * 0.06);
+    ctx.setLineDash([]);
+    for (const c of h.cells) {
+      const x = ox + c.x * cell;
+      const y = top(c.y);
+      ctx.fillStyle = withAlpha(pal.selection, 0.1);
+      this.rr(x + 1, y + 1, cell - 2, cell - 2, cell * 0.2);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(pal.selection, 0.75);
+      ctx.lineWidth = w;
+      this.glow(pal.selection, 6);
+      this.rr(x + w / 2, y + w / 2, cell - w, cell - w, cell * 0.2);
+      ctx.stroke();
+      this.noGlow();
+    }
+    for (const id of h.drones) {
+      const p = pos.get(id);
+      if (!p) continue;
+      ctx.strokeStyle = withAlpha(pal.selection, 0.9);
+      ctx.lineWidth = 2;
+      this.glow(pal.selection, 8);
+      this.rr(ox + p.x * cell - 3, top(p.y) - 3, cell + 6, cell + 6, cell * 0.3);
+      ctx.stroke();
+      this.noGlow();
     }
   }
 
