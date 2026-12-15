@@ -1,0 +1,601 @@
+// The simulation world. Pure TypeScript: no DOM, no worker globals, no clocks,
+// no Math.random. Drone index i has id i + 1 and is always processed in index order.
+
+import { HostError } from "../vm/types";
+import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, StepResult } from "../vm/types";
+import { Fnv1a } from "./hash";
+import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
+import { Xoshiro128ss } from "./prng";
+import { resolveMoves } from "./resolve";
+import { SpatialHash } from "./spatial";
+import type {
+  Cell,
+  CrashReport,
+  DroneEvent,
+  DroneEventKind,
+  DroneInspect,
+  DroneSnapshot,
+  GoalState,
+  LevelConfig,
+  LogLine,
+  RunOutcome,
+  WorldSnapshot,
+} from "./types";
+
+export interface WorldOptions {
+  level: LevelConfig;
+  seed: number;
+  runtime: LuaRuntime;
+  source: string;
+  chunkName?: string;
+  /** Per-drone log ring size (default 64). */
+  logLines?: number;
+  /** Per-drone event ring size (default 32). */
+  eventLines?: number;
+  /** Cap on comm links in a snapshot (default 4000). */
+  maxLinks?: number;
+}
+
+const MAX_LOG_TEXT = 200;
+const MAX_STATUS = 40;
+const MAX_PAUSE_RESUMES = 1_000_000;
+
+type VmState = "idle" | "suspended" | "fried" | "dead";
+
+class Ring<T> {
+  private items: T[] = [];
+  private start = 0;
+  constructor(private readonly cap: number) {}
+  push(v: T): void {
+    if (this.items.length < this.cap) this.items.push(v);
+    else {
+      this.items[this.start] = v;
+      this.start = (this.start + 1) % this.cap;
+    }
+  }
+  toArray(): T[] {
+    return [...this.items.slice(this.start), ...this.items.slice(0, this.start)];
+  }
+}
+
+interface Drone {
+  id: number;
+  vm: DroneVM;
+  state: VmState;
+  /** Intent declared by move()/stop(); survives across ticks only while suspended. */
+  ix: number;
+  iy: number;
+  /** Requested and applied move for the last completed tick (for snapshots). */
+  reqX: number;
+  reqY: number;
+  movedX: number;
+  movedY: number;
+  led: [number, number, number];
+  status: string;
+  log: Ring<LogLine>;
+  events: Ring<DroneEvent>;
+  lastError: DroneEvent | null;
+  outbox: Map<string, LuaValue>;
+  /** Broadcasts from the previous tick, visible to neighbours this tick. */
+  inbox: { [key: string]: LuaValue };
+  instructionsLastTick: number;
+}
+
+const EMPTY_INBOX: { [key: string]: LuaValue } = Object.freeze({}) as { [key: string]: LuaValue };
+
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === "object") {
+    for (const k of Object.keys(v)) deepFreeze((v as Record<string, unknown>)[k]);
+    Object.freeze(v);
+  }
+  return v;
+}
+
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+function clampUnit(v: number): number {
+  const t = Math.trunc(v);
+  return t > 1 ? 1 : t < -1 ? -1 : t === 0 ? 0 : t; // also normalises -0
+}
+
+function clampByte(v: number): number {
+  if (typeof v !== "number" || Number.isNaN(v)) return 0;
+  const t = Math.trunc(v);
+  return t < 0 ? 0 : t > 255 ? 255 : t;
+}
+
+export class World implements HostBridge {
+  readonly level: NormalizedLevel;
+  readonly seed: number;
+  /** Number of completed ticks. Tick numbers start at 1. */
+  tick = 0;
+  outcome: RunOutcome | null = null;
+
+  private readonly drones: Drone[] = [];
+  private readonly xs: Int32Array;
+  private readonly ys: Int32Array;
+  private readonly hash: SpatialHash;
+  private readonly obstaclesFlat: number[];
+  private readonly maxLinks: number;
+  private heldFor = 0;
+  private goalMet = false;
+  private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0 };
+  /** Tick number currently being simulated (this.tick + 1 during tick()). */
+  private cur = 0;
+
+  constructor(opts: WorldOptions) {
+    this.level = normalizeLevel(opts.level);
+    this.seed = opts.seed >>> 0;
+    this.maxLinks = opts.maxLinks ?? 4000;
+    const { grid, config } = this.level;
+    const rng = Xoshiro128ss.fromSeed(this.seed);
+    const spawns = placeSpawns(this.level, rng);
+    const n = config.droneCount;
+    this.xs = new Int32Array(n);
+    this.ys = new Int32Array(n);
+    this.hash = new SpatialHash(grid.width, grid.height, config.comm.range);
+    this.obstaclesFlat = this.level.obstacleCells.flatMap((c) => [c.x, c.y]);
+    const seeds: number[] = [];
+    for (let i = 0; i < n; i++) {
+      this.xs[i] = spawns[i]!.x;
+      this.ys[i] = spawns[i]!.y;
+      seeds.push(rng.nextU32());
+    }
+    this.hash.rebuild(this.xs, this.ys, n);
+
+    // Create every drone record before loading any script: init() may call neighbors().
+    for (let i = 0; i < n; i++) {
+      const vm = opts.runtime.createDroneVM({ drone: i, seed: seeds[i]!, limits: config.vm, host: this });
+      this.drones.push({
+        id: i + 1,
+        vm,
+        state: "idle",
+        ix: 0,
+        iy: 0,
+        reqX: 0,
+        reqY: 0,
+        movedX: 0,
+        movedY: 0,
+        led: [0, 0, 0],
+        status: "",
+        log: new Ring(opts.logLines ?? 64),
+        events: new Ring(opts.eventLines ?? 32),
+        lastError: null,
+        outbox: new Map(),
+        inbox: EMPTY_INBOX,
+        instructionsLastTick: 0,
+      });
+    }
+    const chunk = opts.chunkName ?? "drone";
+    for (const d of this.drones) {
+      const r = d.vm.load(opts.source, chunk);
+      if (!r.ok) {
+        this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
+        this.stats.errors++;
+        d.state = "fried"; // a drone without a program can never act
+        this.stats.fried++;
+      }
+      d.ix = 0; // intents declared during init() do not carry into tick 1
+      d.iy = 0;
+    }
+  }
+
+  get droneCount(): number {
+    return this.drones.length;
+  }
+
+  /** Load errors (one per drone that failed to load), for surfacing a script error. */
+  loadErrors(): { id: number; message: string }[] {
+    return this.drones.flatMap((d) => (d.lastError?.kind === "load" ? [{ id: d.id, message: d.lastError.message }] : []));
+  }
+
+  dispose(): void {
+    for (const d of this.drones) d.vm.dispose();
+  }
+
+  // ---------------------------------------------------------------- tick
+
+  /** Simulate one tick. Returns the outcome once the run has ended (no-op afterwards). */
+  step(): RunOutcome | null {
+    if (this.outcome) return this.outcome;
+    const n = this.drones.length;
+    this.cur = this.tick + 1;
+
+    // 1. Deliver last tick's broadcasts.
+    for (const d of this.drones) {
+      if (d.outbox.size === 0) {
+        d.inbox = EMPTY_INBOX;
+        continue;
+      }
+      const keys = [...d.outbox.keys()].sort();
+      const inbox: { [key: string]: LuaValue } = {};
+      for (const k of keys) inbox[k] = d.outbox.get(k)!;
+      d.inbox = Object.freeze(inbox);
+      d.outbox.clear();
+    }
+
+    // 2. Run every drone in id order.
+    const toX = new Int32Array(n);
+    const toY = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const d = this.drones[i]!;
+      d.reqX = d.reqY = d.movedX = d.movedY = 0;
+      toX[i] = this.xs[i]!;
+      toY[i] = this.ys[i]!;
+      if (d.state === "fried" || d.state === "dead") continue;
+      if (d.state === "idle") {
+        d.ix = 0;
+        d.iy = 0;
+      }
+      let res: StepResult = d.vm.step();
+      for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.step(); // line pause not driven by the engine yet
+      if (this.applyResult(d, res)) {
+        d.reqX = d.ix;
+        d.reqY = d.iy;
+        toX[i] = this.xs[i]! + d.ix;
+        toY[i] = this.ys[i]! + d.iy;
+      }
+    }
+
+    // 3. Resolve moves.
+    const ids: number[] = new Array(n);
+    const from: Cell[] = new Array(n);
+    const to: Cell[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      ids[i] = i + 1;
+      from[i] = { x: this.xs[i]!, y: this.ys[i]! };
+      to[i] = { x: toX[i]!, y: toY[i]! };
+    }
+    const { grid, blocked, config } = this.level;
+    const res = resolveMoves({ width: grid.width, height: grid.height, blocked, ids, from, to });
+    for (let i = 0; i < n; i++) {
+      if (!res.moved[i]) continue;
+      const d = this.drones[i]!;
+      d.movedX = toX[i]! - this.xs[i]!;
+      d.movedY = toY[i]! - this.ys[i]!;
+      this.xs[i] = toX[i]!;
+      this.ys[i] = toY[i]!;
+    }
+    this.hash.rebuild(this.xs, this.ys, n);
+
+    // 4. Goal and lose conditions.
+    if (res.crashes.length > 0) {
+      const crashes: CrashReport[] = res.crashes.map((c) => ({ tick: this.cur, ...c }));
+      this.outcome = { kind: "crash", tick: this.cur, crashes };
+    }
+    if (config.goal) {
+      this.goalMet = this.evalGoal();
+      this.heldFor = this.goalMet ? this.heldFor + 1 : 0;
+      if (!this.outcome && this.heldFor >= config.goal.holdTicks) this.outcome = { kind: "goal", tick: this.cur };
+    }
+    if (!this.outcome && this.cur >= config.maxTicks) this.outcome = { kind: "timeout", tick: this.cur };
+
+    // 5. Advance.
+    this.tick = this.cur;
+    return this.outcome;
+  }
+
+  /** Run up to `ticks` ticks, stopping early if the run ends. */
+  run(ticks: number): RunOutcome | null {
+    for (let k = 0; k < ticks && !this.outcome; k++) this.step();
+    return this.outcome;
+  }
+
+  /** Returns true when the drone's intent should be applied this tick. */
+  private applyResult(d: Drone, res: StepResult): boolean {
+    if ("instructions" in res) d.instructionsLastTick = res.instructions;
+    switch (res.status) {
+      case "ok":
+        d.state = "idle";
+        return true;
+      case "suspended":
+        // Yield mode: the drone is still "thinking". Its pending intent is kept and
+        // applied on the tick its step() finally returns.
+        d.state = "suspended";
+        this.stats.budgetEvents++;
+        this.record(d, "suspended", "instruction budget used up; step() continues next tick", res.line);
+        return false;
+      case "budget":
+        d.state = "idle";
+        this.stats.budgetEvents++;
+        this.record(d, "budget", "instruction budget exceeded; step() aborted", res.line);
+        this.onError(d);
+        return false;
+      case "paused": // only reachable if the resume guard ran out
+      case "error": {
+        d.state = "idle";
+        this.stats.errors++;
+        const err = res.status === "error" ? res.error : { message: "paused too long", line: res.line };
+        this.record(d, "error", err.message, err.line);
+        this.onError(d);
+        return false;
+      }
+      case "memory":
+        this.stats.memoryDeaths++;
+        this.record(d, "memory", res.error.message, res.error.line);
+        this.kill(d, "dead");
+        return false;
+      case "dead":
+        this.kill(d, "dead");
+        return false;
+    }
+  }
+
+  private onError(d: Drone): void {
+    if (this.level.config.onError === "fry") this.kill(d, "fried");
+  }
+
+  private kill(d: Drone, state: "fried" | "dead"): void {
+    if (d.state === "fried" || d.state === "dead") return;
+    d.state = state;
+    d.ix = d.iy = 0;
+    this.stats.fried++;
+  }
+
+  private record(d: Drone, kind: DroneEventKind, message: string, line: number | null): void {
+    const ev: DroneEvent = { tick: this.cur, kind, message, line };
+    d.events.push(ev);
+    if (kind !== "suspended") d.lastError = ev;
+  }
+
+  // ---------------------------------------------------------------- goals
+
+  private alive(i: number): boolean {
+    const s = this.drones[i]!.state;
+    return s === "idle" || s === "suspended";
+  }
+
+  private evalGoal(): boolean {
+    const goal = this.level.config.goal;
+    if (!goal) return false;
+    const n = this.drones.length;
+    const live: number[] = [];
+    for (let i = 0; i < n; i++) if (this.alive(i)) live.push(i);
+    if (live.length === 0) return false;
+    const p = goal.predicate;
+    switch (p.type) {
+      case "cluster": {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const i of live) {
+          x0 = Math.min(x0, this.xs[i]!);
+          x1 = Math.max(x1, this.xs[i]!);
+          y0 = Math.min(y0, this.ys[i]!);
+          y1 = Math.max(y1, this.ys[i]!);
+        }
+        return x1 - x0 < p.size && y1 - y0 < p.size;
+      }
+      case "inZone":
+        return live.every((i) => {
+          const x = this.xs[i]!, y = this.ys[i]!;
+          return x >= p.zone.x && y >= p.zone.y && x < p.zone.x + p.zone.w && y < p.zone.y + p.zone.h;
+        });
+      case "ledUniform": {
+        const [r, g, b] = this.drones[live[0]!]!.led;
+        return live.every((i) => {
+          const l = this.drones[i]!.led;
+          return l[0] === r && l[1] === g && l[2] === b;
+        });
+      }
+      case "connected": {
+        const seen = new Uint8Array(n);
+        const stack = [live[0]!];
+        seen[live[0]!] = 1;
+        let count = 0;
+        const r = this.level.config.comm.range;
+        while (stack.length) {
+          const i = stack.pop()!;
+          count++;
+          this.hash.queryChebyshev(this.xs[i]!, this.ys[i]!, r, this.xs, this.ys, (j) => {
+            if (!seen[j] && this.alive(j)) {
+              seen[j] = 1;
+              stack.push(j);
+            }
+          });
+        }
+        return count === live.length;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- HostBridge
+
+  private drone(i: number): Drone {
+    const d = this.drones[i];
+    if (!d) throw new HostError(`no such drone ${i}`);
+    return d;
+  }
+
+  id(drone: number): number {
+    return this.drone(drone).id;
+  }
+
+  pos(drone: number): [x: number, y: number] {
+    this.drone(drone);
+    return [this.xs[drone]!, this.ys[drone]!];
+  }
+
+  move(drone: number, dx: number, dy: number): void {
+    const d = this.drone(drone);
+    if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+      throw new HostError("move(dx, dy) expects two finite numbers");
+    }
+    const cx = clampUnit(dx);
+    const cy = clampUnit(dy);
+    if (cx !== 0 && cy !== 0) throw new HostError("diagonal moves are not allowed in this level");
+    d.ix = cx;
+    d.iy = cy;
+  }
+
+  stop(drone: number): void {
+    const d = this.drone(drone);
+    d.ix = 0;
+    d.iy = 0;
+  }
+
+  neighbors(drone: number): Neighbor[] {
+    this.drone(drone);
+    const x = this.xs[drone]!;
+    const y = this.ys[drone]!;
+    const found: number[] = [];
+    this.hash.queryChebyshev(x, y, this.level.config.comm.range, this.xs, this.ys, (j) => {
+      if (j !== drone) found.push(j);
+    });
+    found.sort((a, b) => a - b); // index order == id order
+    return found.map((j) => {
+      const dx = this.xs[j]! - x;
+      const dy = this.ys[j]! - y;
+      const o = this.drones[j]!;
+      return { id: o.id, dx, dy, dist: Math.max(Math.abs(dx), Math.abs(dy)), data: o.inbox };
+    });
+  }
+
+  broadcast(drone: number, key: string, value: LuaValue): void {
+    const d = this.drone(drone);
+    const { maxKeyLength, maxValueBytes, maxKeys } = this.level;
+    if (typeof key !== "string" || key.length < 1 || key.length > maxKeyLength) {
+      throw new HostError(`broadcast key must be a string of 1-${maxKeyLength} characters`);
+    }
+    let json: string | undefined;
+    try {
+      json = JSON.stringify(value === undefined ? null : value);
+    } catch {
+      throw new HostError("broadcast value cannot be serialised (cyclic?)");
+    }
+    if (json === undefined) throw new HostError("broadcast value cannot be serialised");
+    const bytes = utf8Length(json);
+    if (bytes > maxValueBytes) throw new HostError(`broadcast value too large (${bytes} bytes, max ${maxValueBytes})`);
+    if (!d.outbox.has(key) && d.outbox.size >= maxKeys) throw new HostError(`too many broadcast keys this tick (max ${maxKeys})`);
+    d.outbox.set(key, deepFreeze(JSON.parse(json) as LuaValue));
+  }
+
+  light(drone: number, r: number, g: number, b: number): void {
+    const d = this.drone(drone);
+    d.led = [clampByte(r), clampByte(g), clampByte(b)];
+  }
+
+  status(drone: number, label: string): void {
+    this.drone(drone).status = String(label ?? "").slice(0, MAX_STATUS);
+  }
+
+  log(drone: number, text: string): void {
+    this.drone(drone).log.push({ tick: this.cur, text: String(text).slice(0, MAX_LOG_TEXT) });
+  }
+
+  // ---------------------------------------------------------------- outputs
+
+  /** FNV-1a over tick, drone ids, positions, LEDs and alive/fried state. */
+  hashState(): number {
+    const h = new Fnv1a();
+    h.int(this.tick).int(this.drones.length);
+    for (let i = 0; i < this.drones.length; i++) {
+      const d = this.drones[i]!;
+      h.int(d.id).int(this.xs[i]!).int(this.ys[i]!);
+      h.int(d.led[0]).int(d.led[1]).int(d.led[2]);
+      h.int(d.state === "fried" ? 1 : d.state === "dead" ? 2 : 0);
+    }
+    return h.digest();
+  }
+
+  goalState(): GoalState {
+    const goal = this.level.config.goal;
+    return { defined: !!goal, met: this.goalMet, heldFor: this.heldFor, holdTicks: goal?.holdTicks ?? 0 };
+  }
+
+  snapshot(): WorldSnapshot {
+    const n = this.drones.length;
+    const drones: DroneSnapshot[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const d = this.drones[i]!;
+      drones[i] = {
+        id: d.id,
+        x: this.xs[i]!,
+        y: this.ys[i]!,
+        mdx: d.movedX,
+        mdy: d.movedY,
+        idx: d.reqX,
+        idy: d.reqY,
+        led: [d.led[0], d.led[1], d.led[2]],
+        status: d.status,
+        alive: this.alive(i),
+        lastError: d.lastError,
+      };
+    }
+    const links: number[] = [];
+    let truncated = false;
+    const r = this.level.config.comm.range;
+    outer: for (let i = 0; i < n; i++) {
+      if (!this.alive(i)) continue;
+      const found: number[] = [];
+      this.hash.queryChebyshev(this.xs[i]!, this.ys[i]!, r, this.xs, this.ys, (j) => {
+        if (j > i && this.alive(j)) found.push(j);
+      });
+      found.sort((a, b) => a - b);
+      for (const j of found) {
+        if (links.length >= this.maxLinks * 2) {
+          truncated = true;
+          break outer;
+        }
+        links.push(i + 1, j + 1);
+      }
+    }
+    const { grid } = this.level;
+    return {
+      tick: this.tick,
+      width: grid.width,
+      height: grid.height,
+      obstacles: this.obstaclesFlat,
+      drones,
+      links,
+      linksTruncated: truncated,
+      crash: this.outcome?.kind === "crash" ? this.outcome.crashes : null,
+      outcome: this.outcome,
+      goal: this.goalState(),
+      stats: { ...this.stats },
+    };
+  }
+
+  inspect(id: number): DroneInspect | null {
+    const i = id - 1;
+    const d = this.drones[i];
+    if (!d) return null;
+    let globals: { [name: string]: LuaValue } = {};
+    let memoryUsed = 0;
+    try {
+      globals = d.vm.inspectGlobals();
+      memoryUsed = d.vm.memoryUsed();
+    } catch (e) {
+      globals = { "<error>": String(e) };
+    }
+    const broadcasts: { [key: string]: LuaValue } = {};
+    for (const k of [...d.outbox.keys()].sort()) broadcasts[k] = d.outbox.get(k)!;
+    return {
+      id: d.id,
+      x: this.xs[i]!,
+      y: this.ys[i]!,
+      status: d.status,
+      led: [d.led[0], d.led[1], d.led[2]],
+      alive: this.alive(i),
+      intent: { dx: d.reqX, dy: d.reqY },
+      vmState: d.state,
+      lastError: d.lastError,
+      events: d.events.toArray(),
+      log: d.log.toArray(),
+      globals,
+      memoryUsed,
+      instructionsLastTick: d.instructionsLastTick,
+      broadcasts,
+    };
+  }
+}
