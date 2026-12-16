@@ -1,5 +1,7 @@
 # Spike: a strict JS subset instead of Lua
 
+> **Historical.** This is the record of the spike that chose the design; the language has grown since and the gaps in section 3 are closed. The current reference (language, cost model, instruction set, memory, sandbox, snapshots, debugger) is [jsvm.md](jsvm.md).
+
 Status: spike, 2026-12-16. Nothing here replaces Lua yet. The Lua runtime is untouched and stays the default. The JS path is opt-in (`runtime: "js"` in the worker protocol; `?lang=js` in the UI).
 
 **Question:** can drone code be a strict subset of JavaScript, run by our own interpreter in TypeScript, without losing what the Lua build gives us: pausing mid-`step()`, an exact per-tick instruction budget, a memory cap, the debugger and determinism? And is it fast enough?
