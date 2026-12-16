@@ -40,17 +40,17 @@ Act 1 rises in three steps, with a breather after each hard level:
 
 ```
 difficulty
-5 |                                             #
-4 |                              #    #    #    #
-3 |                    #    #    #    #    #    #
-2 |     #         #    #    #    #    #    #    #
-1 | #   #    #    #    #    #    #    #    #    #
-   1-1  1-2  1-3  1-4  1-5  1-6  1-7  1-8  1-9  1-10
+5 |                                                             #
+4 |                                           #     #     #     #
+3 |                         #           #     #     #     #     #
+2 |       #           #     #     #     #     #     #     #     #
+1 | #     #     #     #     #     #     #     #     #     #     #
+   1-1   1-2   1-3   1-4   1-5   1-6   1-7   1-8   1-9   1-10  1-11
 ```
 
 - 1-1 to 1-3 are solvable by a beginner who knows `if` and a variable. Starter code runs and nearly works.
-- 1-4 to 1-6 need a loop over `neighbors()` and one piece of state. Starter code contains the loop skeleton.
-- 1-7 to 1-10 are real puzzles. Starter code gives helpers only.
+- 1-4 to 1-7 need a loop over `neighbors()` and one piece of state. Starter code contains the loop skeleton.
+- 1-8 to 1-11 are real puzzles. Starter code gives helpers only.
 
 Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3 starts at 3.
 
@@ -63,12 +63,12 @@ Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3
 | 1-3 Out of the van | (none) | | **2: shuffled ids** | Pixels in pad order |
 | 1-4 Head count | `neighbors()` | | 2, plus pad gaps per test | Pixels, left to right |
 | 1-5 Count off | `broadcast()` | **comm range** (2) | 2 | Pixels, left to right |
-| 1-6 Dibs | `random()` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
-| 1-7 Centre stage (built, 1-8) | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
-| On the beat (built, after 1-5) | (none; a tick counter as a clock) | | 2 | Frames, by pad column |
-| 1-8 Wake-up call | (none) | time limit 240 | **4a: boot times** | Frames, by pad column |
-| 1-9 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
-| 1-10 Encore | (none) | all of the above, default sizes | 3 | **The picture only** |
+| 1-6 On the beat | (none; a tick counter as a clock) | | 2 | Frames, by pad column |
+| 1-7 Dibs | `random()` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
+| 1-8 Centre stage | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
+| 1-9 Wake-up call | (none) | time limit 240 | **4a: boot times** | Frames, by pad column |
+| 1-10 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
+| 1-11 Encore | (none) | all of the above, default sizes | 3 | **The picture only** |
 | 2-1 | `sense()` | sensor range | 3 | Nothing about obstacles |
 | 2-2 | `lift() drop()` | | 1 | Job list |
 | 2-3 | | throughput goal | 2 | Stations |
@@ -92,8 +92,8 @@ CPU and memory stay at today's generous defaults (50,000 instructions per tick, 
 
 - **Step 1 (one fixed test): 1-1, 1-2, 2-2.** New verbs are learned without tests getting in the way.
 - **Step 2 (shuffled ids): 1-3, 1-4, 1-5.** Announced in 1-3's briefing ("the crew loads the pad however the drones come out of the van"). 1-4 extends it within the same idea: which pad cells are used also changes, still as explicit cell lists.
-- **Step 3 (random positions in zones): 1-6, 1-7, 1-10.** Announced in 1-6 ("the wind decides where they are"). 1-7 varies how many drones there are.
-- **Step 4 (timing and failures): 1-8 (boot times), 1-9 (failures).** Split in two so each gets its own level. Announced as "they don't all wake up together" and "some of them won't finish the show".
+- **Step 3 (random positions in zones): 1-7, 1-8, 1-11.** Announced in 1-7 ("the wind decides where they are"). 1-8 varies how many drones there are.
+- **Step 4 (timing and failures): 1-9 (boot times), 1-10 (failures).** Split in two so each gets its own level. Announced as "they don't all wake up together" and "some of them won't finish the show".
 
 Tests stay a fixed, named list at every step. "Random" always means "differs between named tests, and the designer picked the cases"; nothing is rolled at Submit.
 
@@ -112,12 +112,12 @@ Summary:
 | 1-3 | Out of the van | You are where you stand, not what your id says. | 1 | 15 min | 3 min |
 | 1-4 | Head count | `neighbors()`: count the drones to your left and you know your place. | 2 | 30 min | 8 min |
 | 1-5 | Count off | `broadcast()`: when you can't see the whole line, pass the count along it. | 3 | 45 min | 12 min |
-| 1-6 | Dibs | Say where you are going before you go; the lowest id wins. | 3 | 60 min | 20 min |
-| 1-7 | Centre stage (built, plays 8th) | One small number per message: pack it, or take turns on the wire. | 4 | 90 min | 25 min |
-| (after 1-5) | On the beat | Frames on a shared clock: everyone starts together, so a padded timer keeps the swarm in step. | 2 | 20 min | 5 min |
-| 1-8 | Wake-up call | Nobody moves on until everyone is ready, and "everyone" needs a protocol. | 4 | 90 min | 30 min |
-| 1-9 | The show must go on | Notice who has gone quiet, and close the gap. | 4 | 90 min | 30 min |
-| 1-10 | Encore | Gossip until everyone knows the same facts; then everyone computes the same plan. | 5 | 2-3 h | 45 min |
+| 1-6 | On the beat | Frames on a shared clock: everyone starts together, so a padded timer keeps the swarm in step. | 2 | 20 min | 5 min |
+| 1-7 | Dibs | Say where you are going before you go; the lowest id wins. | 3 | 60 min | 20 min |
+| 1-8 | Centre stage | One small number per message: pack it, or take turns on the wire. | 4 | 90 min | 25 min |
+| 1-9 | Wake-up call | Nobody moves on until everyone is ready, and "everyone" needs a protocol. | 4 | 90 min | 30 min |
+| 1-10 | The show must go on | Notice who has gone quiet, and close the gap. | 4 | 90 min | 30 min |
+| 1-11 | Encore | Gossip until everyone knows the same facts; then everyone computes the same plan. | 5 | 2-3 h | 45 min |
 
 ---
 
@@ -194,7 +194,7 @@ Summary:
 
 ---
 
-### 1-3 Out of the van (new)
+### 1-3 Out of the van (built)
 
 - **Client:** Lumen & Daughters.
 - **Briefing draft:** A corporate smile for a dental conference. Ten drones, one wide grin. New on this job, and on every job from now on: the crew loads the pad however the drones come out of the van. Your code now runs against several tests, and the pad order is different in each. Test 1 is in id order, to be kind. The others are not.
@@ -227,7 +227,7 @@ Summary:
 
 ---
 
-### 1-4 Head count (new)
+### 1-4 Head count (built)
 
 - **Client:** Harbourside Astronomical Society.
 - **Briefing draft:** The Society would like the Plough over the harbour for their anniversary, including Alcor, "which most people miss". Eight stars, eight drones. The quay is wet, so the crew sets the drones down wherever there is a dry patch. The pad is fourteen cells wide and which eight cells are used changes from test to test. The radios are good: every drone can hear every other.
@@ -269,7 +269,7 @@ Summary:
 
 ---
 
-### 1-5 Count off (new)
+### 1-5 Count off (built)
 
 - **Client:** Tidewater Arts Festival.
 - **Briefing draft:** Tidewater wants a wave rolling the length of the seafront: twelve drones in a long line. To pay for the extra four, procurement bought cheaper radios. They reach two cells. A drone at one end of the pad has never heard of the drone at the other. Somebody will have to pass the word along.
@@ -322,7 +322,13 @@ Summary:
 
 ---
 
-### 1-6 Dibs (new)
+### 1-6 On the beat (built, an early clock level)
+
+- **Status (2026-12-16):** built and kept as an easy frames level right after Count off (`on_the_beat.json`). Every drone starts on the same tick, and a frame only has to be held for *at least* 10 ticks, so a padded shared clock is the intended solution: the starter declares `let t = 0;` and says what it is for, the first nudge states the clock approach, the last gives nearly the code and names the optimisation (give each frame its real flight time plus the hold instead of 20 ticks). The goal text says the finale just stays. The reference is the clock (53 ticks). The synchronisation lesson moved to 1-8 Wake-up call, which reuses its frame format and its old streak reference.
+
+---
+
+### 1-7 Dibs (built)
 
 - **Status (2026-12-16): built** as `src/levels/act1/dibs.json` at order 7 (it plays seventh, after On the beat), with starter, reference and seven decoys. Still marked draft. What changed against the sketch below, all measured in the real engine:
   - *Tests:* six named scatters from `random_in_zone` (x 0..7, y 2..8, `connected`, comm range 3), one seed each: 4 "scattered", 174 "two stacks", 111 "a tall stack", 12 "against the west wall", 332 "two towers", 296 "down the middle". Every one has a column with two or more drones (with eight drones in eight columns nearly every scatter does).
@@ -388,7 +394,7 @@ Summary:
 
 ---
 
-### 1-7 Centre stage (new)
+### 1-8 Centre stage (built)
 
 - **Status (2026-12-16): built** as `src/levels/act1/centre_stage.json`, the 8th Act 1 level in the final numbering (`order: 8`, shown as 1-8, after Dibs), with starter, reference and six decoys. Still marked draft. Engine: per-test overrides (roadmap item 4) and the broadcast limits as comm options (`maxKeys: 1`, `maxValueBytes: 3`). What changed against the sketch below, all measured in the real engine:
   - *Tests:* five, as planned: 9, 7, 12, 13 and 8 drones, each contiguous on the pad, centred on x 7 to 7.5 (13 drones: x 1..13), ids shuffled. Each test carries its own `droneCount`, `spawn` and `goal`; the plan (a 7-colour palette: pine, spruce, meadow, scree, granite, the snow line, snow) is the same in all of them. Only the 12- and 13-drone mountains reach the snow, which the briefing turns into a joke ("Snow is extra: a small van gets a small mountain").
@@ -458,13 +464,7 @@ Summary:
 
 ---
 
-### On the beat (built, an early clock level)
-
-- **Status (2026-12-16):** built and kept as an easy frames level right after Count off (`on_the_beat.json`). Every drone starts on the same tick, and a frame only has to be held for *at least* 10 ticks, so a padded shared clock is the intended solution: the starter declares `let t = 0;` and says what it is for, the first nudge states the clock approach, the last gives nearly the code and names the optimisation (give each frame its real flight time plus the hold instead of 20 ticks). The goal text says the finale just stays. The reference is the clock (53 ticks). The synchronisation lesson moved to 1-8 Wake-up call, which reuses its frame format and its old streak reference.
-
----
-
-### 1-8 Wake-up call (built, draft)
+### 1-9 Wake-up call (built)
 
 - **Client:** Tidewater Arts Festival.
 - **Briefing (as built):** The Tidewater Arts Festival liked the beat, and they want us back for the last morning of the festival: a sunrise over the bay. Dawn on the horizon, the sun coming up, then full morning, each held for a beat before the next. As on every job now, the pad order changes between tests. / This time the drones spent the night in a damp van, and they don't all wake up together. Some boot at once, some take a while, and in one test a drone sits on the pad for 90 ticks before it boots. A drone that hasn't booted yet sits dark on the pad: its neighbours can see it, but it says nothing. Each drone's tick count starts when it boots, so counting ticks no longer keeps the swarm together. The festival's licence ends at tick 240.
@@ -500,7 +500,7 @@ Summary:
 
 ---
 
-### 1-9 The show must go on (new)
+### 1-10 The show must go on (built)
 
 - **Status (2026-12-16): built** as `src/levels/act1/the_show_must_go_on.json`, the 10th Act 1 level in the final numbering (`order: 10`, shown as 1-10), with starter, reference and four decoys. Still marked draft. The design below held up in the real engine; what was added or changed, all measured:
   - *Picture:* the arch as drawn, blue at the feet (5, 3) and (12, 3), sky blue at (6, 5) and (11, 5), gold at (7, 6) and (10, 6), white at the top. `plan().chain` is the three black bays (2..4, 0) and then the eight pixels, so slot *k* is above pad column *k* + 2. Field 16 x 10, comm range 3, hold 10, eleven drones on pad cells 2..12, ids shuffled differently in every test.
@@ -564,13 +564,13 @@ Summary:
   - *Naive failure 1:* ignore failures. The arch has a hole, the second photograph never happens, and the run times out with the checkpoint display stuck at 1 of 3.
   - *Naive failure 2:* "if the pixel next to me is empty, move into it", from both sides. The two neighbours of a hole fly into it at once and crash. The chain's fixed direction is the fix.
   - *Naive failure 3:* judging by position instead of heartbeat ("is there a drone *in* the next cell?"). At take-off every pixel is empty because its owner is still climbing, so the spares set off after pixels that are already claimed and collide with their owners.
-  - *Optimisation (energy):* closing ranks moves up to ten drones to fix one hole. Sending a spare straight to the hole moves one, but the spare is out of radio range of the hole, so the news has to be relayed and two spares must not both answer: 1-5's relay plus 1-6's dibs. Two very different solutions, one short and wasteful, one long and frugal. *Ticks:* recovery time is the whole score, since the failures are triggered by the photographs. *Code size:* the chain version is the short one.
+  - *Optimisation (energy):* closing ranks moves up to ten drones to fix one hole. Sending a spare straight to the hole moves one, but the spare is out of radio range of the hole, so the news has to be relayed and two spares must not both answer: 1-5's relay plus 1-7's dibs. Two very different solutions, one short and wasteful, one long and frugal. *Ticks:* recovery time is the whole score, since the failures are triggered by the photographs. *Code size:* the chain version is the short one.
 - **Engine:** level-caused failures (built: roadmap item 6) and `neighbors()` listing only live drones (built: item 7). Sequence goals exist.
 - **Difficulty 4.** Beginner 90 min, experienced 30 min.
 
 ---
 
-### 1-10 Encore (new, act finale)
+### 1-11 Encore (built, act finale)
 
 - **Status (2026-12-16):** built as `src/levels/act1/encore.json`, the 11th and last Act 1 level in the final numbering (`order: 11`, shown as 1-11). Picture, staging area, comm range and the intended solution are as below. The tests, measured numbers and decoys are under "Built" at the end of this section. Still marked draft.
 - **Client:** Lumen & Daughters.
@@ -604,7 +604,7 @@ Summary:
     3. **Fly, in turn.** The *k*-th drone, counting from 0, leaves at tick `13 + k * GAP`: forward to travel row 3, along it to the pixel's column, forward into the pixel.
     This is safe by construction: front-row drones leave first, so the column above a waiting drone is already clear; far pixels fill first, so the column below a pixel is clear when its drone arrives; and with a `GAP` of about 20, one drone is in the air at a time. Around 250 ticks.
   - *Naive failure 1:* 1-4's rank ("count the drones to my left"). At range 3 in a heap, different drones see different crowds, two of them compute the same rank and they meet at the same pixel.
-  - *Naive failure 2:* "fly to the nearest empty pixel" with 1-6's reservation. It is collision-free but two drones can end up waiting for each other around a filled pixel, or one arrives at a ring that has closed around its target. The picture finishes with one hole and one drone circling. (This one should be confirmed in the real engine before it is promised in a hint.)
+  - *Naive failure 2:* "fly to the nearest empty pixel" with 1-7's reservation. It is collision-free but two drones can end up waiting for each other around a filled pixel, or one arrives at a ring that has closed around its target. The picture finishes with one hole and one drone circling. (This one should be confirmed in the real engine before it is promised in a hint.)
   - *Optimisation (ticks):* the reference is deliberately slow, and the ticks histogram is the heart of this level. Launch each staging row as a wave; within a wave, match drones to pixels in left-to-right order so slides on the travel row never cross; use row 3 eastbound and row 4 westbound; shrink the gossip phase to the swarm's actual diameter by flooding a hop count. An expert solution might get under 60 ticks (a guess). *Energy:* choose the assignment that minimises total distance, which every drone can compute once the roster is shared. *Code size:* the fight is over the two sorts and the roster merge.
 - **Engine:** existing.
 - **Difficulty 5.** Beginner 2 to 3 hours, experienced 45 min.
@@ -615,7 +615,7 @@ Summary:
   - *Reference* (`solutions/encore.js`, as in "Intended" with `GAP = 20`): goal at ticks 247, 249, 250, 251, 251 and 250; scores 367 tokens, 251 ticks, energy 1,548. The longest flight is 16 moves.
   - *Time limit:* 400, as planned. Every decoy crashes long before it, so the limit only stops very slow turn-taking: with 12 ticks of gossip, a gap of up to 33 ticks still passes (measured: 394 ticks at worst), and 34 misses it. The tightest safe gap, 17, finishes in 218.
   - *Decoys* (all crash): `crash-count-the-crowd` (naive failure 1; every test, tick 2 or 3); `crash-everyone-at-once` (right roster and match, no turns: they meet on the travel row at tick 14 or 15); `crash-launch-in-id-order` (turns by id, not front row first: flies into a drone still waiting in front of it; tests 1, 2, 4 and 6, while 3 and 5 happen to pass); `crash-pixels-in-plan-order` (the near pixel of a column fills first and blocks the far one: every test, around tick 100); `crash-take-turns-by-id` (Crossing paths' answer, `plan()[id()]` at `id() * GAP`: every test); `crash-short-gossip` (three ticks of gossip, matching the drones it has heard of: every test but the tight heap, whose diameter is 2).
-  - *Not built:* naive failure 2 (nearest empty pixel with 1-6's reservation) was not implemented or confirmed in the engine, so no hint promises it.
+  - *Not built:* naive failure 2 (nearest empty pixel with 1-7's reservation) was not implemented or confirmed in the engine, so no hint promises it.
 
 ---
 
@@ -623,8 +623,8 @@ Summary:
 
 - **`sense()`** is not needed while the sky is empty and the field size is in the plan. It arrives with walls, in 2-1.
 - **8-way moves** would change every ticks histogram in the act and add crossing rules on top of the lessons. They arrive with Act 3's quadcopters (see open question 4).
-- **`swarm.join`/`leave`** would be natural sugar for "performer" and "spare" in 1-9, but that level already has its new idea. It arrives in 2-5.
-- **Clock sync** is not a level of its own; it is the optimisation path of 1-8.
+- **`swarm.join`/`leave`** would be natural sugar for "performer" and "spare" in 1-10, but that level already has its new idea. It arrives in 2-5.
+- **Clock sync** is not a level of its own; it is the optimisation path of 1-9.
 
 ---
 
@@ -677,7 +677,7 @@ Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` co
 - **Lesson:** rules of the road. In a one-cell aisle two robots facing each other can't pass, and neither can know the other will back up. Make every aisle one-way and the problem disappears: a convention beats a negotiation.
 - **New:** the throughput goal and histogram; gridlock as a failure ("no delivery for 60 ticks" ends the run with a gridlock report that highlights the cycle of robots waiting on each other).
 - **Goal:** 20 deliveries in 400 ticks with six robots.
-- **Core puzzle:** the natural code (shortest path to the shelf, 1-6's reservation at each step) is perfectly safe and locks solid within 50 ticks. The fix is a loop: odd aisles northbound, even aisles southbound, clockwise round the outside. The histogram fight is then about how many robots the loop can carry.
+- **Core puzzle:** the natural code (shortest path to the shelf, 1-7's reservation at each step) is perfectly safe and locks solid within 50 ticks. The fix is a loop: odd aisles northbound, even aisles southbound, clockwise round the outside. The histogram fight is then about how many robots the loop can carry.
 ```
 # # # # # # # # # # # # #
 # . . . . . . . . . . . #
@@ -758,11 +758,11 @@ Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` co
 - **Lesson:** thinking has a price. On a large floor with random breakdowns, a robot that plans a full route every tick runs out of CPU and falls behind. Cheap local rules win, or planning shared across the swarm.
 - **New:** the limit **CPU budget** as a puzzle (a small per-tick budget in "think slower" mode: an over-budget `step()` carries on next tick and the robot stands still meanwhile). Randomness step 4b: robots break down at seeded times and leave wrecks.
 - **Goal:** 60 deliveries in 1,200 ticks with twelve robots on a 24 x 16 floor.
-- **Core puzzle:** a breadth-first search per tick is the obvious way round a wreck, and it costs four ticks of thought per move. The intended idea is a flow field: robots that are already at the station flood "distance to station" outward through `stigmergy`, and everyone else just steps downhill. A wreck is a robot that stopped relaying; the field heals around it. It is 1-9's lesson returning as infrastructure.
+- **Core puzzle:** a breadth-first search per tick is the obvious way round a wreck, and it costs four ticks of thought per move. The intended idea is a flow field: robots that are already at the station flood "distance to station" outward through `stigmergy`, and everyone else just steps downhill. A wreck is a robot that stopped relaying; the field heals around it. It is 1-10's lesson returning as infrastructure.
 ```
 (24 x 16: the 2-5 layout doubled, two stations, two chargers, wrecks appearing over time)
 ```
-- **Features:** per-level CPU budget in yield mode (the VM supports it; it needs a level setting and UI), scheduled breakdowns (reuses 1-9's failures, plus wrecks).
+- **Features:** per-level CPU budget in yield mode (the VM supports it; it needs a level setting and UI), scheduled breakdowns (reuses 1-10's failures, plus wrecks).
 
 ---
 
@@ -787,7 +787,7 @@ Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` co
 
 - The enemy is a **program group like any other**, running JavaScript written by us against the same API, under the same limits (comm range, latency, CPU), in the same deterministic tick. Enemy robots run after the player's in id order; since moves resolve simultaneously, that gives no advantage.
 - Guards are small state machines: **patrol** (waypoints from their own `plan()`), **investigate** (go to the last cell where something was seen or heard), **chase** (step towards a visible intruder and tag it), **return**. They report sightings to each other over their own radio, at their own comm range, so a guard out of range of its friends is a guard nobody will come to help.
-- **The player can read the enemy's code** from 3-2 onwards, in a read-only "captured firmware" tab. The puzzles are about exploiting a known, deterministic program: its blind arc, its timer, its tie-break. This is the same skill 1-6 planted ("you can predict a robot that runs code you can read").
+- **The player can read the enemy's code** from 3-2 onwards, in a read-only "captured firmware" tab. The puzzles are about exploiting a known, deterministic program: its blind arc, its timer, its tie-break. This is the same skill 1-7 planted ("you can predict a robot that runs code you can read").
 - Tests vary the enemy's starting phase, waypoints and, in the finale, its whole script.
 - Collisions between teams follow the normal rules but are charged to the mover: a player drone that flies into a guard has crashed (a bug, run over); a guard never moves into a player drone, it tags instead.
 
@@ -843,7 +843,7 @@ Legend: `#` wall, `:` shadow, `G` guard (with an arrow for its facing), `F` thei
 - **Lesson:** defence. Now the player writes the guards. Coverage, overlapping cones, and who leaves their post when a raider is seen.
 - **New:** **`player_placed` spawns** (the player positions six sentries inside marked zones before the run; the placement is part of the solution and is scored by the Drones histogram: fewer sentries is better). The player's robots now use cones and `tag()` themselves.
 - **Goal:** keep the flag for 300 ticks against scripted raiders. Tests are different raider scripts: a rush, a decoy and sneak (3-2's own trick), a pincer.
-- **Core puzzle:** sentries that all chase the first raider they see lose to the decoy the player invented two levels ago. The fix is a rule for who responds (the nearest, by a 1-6 style claim) and who holds.
+- **Core puzzle:** sentries that all chase the first raider they see lose to the decoy the player invented two levels ago. The fix is a rule for who responds (the nearest, by a 1-7 style claim) and who holds.
 ```
 # # # # # # # # # # # # # # #
 # . . . . . # . . . . . . . #
@@ -885,19 +885,19 @@ Legend: `#` wall, `:` shadow, `G` guard (with an arrow for its facing), `F` thei
 
 ## 5. Engine feature roadmap
 
-Every NEW feature the plan needs, in the order the levels need it. Size: S is a day or two, M is about a week, L is several weeks. Levels 1-1, 1-3, 1-4, 1-5, 1-6 and 1-10 need nothing new, so six of the ten Act 1 levels can be built today.
+Every NEW feature the plan needs, in the order the levels need it. Size: S is a day or two, M is about a week, L is several weeks. Levels 1-1, 1-3, 1-4, 1-5, 1-7 and 1-11 need nothing new, so six of the ten Act 1 levels can be built today.
 
 ### For Act 1
 
 | # | Feature | First needed | Spec | Size |
 |---|---|---|---|---|
 | 1 | ~~Decoy solutions in content tests~~ **Done (2026-12-15)** | all | Decoys live at `src/levels/decoys/<levelId>/<name>.js` (first line `// decoy: <reason>`); `test/levels/decoys.test.ts` asserts the reference passes every test and each decoy fails at least one, and a `crash-` decoy ends the run (collision, error or memory) on at least one. Every level needs a decoy. Test-only; nothing is bundled. | S |
-| 2 | ~~Errors end the run~~ **Done (2026-12-15)** | 1-4 | A runtime error or memory death ends the run as a crash (reason `error` or `memory`) with the crash toast naming the drone and line; `onError` defaults to `"end"`. Level-caused deaths have a hook (`DeathCause`), not built. The decoys in 1-4 and 1-7 rely on it. | S |
+| 2 | ~~Errors end the run~~ **Done (2026-12-15)** | 1-4 | A runtime error or memory death ends the run as a crash (reason `error` or `memory`) with the crash toast naming the drone and line; `onError` defaults to `"end"`. Level-caused deaths have a hook (`DeathCause`), not built. The decoys in 1-4 and 1-8 rely on it. | S |
 | 3 | ~~Assigned picture cells~~ **Done (2026-12-15)** | 1-2 | Optional `drone: id` on a picture cell; the cell counts only when that drone fills it. Each drone id has a fixed toy animal, shown on the drone and on its assigned tile (the ghost); goal progress says "(6, 6) wants the duck (drone 0)". | S |
-| 4 | ~~Per-test overrides~~ **Done (2026-12-16)** | 1-7 | A test may replace `droneCount`, `goal` and `plan` as well as `spawn`, `seed` and `boot` (`applyTestCase` in `src/engine/testcase.ts`). The level file validator normalises each test's own config and places its spawn, naming the test in any error; a test with its own drone count needs its own spawn (and boot list). The live view's pad and Plan tab follow the shown test; the Drones score is the largest test's count; the Brief says "7 to 13 drones (it varies by test)". The broadcast limits were already level options (`comm.maxKeys`, `comm.maxValueBytes`, defaults 16 and 256); a level that sets its own shows them in the Brief's technical line, and the refusal names the limit. | S |
-| 5 | ~~Staggered boot~~ **Done (2026-12-16)** | 1-8 | `boot: [tick per drone]` in the level config, replaced per test like `spawn` (by id; with a fixed spawn, entry *i* is the drone on `spawn.cells[i]`). Before its boot tick a drone runs no code (neither its top level nor `step()`), sends nothing, stays dark, occupies its cell, and is listed in `neighbors()` with empty `data` (no `booting` flag: "radio on, brain off" is just silence). Its top-level code runs at its boot tick, just before its first `step()`, and is debuggable there like the setup phase (a pause with `booting: true`); an error in it ends the run like any runtime error. The inspector shows "booting" and the boot tick; both renderers draw it powered down. | S-M |
-| 6 | ~~Level-caused failures~~ **Done (2026-12-16)** | 1-9 | `failures` in the level config, replaced per test like `boot`. Each failure happens at a `tick`, or `delay` ticks after checkpoint `afterCheckpoint`, and takes drones by id (`drones`), whoever is in some `cells` then, or `randomLit` live lit drones drawn from the test seed (and the failure's index, so reruns and rewinds draw the same); an optional `cause` is the story's word for it. It happens at the start of its tick, before any drone runs, through `World.kill(..., "level")`: the drone vanishes (no wreck, no cell, no radio, out of `neighbors()`), the run continues, and nothing reaches the crash report. Kept apart from booting. Snapshots carry `lost` per drone and the `failures` so far; the Drone tab says "LOST: battery failure at tick 20 ... (not your code)"; the timeline gets a notch per failure and the status bar a "3 lost" pill; Results and verify reasons count the lost drones; the 2D view fades the drone out with a small spark, the 3D view shrinks it with a ring of sparks (700 ms, only when seen happening, not after a rewind). Validation names the field. Tests: `test/integration/failures.test.ts`. | M |
-| 7 | ~~`neighbors()` lists only live robots~~ **Done (2026-12-16)** | 1-9 | Fried, memory-dead and lost drones are not listed (and say nothing). Booting drones are still listed, with empty `data`. Goal predicates already ignored dead drones. | S |
+| 4 | ~~Per-test overrides~~ **Done (2026-12-16)** | 1-8 | A test may replace `droneCount`, `goal` and `plan` as well as `spawn`, `seed` and `boot` (`applyTestCase` in `src/engine/testcase.ts`). The level file validator normalises each test's own config and places its spawn, naming the test in any error; a test with its own drone count needs its own spawn (and boot list). The live view's pad and Plan tab follow the shown test; the Drones score is the largest test's count; the Brief says "7 to 13 drones (it varies by test)". The broadcast limits were already level options (`comm.maxKeys`, `comm.maxValueBytes`, defaults 16 and 256); a level that sets its own shows them in the Brief's technical line, and the refusal names the limit. | S |
+| 5 | ~~Staggered boot~~ **Done (2026-12-16)** | 1-9 | `boot: [tick per drone]` in the level config, replaced per test like `spawn` (by id; with a fixed spawn, entry *i* is the drone on `spawn.cells[i]`). Before its boot tick a drone runs no code (neither its top level nor `step()`), sends nothing, stays dark, occupies its cell, and is listed in `neighbors()` with empty `data` (no `booting` flag: "radio on, brain off" is just silence). Its top-level code runs at its boot tick, just before its first `step()`, and is debuggable there like the setup phase (a pause with `booting: true`); an error in it ends the run like any runtime error. The inspector shows "booting" and the boot tick; both renderers draw it powered down. | S-M |
+| 6 | ~~Level-caused failures~~ **Done (2026-12-16)** | 1-10 | `failures` in the level config, replaced per test like `boot`. Each failure happens at a `tick`, or `delay` ticks after checkpoint `afterCheckpoint`, and takes drones by id (`drones`), whoever is in some `cells` then, or `randomLit` live lit drones drawn from the test seed (and the failure's index, so reruns and rewinds draw the same); an optional `cause` is the story's word for it. It happens at the start of its tick, before any drone runs, through `World.kill(..., "level")`: the drone vanishes (no wreck, no cell, no radio, out of `neighbors()`), the run continues, and nothing reaches the crash report. Kept apart from booting. Snapshots carry `lost` per drone and the `failures` so far; the Drone tab says "LOST: battery failure at tick 20 ... (not your code)"; the timeline gets a notch per failure and the status bar a "3 lost" pill; Results and verify reasons count the lost drones; the 2D view fades the drone out with a small spark, the 3D view shrinks it with a ring of sparks (700 ms, only when seen happening, not after a rewind). Validation names the field. Tests: `test/integration/failures.test.ts`. | M |
+| 7 | ~~`neighbors()` lists only live robots~~ **Done (2026-12-16)** | 1-10 | Fried, memory-dead and lost drones are not listed (and say nothing). Booting drones are still listed, with empty `data`. Goal predicates already ignored dead drones. | S |
 
 ### For Act 2
 
@@ -930,7 +930,7 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 | 27 | Symmetric match | 3-6 | Win and lose by flag, results across enemy scripts, a match histogram. | M |
 | 28 | Altitude layers (optional) | after 3-6 | A few z layers: high is visible to everyone and clears walls; low uses cover. Only if Act 3 play tests ask for it. | L |
 
-**What to build first:** items 1 to 3 (decoy tests, errors end the run, assigned picture cells) are all small and unlock seven of ten Act 1 levels, including the fix for 1-2. They are done. Then 4 and 5 for 1-7 and 1-8, then 6 and 7 for 1-9. The whole of Act 1 costs roughly one M and five S. The first large item is `sense()` with the ground chassis, at the start of Act 2.
+**What to build first:** items 1 to 3 (decoy tests, errors end the run, assigned picture cells) are all small and unlock seven of ten Act 1 levels, including the fix for 1-2. They are done. Then 4 and 5 for 1-8 and 1-9, then 6 and 7 for 1-10. The whole of Act 1 costs roughly one M and five S. The first large item is `sense()` with the ground chassis, at the start of Act 2.
 
 ---
 
@@ -941,14 +941,14 @@ Each has a suggested default; the plan above assumes the defaults.
 **Designer review (2026-12-15):** the level progression is accepted. Question 4 is decided: 8-way moves arrive in Act 3 (3-1). Question 1 is decided: **fixed pixels** (binding assignment). The designer's framing: each drone carries something distinct, such as a toy animal harnessed on top or its own fixed colour, so it is visibly obvious which drone belongs on which pixel, and the rule reads as part of the fiction rather than an arbitrary constraint. Decided detail: `plan()` stays keyed by drone id (id to position); the goal enforces that mapping; animals are purely cosmetic, a fixed animal per id shown on the drone and on its target tile. A plan keyed by animal (identity separate from id, e.g. drones swapping toys) is kept as a possible later level idea. The rest are still open and get re-explained more simply.
 
 1. **How should 1-2 force "take turns"?** Binding assignment (lanterns; a small goal feature) or an archway that every drone must queue through (no engine work, different picture). *Default: lanterns.* The existing level, plan and reference survive unchanged, and "this file is final" is a good joke to keep.
-2. **Is a time limit an acceptable way to force a lesson?** 1-6 (curfew) and 1-8 (licence) rule out the slow-but-safe solution only through `maxTicks`. That is honest in the fiction, but it means a number in a JSON file carries the lesson, and it has to be tuned against real solutions. The alternative for 1-8 is an external cue that only some drones can hear (a transmitting fixture, roadmap item 13, pulled forward), which forces relaying with no time limit but changes the lesson from "agree" to "pass it on". *Default: time limits, tuned so the reference finishes with at least 25% to spare.*
-3. **What is a booting drone to its neighbours?** Listed in `neighbors()` with empty data (proposed: simple, and the current 1-8 reference passes as it stands), or absent until it boots (purer, but then "everyone" can only be known by counting against the plan, which makes 1-8 noticeably harder). *Default: listed, with `booting = true`.*
+2. **Is a time limit an acceptable way to force a lesson?** 1-7 (curfew) and 1-9 (licence) rule out the slow-but-safe solution only through `maxTicks`. That is honest in the fiction, but it means a number in a JSON file carries the lesson, and it has to be tuned against real solutions. The alternative for 1-9 is an external cue that only some drones can hear (a transmitting fixture, roadmap item 13, pulled forward), which forces relaying with no time limit but changes the lesson from "agree" to "pass it on". *Default: time limits, tuned so the reference finishes with at least 25% to spare.*
+3. **What is a booting drone to its neighbours?** Listed in `neighbors()` with empty data (proposed: simple, and the current 1-9 reference passes as it stands), or absent until it boots (purer, but then "everyone" can only be known by counting against the plan, which makes 1-9 noticeably harder). *Default: listed, with `booting = true`.*
 4. **When do 8-way moves arrive?** In Act 1 they would redraw every ticks histogram and add crossing rules to levels that are about something else. *Default: Act 3, level 3-1, where diagonals matter because vision is Chebyshev.* The warehouse stays 4-way, which suits wheeled robots in aisles.
-5. **Should the Drones histogram mean anything in Act 1?** Today it is the level's fixed count, so it is one bar in every level. Option: count only drones that ever moved or lit, and let a level supply more drones than pixels (as 1-9 does). It then becomes meaningful in 1-9 (how few spares did you need?) and wherever placement exists. *Default: leave it fixed in Act 1, hide the histogram on levels where it can't vary, and make it real in Act 2 (fleet size as a choice) and 3-4 (placed sentries).*
-6. **Is ten the right length for Act 1?** If it must be shorter, 1-3 can merge into 1-4 (lose the breather) and 1-7 can move to Act 2 as a warehouse radio limit. *Default: keep ten;* 1-3 is what lets a beginner recover from 1-2.
-7. **Where does `swarm.join` first appear?** It would fit 1-9 (performers and spares) as optional sugar. *Default: 2-5, where roles are the lesson.*
+5. **Should the Drones histogram mean anything in Act 1?** Today it is the level's fixed count, so it is one bar in every level. Option: count only drones that ever moved or lit, and let a level supply more drones than pixels (as 1-10 does). It then becomes meaningful in 1-10 (how few spares did you need?) and wherever placement exists. *Default: leave it fixed in Act 1, hide the histogram on levels where it can't vary, and make it real in Act 2 (fleet size as a choice) and 3-4 (placed sentries).*
+6. **Is ten the right length for Act 1?** If it must be shorter, 1-3 can merge into 1-4 (lose the breather) and 1-8 can move to Act 2 as a warehouse radio limit. *Default: keep ten;* 1-3 is what lets a beginner recover from 1-2.
+7. **Where does `swarm.join` first appear?** It would fit 1-10 (performers and spares) as optional sugar. *Default: 2-5, where roles are the lesson.*
 8. **May unladen robots drive under shelves?** It is what makes 2-2 a puzzle, and it is how real lifter robots work, but it is a second passability rule to explain and draw. *Default: yes.*
 9. **Is the enemy's source visible?** Visible turns Act 3 into "exploit this program", which suits the audience. Hidden turns it into experiment and inference, which is slower and vaguer. *Default: visible from 3-2; 3-1's cameras are simple enough not to need it.*
 10. **Who pays for a collision between teams?** *Default: the mover.* A player drone flying into a guard is a crash and ends the run; guards never fly into intruders, they tag. This keeps "collisions are bugs" true in Act 3.
-11. **Should 1-10's hint promise that the greedy approach fails?** The gossip solution is certain to work; whether "nearest free pixel plus reservations" reliably fails on the clock-face picture was argued, not tested. *Default: build the level, run the greedy decoy, and adjust the picture (a closed ring is the point) until it fails on at least two tests.*
-12. **How much starter code in the late Act 1 levels?** 1-8 to 1-10 are hard for a beginner even with helpers. *Default: starters contain movement helpers and the data lookups, never the protocol; hints unlock one at a time after failed submits.*
+11. **Should 1-11's hint promise that the greedy approach fails?** The gossip solution is certain to work; whether "nearest free pixel plus reservations" reliably fails on the clock-face picture was argued, not tested. *Default: build the level, run the greedy decoy, and adjust the picture (a closed ring is the point) until it fails on at least two tests.*
+12. **How much starter code in the late Act 1 levels?** 1-9 to 1-11 are hard for a beginner even with helpers. *Default: starters contain movement helpers and the data lookups, never the protocol; hints unlock one at a time after failed submits.*
