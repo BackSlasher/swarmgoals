@@ -14,11 +14,11 @@
 
 import { gatherLevel } from "../src/engine/levels";
 import { MOCK_PROGRAMS } from "../src/engine/mockprograms";
-import { MockLuaRuntime } from "../src/engine/mockvm";
+import { MockRuntime } from "../src/engine/mockvm";
 import type { LevelConfig } from "../src/engine/types";
 import { World } from "../src/engine/world";
 
-const runtime = new MockLuaRuntime({
+const runtime = new MockRuntime({
   ...MOCK_PROGRAMS,
   api: {
     step(api) {

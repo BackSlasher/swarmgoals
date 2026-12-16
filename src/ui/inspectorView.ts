@@ -4,7 +4,7 @@
 
 import { isSilentStay, moveText } from "./diagnostics";
 import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
-import type { LuaValue } from "../engine/vm";
+import type { DroneValue } from "../engine/vm";
 import { animalOf, mascotLabel } from "./animals";
 import { orderFields } from "./planView";
 
@@ -59,7 +59,7 @@ const IDENT = /^([A-Za-z_$][\w$]*|0|[1-9]\d*)$/;
 
 /** A drone's value as JavaScript would write it: `[1, 2]`, `{x: 3, y: 4}`, `"text"`, `null`,
  *  `undefined`. Cut to `max` characters with an ellipsis. */
-export function formatValue(v: LuaValue | undefined, max = 120): string {
+export function formatValue(v: DroneValue | undefined, max = 120): string {
   let s: string;
   if (v === undefined) s = "undefined";
   else if (v === null) s = "null";
@@ -69,7 +69,7 @@ export function formatValue(v: LuaValue | undefined, max = 120): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-function jsLiteral(v: LuaValue[] | { [k: string]: LuaValue }): string {
+function jsLiteral(v: DroneValue[] | { [k: string]: DroneValue }): string {
   if (Array.isArray(v)) return `[${v.map((x) => formatValue(x, 40)).join(", ")}]`;
   // fields in the plan table's order: x, y, then r, g, b, then the rest alphabetically
   const parts = orderFields(Object.keys(v)).map((k) => `${IDENT.test(k) ? k : JSON.stringify(k)}: ${formatValue(v[k], 40)}`);

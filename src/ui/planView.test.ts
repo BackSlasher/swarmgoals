@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LuaValue } from "../engine/vm";
+import type { DroneValue } from "../engine/vm";
 import { formatValue } from "./inspectorView";
 import { compareFieldKeys, highlightFor, orderFields, planModel, planRows, planToJs, rowsForHover } from "./planView";
 
@@ -16,7 +16,7 @@ describe("field order", () => {
   });
 });
 
-const PICTURE: { [k: string]: LuaValue }[] = [
+const PICTURE: { [k: string]: DroneValue }[] = [
   { r: 255, g: 70, b: 40, x: 2, y: 4 },
   { x: 4, y: 6, r: 255, g: 140, b: 40 },
   { x: 6, y: 8, r: 255, g: 200, b: 60, note: "top" },

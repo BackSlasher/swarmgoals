@@ -8,12 +8,12 @@
 // renderer's highlight. The other way, main.ts reports what is under the
 // pointer on the field to hoverField(), which marks the matching rows.
 
-import type { LuaValue } from "../engine/vm";
+import type { DroneValue } from "../engine/vm";
 import { ATLAS_COLS, ATLAS_ROWS, animalAtlas, animalIndex, animalOf } from "./animals";
 import { type FieldHover, formatScalar, highlightFor, type PlanNode, type PlanRow, planModel, planRows, planToJs, rowsForHover } from "./planView";
 
 export interface PlanSource {
-  plan: LuaValue | undefined;
+  plan: DroneValue | undefined;
   /** plan()[id()] is each drone's own row. */
   idIndexed: boolean;
   /** Show each drone's toy animal next to its row (when the field shows animals). */
@@ -67,7 +67,7 @@ function animalIcon(id: number): HTMLElement {
 }
 
 /** Text for a value inside a table cell. */
-function cellText(v: LuaValue | undefined): string {
+function cellText(v: DroneValue | undefined): string {
   if (v === undefined) return "";
   if (v === null || typeof v !== "object") return formatScalar(v);
   return Array.isArray(v) ? `[${v.map((x) => cellText(x)).join(", ")}]` : "{…}";
@@ -88,7 +88,7 @@ export class PlanPanel {
   private rowIndex = new Map<PlanRow, number>();
   private rowEls: HTMLTableRowElement[] = [];
   private marked: HTMLTableRowElement[] = [];
-  private plan: LuaValue | undefined;
+  private plan: DroneValue | undefined;
   private hoverRow: number | null = null;
   private shown: PlanSource | null = null;
 

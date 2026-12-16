@@ -192,7 +192,7 @@ Load average 1.76 before and 3.53 after (16 cores), with other jobs running, so 
 
 Frozen host data is kept by reference (`t: "x"`), not copied. Snapshots can be taken between ticks, while paused at a breakpoint (even inside a callback under a prelude frame), or while suspended on budget in yield mode. Restoring and continuing gives exactly the straight run's logs, globals, memory and instruction counts (`snapshot.test.ts`). JSON is not a faithful encoding: `NaN`, `-0`, `Infinity` and `undefined` don't survive it. Use `structuredClone` or keep the object.
 
-`JsRuntime.snapshot()` and `restore()` implement `LuaRuntime`'s optional pair for all of a runtime's drones, so `World.canCheckpoint` is true and SimHost's rewind restores checkpoints instead of re-simulating from tick 0. Restore throws if drones were created or disposed since the snapshot.
+`JsRuntime.snapshot()` and `restore()` implement `DroneRuntime`'s optional pair for all of a runtime's drones, so `World.canCheckpoint` is true and SimHost's rewind restores checkpoints instead of re-simulating from tick 0. Restore throws if drones were created or disposed since the snapshot.
 
 **Cost** (gather-500 at tick 60, node 26, median of 7):
 - size: 464 bytes per drone (`byteLength`), 502 bytes as JSON;
@@ -254,4 +254,4 @@ Found by sandbox review:
 - `MAX_FRAMES` (1,000); the types `DroneSnapshot`, `SnapHeap`, `SnapValue`.
 - `ARRAY_METHOD_NAMES`, `STRING_METHOD_NAMES`, `NUMBER_METHOD_NAMES`, `NATIVES`, `NAMESPACE_CONSTANTS`, `FORBIDDEN_GLOBALS`: what a script can use, for editor completion and the API docs.
 
-Host ids pass through unchanged (0-based). `inspectGlobals()` keeps `undefined` as `undefined`, although `LuaValue` has no such member: it survives `postMessage`, and the UI shows it.
+Host ids pass through unchanged (0-based). `inspectGlobals()` keeps `undefined` as `undefined` (a `DroneValue`): it survives `postMessage`, and the UI shows it.

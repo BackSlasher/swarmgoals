@@ -3,7 +3,7 @@
 // processed in index order.
 
 import { HostError } from "./vm";
-import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
+import type { DroneVM, HostBridge, DroneRuntime, DroneValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
 import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
@@ -68,7 +68,7 @@ function cloneState(v: unknown, keep: (o: object) => boolean): unknown {
 export interface WorldOptions {
   level: LevelConfig;
   seed: number;
-  runtime: LuaRuntime;
+  runtime: DroneRuntime;
   source: string;
   chunkName?: string;
   /** Per-drone log ring size (default 64). */
@@ -122,9 +122,9 @@ interface Drone {
   log: Ring<LogLine>;
   events: Ring<DroneEvent>;
   lastError: DroneEvent | null;
-  outbox: Map<string, LuaValue>;
+  outbox: Map<string, DroneValue>;
   /** Broadcasts from the previous tick, visible to neighbours this tick. */
-  inbox: { [key: string]: LuaValue };
+  inbox: { [key: string]: DroneValue };
   instructionsLastTick: number;
   /** Last host-API call of the step() in progress (see HostBridge.callSite). */
   callLine: number | null;
@@ -132,7 +132,7 @@ interface Drone {
   lastEnd: StepEnd | null;
 }
 
-const EMPTY_INBOX: { [key: string]: LuaValue } = Object.freeze({}) as { [key: string]: LuaValue };
+const EMPTY_INBOX: { [key: string]: DroneValue } = Object.freeze({}) as { [key: string]: DroneValue };
 
 function deepFreeze<T>(v: T): T {
   if (v !== null && typeof v === "object") {
@@ -169,7 +169,7 @@ function clampByte(v: number): number {
 
 export class World implements HostBridge {
   readonly level: NormalizedLevel;
-  private readonly runtime: LuaRuntime;
+  private readonly runtime: DroneRuntime;
   readonly seed: number;
   /** Number of completed ticks. Tick numbers start at 1. */
   tick = 0;
@@ -298,7 +298,7 @@ export class World implements HostBridge {
         continue;
       }
       const keys = [...d.outbox.keys()].sort();
-      const inbox: { [key: string]: LuaValue } = {};
+      const inbox: { [key: string]: DroneValue } = {};
       for (const k of keys) inbox[k] = d.outbox.get(k)!;
       d.inbox = Object.freeze(inbox);
       d.outbox.clear();
@@ -735,7 +735,7 @@ export class World implements HostBridge {
     });
   }
 
-  broadcast(drone: number, key: string, value: LuaValue): void {
+  broadcast(drone: number, key: string, value: DroneValue): void {
     const d = this.drone(drone);
     const { maxKeyLength, maxValueBytes, maxKeys } = this.level;
     if (typeof key !== "string" || key.length < 1 || key.length > maxKeyLength) {
@@ -751,7 +751,7 @@ export class World implements HostBridge {
     const bytes = utf8Length(json);
     if (bytes > maxValueBytes) throw new HostError(`broadcast value too large (${bytes} bytes, max ${maxValueBytes})`);
     if (!d.outbox.has(key) && d.outbox.size >= maxKeys) throw new HostError(`too many broadcast keys this tick (max ${maxKeys})`);
-    d.outbox.set(key, deepFreeze(JSON.parse(json) as LuaValue));
+    d.outbox.set(key, deepFreeze(JSON.parse(json) as DroneValue));
   }
 
   light(drone: number, r: number, g: number, b: number): void {
@@ -857,7 +857,7 @@ export class World implements HostBridge {
     const i = id;
     const d = this.drones[i];
     if (!d) return null;
-    let globals: { [name: string]: LuaValue } = {};
+    let globals: { [name: string]: DroneValue } = {};
     let memoryUsed = 0;
     try {
       globals = d.vm.inspectGlobals();
@@ -865,7 +865,7 @@ export class World implements HostBridge {
     } catch (e) {
       globals = { "<error>": String(e) };
     }
-    const broadcasts: { [key: string]: LuaValue } = {};
+    const broadcasts: { [key: string]: DroneValue } = {};
     for (const k of [...d.outbox.keys()].sort()) broadcasts[k] = d.outbox.get(k)!;
     return {
       id: d.id,

@@ -5,9 +5,9 @@
 // The VM passes host ids through unchanged.
 
 import { JsRuntime } from "../jsvm/vm";
-import type { LuaRuntime } from "../engine/vm";
+import type { DroneRuntime } from "../engine/vm";
 
 /** A fresh JS runtime (one per world). */
-export function createJsRuntime(): LuaRuntime {
+export function createJsRuntime(): DroneRuntime {
   return new JsRuntime();
 }

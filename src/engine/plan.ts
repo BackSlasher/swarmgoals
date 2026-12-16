@@ -18,7 +18,7 @@
 // Debugger note: plan() runs a line of the PLAN_CHUNK chunk, but the debugger
 // only pauses in the player's chunk, so stepping runs straight through it.
 
-import type { LuaValue } from "./vm";
+import type { DroneValue } from "./vm";
 
 export const PLAN_CHUNK = "plan";
 
@@ -55,7 +55,7 @@ export function luaNumber(n: number): string {
 }
 
 /** Serialise plan data as a Lua table constructor. Arrays become 1-based sequences. */
-export function toLuaLiteral(v: LuaValue, depth = 0): string {
+export function toLuaLiteral(v: DroneValue, depth = 0): string {
   if (depth > PLAN_MAX_DEPTH) throw new PlanError(`plan data nested deeper than ${PLAN_MAX_DEPTH}`);
   if (v === null) return "nil";
   if (v === true) return "true";
@@ -75,7 +75,7 @@ export function toLuaLiteral(v: LuaValue, depth = 0): string {
 }
 
 /** The Lua source of the plan prelude chunk. */
-export function planPrelude(plan: LuaValue): string {
+export function planPrelude(plan: DroneValue): string {
   const literal = toLuaLiteral(plan);
   if (literal.length > PLAN_MAX_LITERAL) throw new PlanError(`plan data too large (${literal.length} bytes of Lua, max ${PLAN_MAX_LITERAL})`);
   return [
@@ -98,6 +98,6 @@ export function planPrelude(plan: LuaValue): string {
 }
 
 /** Throws PlanError if the plan can't be turned into a prelude. */
-export function validatePlan(plan: LuaValue): void {
+export function validatePlan(plan: DroneValue): void {
   planPrelude(plan);
 }

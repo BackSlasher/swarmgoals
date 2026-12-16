@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hex32 } from "../engine/hash";
 import { gatherLevel, sandboxLevel } from "../engine/levels";
 import { MOCK_PROGRAMS } from "../engine/mockprograms";
-import { MockLuaRuntime } from "../engine/mockvm";
+import { MockRuntime } from "../engine/mockvm";
 import { World } from "../engine/world";
 import { SimHost } from "./host";
 import { type FromWorker, PROTOCOL_VERSION, toWorker } from "./protocol";
@@ -25,7 +25,7 @@ function fakeEnv() {
       const i = timers.findIndex((x) => x.id === h);
       if (i >= 0) timers.splice(i, 1);
     },
-    createRuntime: async () => new MockLuaRuntime(MOCK_PROGRAMS),
+    createRuntime: async () => new MockRuntime(MOCK_PROGRAMS),
   };
   const advance = (ms: number) => {
     const end = t + ms;
@@ -81,7 +81,7 @@ describe("SimHost", () => {
     expect(s.at(-1)!.snapshot.tick).toBeGreaterThan(900);
     await host.handle(toWorker({ type: "pause" }));
     const last = snaps(out).at(-1)!;
-    const w = new World({ level, seed: 5, runtime: new MockLuaRuntime(MOCK_PROGRAMS), source: "mock:gather" });
+    const w = new World({ level, seed: 5, runtime: new MockRuntime(MOCK_PROGRAMS), source: "mock:gather" });
     w.run(last.snapshot.tick);
     expect(hex32(w.hashState())).toBe(last.hash);
   });

@@ -9,13 +9,14 @@
 
 /** Values that can cross between Lua and the host. Tables are plain objects
  *  (string keys) or arrays; nesting is allowed but the VM may cap depth/size. */
-export type LuaValue =
-  | null // nil
+export type DroneValue =
+  | undefined // the inspector shows it; broadcasts and plan data never carry it
+  | null
   | boolean
   | number
   | string
-  | LuaValue[]
-  | { [key: string]: LuaValue };
+  | DroneValue[]
+  | { [key: string]: DroneValue };
 
 export interface Neighbor {
   id: number;
@@ -23,7 +24,7 @@ export interface Neighbor {
   dy: number;
   dist: number; // integer Chebyshev distance
   /** That neighbour's broadcasts from the previous tick, key -> value. */
-  data: { [key: string]: LuaValue };
+  data: { [key: string]: DroneValue };
 }
 
 /** Thrown by a HostBridge method to raise a Lua error at the call site
@@ -38,7 +39,7 @@ export interface HostBridge {
   move(drone: number, dx: number, dy: number): void;
   stop(drone: number): void;
   neighbors(drone: number): Neighbor[];
-  broadcast(drone: number, key: string, value: LuaValue): void;
+  broadcast(drone: number, key: string, value: DroneValue): void;
   light(drone: number, r: number, g: number, b: number): void;
   status(drone: number, label: string): void;
   log(drone: number, text: string): void;
@@ -62,7 +63,7 @@ export interface VMLimits {
   memoryCap: number;
 }
 
-export interface LuaErrorInfo {
+export interface DroneErrorInfo {
   message: string; // includes "chunkname:line:" prefix where Lua provides it
   line: number | null;
   traceback?: string;
@@ -74,8 +75,8 @@ export type StepResult =
   | { status: "budget"; instructions: number; line: number | null } // budget hit in "abort" mode
   /** Debugger line pause (M2: carries the call depth and why it paused). */
   | { status: "paused"; instructions: number; line: number; depth: number; reason: PauseReason }
-  | { status: "error"; instructions: number; error: LuaErrorInfo }
-  | { status: "memory"; instructions: number; error: LuaErrorInfo } // memory cap hit; state is unusable
+  | { status: "error"; instructions: number; error: DroneErrorInfo }
+  | { status: "memory"; instructions: number; error: DroneErrorInfo } // memory cap hit; state is unusable
   | { status: "dead" }; // VM was killed earlier (memory) and will not run again
 
 /** Why a drone paused: a step command (setStepMode) or a breakpoint line. */
@@ -103,13 +104,13 @@ export interface StackFrame {
 export interface LocalVar {
   frame: number;
   name: string;
-  value: LuaValue;
+  value: DroneValue;
   kind: "local" | "upvalue";
 }
 
 export interface LoadResult {
   ok: boolean;
-  error?: LuaErrorInfo;
+  error?: DroneErrorInfo;
 }
 
 export interface DroneVM {
@@ -142,9 +143,9 @@ export interface DroneVM {
   getLocals?(): LocalVar[];
   /** Optional (JS runtime spike): take plan() data directly instead of a
    *  generated Lua prelude chunk. Called before load(). */
-  loadPlan?(plan: LuaValue): void;
+  loadPlan?(plan: DroneValue): void;
   /** Read-only view of the drone's globals defined by the script (primitives and shallow tables), for the inspector. */
-  inspectGlobals(): { [name: string]: LuaValue };
+  inspectGlobals(): { [name: string]: DroneValue };
   memoryUsed(): number;
   dispose(): void;
 }
@@ -162,8 +163,8 @@ export interface RuntimeSnapshot {
   readonly byteLength: number;
 }
 
-/** One LuaRuntime per worker: owns the wasm module; creates many DroneVMs. */
-export interface LuaRuntime {
+/** One DroneRuntime per worker: owns the wasm module; creates many DroneVMs. */
+export interface DroneRuntime {
   createDroneVM(opts: DroneVMOptions): DroneVM;
   /** Optional (M2 rewind): capture the state of every DroneVM this runtime hosts.
    *  Call only while no VM call is in progress. */
@@ -173,6 +174,3 @@ export interface LuaRuntime {
    *  throws otherwise. Afterwards the VMs behave exactly as they did then. */
   restore?(snapshot: RuntimeSnapshot): void;
 }
-
-/** Implemented by src/vm/index.ts. Works in browsers, workers and Node (for tests/benchmarks). */
-export type LoadLuaRuntime = () => Promise<LuaRuntime>;

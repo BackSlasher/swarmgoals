@@ -1,7 +1,7 @@
 // The drone JS interpreter: runs bytecode from ./compile with an explicit call
 // stack held as data, so execution can stop after any instruction (budget,
 // breakpoint, line step) and resume later, and so the whole drone state can be
-// snapshotted as plain data (rewind). Implements DroneVM / LuaRuntime from
+// snapshotted as plain data (rewind). Implements DroneVM / DroneRuntime from
 // ../engine/vm so the engine runs it unchanged.
 //
 // Values: see ./values. Script objects have a frozen null prototype, arrays
@@ -20,9 +20,9 @@ import {
   type HostBridge,
   type LoadResult,
   type LocalVar,
-  type LuaErrorInfo,
-  type LuaRuntime,
-  type LuaValue,
+  type DroneErrorInfo,
+  type DroneRuntime,
+  type DroneValue,
   type RuntimeSnapshot,
   type StackFrame,
   type StepMode,
@@ -157,10 +157,10 @@ function frozenCopy(v: unknown, depth = 0): unknown {
   return Object.freeze(out);
 }
 
-/** Inspector view of a value. `undefined` stays undefined (the UI shows it; it survives postMessage),
- *  though LuaValue has no such member. At most `budget` nodes, so shared sub-arrays can't blow it up. */
-function toView(v: unknown, depth = 0, budget = { n: 2000 }): LuaValue {
-  if (v === undefined || v === TDZ) return undefined as unknown as LuaValue;
+/** Inspector view of a value. `undefined` stays undefined (the UI shows it; it survives postMessage).
+ *  At most `budget` nodes, so shared sub-arrays can't blow it up. */
+function toView(v: unknown, depth = 0, budget = { n: 2000 }): DroneValue {
+  if (v === undefined || v === TDZ) return undefined;
   if (v === null) return null;
   if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") return v;
   if (v instanceof Fn) return `function ${v.name}()`;
@@ -168,7 +168,7 @@ function toView(v: unknown, depth = 0, budget = { n: 2000 }): LuaValue {
   if (depth >= 6 || --budget.n < 0) return Array.isArray(v) ? "[...]" : "{...}";
   if (Array.isArray(v)) return v.slice(0, 64).map((x) => toView(x, depth + 1, budget));
   if (typeof v === "object") {
-    const out: { [k: string]: LuaValue } = {};
+    const out: { [k: string]: DroneValue } = {};
     for (const k of Object.keys(v).slice(0, 64)) out[k] = toView((v as Record<string, unknown>)[k], depth + 1, budget);
     return out;
   }
@@ -364,7 +364,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         if (containsFunction(value)) this.fail("functions cannot be broadcast");
         // bound the text before the engine serialises it (shared sub-arrays can multiply its size)
         jsonStringify({ charge() {}, fail: (m: string, k?: ErrKind) => this.fail(m, k) } as unknown as NativeCtx, value, "", Math.max(this.cap, 4096));
-        h.broadcast(d, key, (value === undefined ? null : value) as LuaValue);
+        h.broadcast(d, key, (value === undefined ? null : value) as DroneValue);
       },
       light: (r, g, b) => h.light(d, r, g, b),
       status: (label) => h.status(d, label),
@@ -461,7 +461,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   // ---------------------------------------------------------------- DroneVM
 
   /** The engine hands plan() data here instead of loading a Lua prelude chunk. */
-  loadPlan(plan: LuaValue): void {
+  loadPlan(plan: DroneValue): void {
     this.planData = this.frozenHostData(plan);
   }
 
@@ -500,7 +500,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   }
 
   /** Run a function to completion during load (no debugger); returns an error or null. */
-  private callToEnd(fn: Closure): LuaErrorInfo | null {
+  private callToEnd(fn: Closure): DroneErrorInfo | null {
     this.begin(fn);
     this.left = Math.max(1, Math.floor(this.opts.limits.instructionBudget));
     const r = this.exec();
@@ -681,8 +681,8 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return out;
   }
 
-  inspectGlobals(): { [name: string]: LuaValue } {
-    const out: { [name: string]: LuaValue } = {};
+  inspectGlobals(): { [name: string]: DroneValue } {
+    const out: { [name: string]: DroneValue } = {};
     const p = this.program;
     if (!p) return out;
     p.globals.forEach((name, i) => {
@@ -1976,7 +1976,7 @@ interface JsRuntimeSnapshot extends RuntimeSnapshot {
   readonly drones: readonly DroneSnapshot[];
 }
 
-export class JsRuntime implements LuaRuntime {
+export class JsRuntime implements DroneRuntime {
   private readonly shared: SharedCaches;
   readonly vms: JsDroneVM[] = [];
 
@@ -2005,6 +2005,6 @@ export class JsRuntime implements LuaRuntime {
   }
 }
 
-export async function loadJsRuntime(): Promise<LuaRuntime> {
+export async function loadJsRuntime(): Promise<DroneRuntime> {
   return new JsRuntime();
 }

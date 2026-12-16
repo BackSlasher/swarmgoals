@@ -1,7 +1,7 @@
 // Engine-side data types. Everything here is plain data (structured-cloneable),
 // so level configs and snapshots can cross the worker boundary unchanged.
 
-import type { LocalVar, LuaErrorInfo, LuaValue, PauseReason, StackFrame, VMLimits } from "./vm";
+import type { LocalVar, DroneErrorInfo, DroneValue, PauseReason, StackFrame, VMLimits } from "./vm";
 
 /** A grid cell on the horizontal plane: x grows to the right, y grows forward
  *  (away from the viewer). Integer coordinates. A `z` (altitude layer) may be added later;
@@ -128,7 +128,7 @@ export interface LevelConfig {
   maxTicks: number;
   goal?: GoalConfig;
   /** Read-only data every drone can read with plan() (a "show file"). Same for every drone. */
-  plan?: LuaValue;
+  plan?: DroneValue;
 }
 
 export type CrashReason =
@@ -284,10 +284,10 @@ export interface DroneInspect {
   lastError: DroneEvent | null;
   events: DroneEvent[];
   log: LogLine[];
-  globals: { [name: string]: LuaValue };
+  globals: { [name: string]: DroneValue };
   memoryUsed: number;
   instructionsLastTick: number;
-  broadcasts: { [key: string]: LuaValue };
+  broadcasts: { [key: string]: DroneValue };
   /** M2 debugger extras. Present while step() is suspended (debugger pause or budget yield). */
   callStack?: StackFrame[];
   locals?: LocalVar[];
@@ -324,4 +324,4 @@ export interface PauseInfo {
   instructions: number;
 }
 
-export type { LuaErrorInfo };
+export type { DroneErrorInfo };

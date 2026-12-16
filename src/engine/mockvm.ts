@@ -1,4 +1,4 @@
-// A LuaRuntime whose "scripts" are TypeScript functions. Used for tests,
+// A DroneRuntime whose "scripts" are TypeScript functions. Used for tests,
 // benchmarks and the browser demo until the real Lua runtime lands.
 //
 // Source strings select a program: "mock:<name>" (see MOCK_PROGRAMS).
@@ -8,8 +8,8 @@ import type {
   DroneVMOptions,
   HostBridge,
   LoadResult,
-  LuaRuntime,
-  LuaValue,
+  DroneRuntime,
+  DroneValue,
   Neighbor,
   StepResult,
 } from "./vm";
@@ -23,7 +23,7 @@ export interface MockApi {
   move(dx: number, dy: number): void;
   stop(): void;
   neighbors(): Neighbor[];
-  broadcast(key: string, value: LuaValue): void;
+  broadcast(key: string, value: DroneValue): void;
   light(r: number, g: number, b: number): void;
   status(label: string): void;
   log(...args: unknown[]): void;
@@ -32,7 +32,7 @@ export interface MockApi {
 }
 
 /** Inspectable "globals" of a mock program. */
-export type MockGlobals = { [name: string]: LuaValue };
+export type MockGlobals = { [name: string]: DroneValue };
 
 export interface MockProgram {
   init?(api: MockApi, g: MockGlobals): void;
@@ -117,7 +117,7 @@ class MockDroneVM implements DroneVM {
 
   setLinePause(_on: boolean): void {}
 
-  inspectGlobals(): { [name: string]: LuaValue } {
+  inspectGlobals(): { [name: string]: DroneValue } {
     return structuredClone(this.globals);
   }
 
@@ -130,7 +130,7 @@ class MockDroneVM implements DroneVM {
   }
 }
 
-export class MockLuaRuntime implements LuaRuntime {
+export class MockRuntime implements DroneRuntime {
   constructor(private readonly programs: Readonly<Record<string, MockProgram>>) {}
   createDroneVM(opts: DroneVMOptions): DroneVM {
     return new MockDroneVM(opts, this.programs);

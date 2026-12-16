@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 import { planPrelude, toLuaLiteral, PlanError } from "../../src/engine/plan";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
-import type { LuaValue } from "../../src/engine/vm";
+import type { DroneValue } from "../../src/engine/vm";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
 
-function level(plan?: LuaValue): LevelConfig {
+function level(plan?: DroneValue): LevelConfig {
   return {
     width: 8,
     height: 8,
@@ -22,11 +22,11 @@ function level(plan?: LuaValue): LevelConfig {
   };
 }
 
-function world(plan: LuaValue | undefined, source: string) {
+function world(plan: DroneValue | undefined, source: string) {
   return new World({ level: level(plan), seed: 1, runtime: createJsRuntime(), source, chunkName: "drone" });
 }
 
-const PLAN: LuaValue = [
+const PLAN: DroneValue = [
   { x: 2, y: 3, r: 255, g: 0, b: 0 },
   { x: 4, y: 5, r: 0, g: 255, b: 0 },
 ];
@@ -98,7 +98,7 @@ function step() {
   });
 
   it("serialises awkward values faithfully", () => {
-    const data: LuaValue = { ["end"]: "kw", "with space": 'q"uo\\te\nnl\u0001', unicode: "héllo ✓", neg: -3, frac: 0.1, big: 2 ** 60, t: true, f: false, empty: [] };
+    const data: DroneValue = { ["end"]: "kw", "with space": 'q"uo\\te\nnl\u0001', unicode: "héllo ✓", neg: -3, frac: 0.1, big: 2 ** 60, t: true, f: false, empty: [] };
     const w = world(data, `
 function step() {
   const p = plan();

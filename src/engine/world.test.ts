@@ -3,7 +3,7 @@ import { HostError } from "./vm";
 import { commConnected, LevelError, normalizeLevel, placeSpawns } from "./level";
 import { DEFAULT_VM_LIMITS, fireflyLevel, gatherLevel } from "./levels";
 import { MOCK_PROGRAMS } from "./mockprograms";
-import { MockBudgetExceeded, MockLuaRuntime, MockOutOfMemory, type MockApi, type MockProgram } from "./mockvm";
+import { MockBudgetExceeded, MockRuntime, MockOutOfMemory, type MockApi, type MockProgram } from "./mockvm";
 import { Xoshiro128ss } from "./prng";
 import type { Cell, LevelConfig } from "./types";
 import { World } from "./world";
@@ -25,7 +25,7 @@ function level(cells: Cell[], extra: Partial<LevelConfig> = {}): LevelConfig {
 
 /** A world whose drones all run `step`, with a per-test program. */
 function world(cells: Cell[], step: MockProgram["step"], extra: Partial<LevelConfig> = {}, seed = 1): World {
-  const runtime = new MockLuaRuntime({ test: { step } });
+  const runtime = new MockRuntime({ test: { step } });
   return new World({ level: level(cells, extra), seed, runtime, source: "mock:test" });
 }
 
@@ -274,7 +274,7 @@ describe("movement API", () => {
     expect(ins.log).toEqual([{ tick: 1, text: "hello\t3" }]);
   });
   it("log is a ring buffer", () => {
-    const runtime = new MockLuaRuntime({ t: { step: (api) => api.log("x") } });
+    const runtime = new MockRuntime({ t: { step: (api) => api.log("x") } });
     const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime, source: "mock:t", logLines: 5 });
     w.run(12);
     expect(w.inspect(0)!.log.map((l) => l.tick)).toEqual([8, 9, 10, 11, 12]);
@@ -304,7 +304,7 @@ describe("crashes end the run", () => {
 
 describe("VM results", () => {
   it("records budget events, errors and memory deaths", () => {
-    const w = new World({ level: level([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }]), seed: 1, runtime: new MockLuaRuntime(MOCK_PROGRAMS), source: "mock:hog" });
+    const w = new World({ level: level([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }]), seed: 1, runtime: new MockRuntime(MOCK_PROGRAMS), source: "mock:hog" });
     w.run(12);
     const snap = w.snapshot();
     expect(snap.stats.memoryDeaths).toBe(2); // ids 0 (tick 5) and 1 (tick 10)
@@ -320,7 +320,7 @@ describe("VM results", () => {
         if (t === 1) throw new MockBudgetExceeded();
       },
     };
-    const runtime = new MockLuaRuntime({ p: prog });
+    const runtime = new MockRuntime({ p: prog });
     const w = new World({ level: level([{ x: 0, y: 0 }], { vm: { ...DEFAULT_VM_LIMITS, budgetMode: "yield" } }), seed: 1, runtime, source: "mock:p" });
     w.step();
     expect(w.pos(0)).toEqual([0, 0]);
@@ -330,25 +330,25 @@ describe("VM results", () => {
     expect(w.snapshot().stats.budgetEvents).toBe(1);
   });
   it("budget in abort mode with onError=fry fries the drone", () => {
-    const runtime = new MockLuaRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
+    const runtime = new MockRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], { onError: "fry" }), seed: 1, runtime, source: "mock:p" });
     w.step();
     expect(w.inspect(0)).toMatchObject({ vmState: "fried", alive: false, lastError: { kind: "budget" } });
   });
   it("memory death is recognised via MockOutOfMemory", () => {
-    const runtime = new MockLuaRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
+    const runtime = new MockRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime, source: "mock:p" });
     w.step();
     expect(w.inspect(0)!.vmState).toBe("dead");
   });
   it("load errors fry the drone and are reported", () => {
-    const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime: new MockLuaRuntime({}), source: "mock:nope" });
+    const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime: new MockRuntime({}), source: "mock:nope" });
     expect(w.loadErrors()).toHaveLength(1);
     expect(w.snapshot().drones[0]!.alive).toBe(false);
   });
   it("each drone gets a distinct seed derived from the world seed", () => {
     const seeds: number[] = [];
-    const runtime = { createDroneVM: (o: { seed: number }) => (seeds.push(o.seed), new MockLuaRuntime({ n: { step() {} } }).createDroneVM(o as never)) };
+    const runtime = { createDroneVM: (o: { seed: number }) => (seeds.push(o.seed), new MockRuntime({ n: { step() {} } }).createDroneVM(o as never)) };
     new World({ level: level([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }]), seed: 77, runtime, source: "mock:n" });
     expect(new Set(seeds).size).toBe(3);
     const again: number[] = [];
@@ -372,7 +372,7 @@ describe("goals and time limit", () => {
 });
 
 describe("demo programs", () => {
-  const runtime = new MockLuaRuntime(MOCK_PROGRAMS);
+  const runtime = new MockRuntime(MOCK_PROGRAMS);
   /** Is the comm graph connected at spawn? (A split swarm cannot gather or sync.) */
   const connectedAtSpawn = (lvl: LevelConfig, seed: number) =>
     new World({ level: { ...lvl, goal: { predicate: { type: "connected" }, holdTicks: 1 } }, seed, runtime, source: "mock:noop" }).step()?.kind === "goal";
@@ -421,7 +421,7 @@ describe("demo programs", () => {
 });
 
 describe("determinism", () => {
-  const runtime = new MockLuaRuntime(MOCK_PROGRAMS);
+  const runtime = new MockRuntime(MOCK_PROGRAMS);
   const runHash = (program: string, seed: number, lvl: LevelConfig) => {
     const w = new World({ level: { ...lvl, goal: undefined, maxTicks: 100_000 }, seed, runtime, source: `mock:${program}` });
     w.run(1000);
@@ -482,13 +482,13 @@ describe("errors end the run (onError: end, the default)", () => {
     expect(out?.kind === "crash" && out.crashes.map((c) => c.reason)).toEqual(["error", "contest"]);
   });
   it("a memory death ends the run", () => {
-    const runtime = new MockLuaRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
+    const runtime = new MockRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], end), seed: 1, runtime, source: "mock:p" });
     expect(w.step()).toMatchObject({ kind: "crash", crashes: [{ reason: "memory", drones: [0] }] });
     expect(w.inspect(0)!.vmState).toBe("dead");
   });
   it("going over the CPU budget is not a death: the run goes on", () => {
-    const runtime = new MockLuaRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
+    const runtime = new MockRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], { ...end, maxTicks: 5 }), seed: 1, runtime, source: "mock:p" });
     expect(w.run(5)).toMatchObject({ kind: "timeout", tick: 5 });
     expect(w.inspect(0)!.alive).toBe(true);

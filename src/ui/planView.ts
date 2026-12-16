@@ -11,7 +11,7 @@
 
 import { PLAN_MAX_DEPTH } from "../engine/plan";
 import type { Cell } from "../engine/types";
-import type { LuaValue } from "../engine/vm";
+import type { DroneValue } from "../engine/vm";
 
 /** Fields that come first, in this order; every other key follows alphabetically. */
 export const FIELD_ORDER = ["x", "y", "r", "g", "b"] as const;
@@ -33,7 +33,7 @@ export function orderFields(keys: Iterable<string>): string[] {
   return [...keys].sort(compareFieldKeys);
 }
 
-export type PlanScalar = string | number | boolean | null;
+export type PlanScalar = string | number | boolean | null | undefined;
 type Rgb = readonly [number, number, number];
 
 export interface PlanRow {
@@ -41,7 +41,7 @@ export interface PlanRow {
   index: number;
   /** JS path of the row, e.g. "plan()[3]" or "plan().frames[2][5]". */
   path: string;
-  values: { readonly [key: string]: LuaValue };
+  values: { readonly [key: string]: DroneValue };
   /** The cell it names (numeric x and y), if any. */
   cell: Cell | null;
   /** Its colour (numeric r, g, b, or a 3-number color/colour field), if any. */
@@ -68,17 +68,17 @@ export interface PlanModelOptions {
 
 export const PLAN_MAX_ROWS = 600;
 
-const isScalar = (v: LuaValue | undefined): v is PlanScalar => v === null || typeof v !== "object";
-const isRecord = (v: LuaValue | undefined): v is { [k: string]: LuaValue } => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
+const isScalar = (v: DroneValue | undefined): v is PlanScalar => v === null || typeof v !== "object";
+const isRecord = (v: DroneValue | undefined): v is { [k: string]: DroneValue } => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const keyPath = (path: string, key: string) => (IDENT.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`);
 
-function cellOf(v: { readonly [k: string]: LuaValue }): Cell | null {
+function cellOf(v: { readonly [k: string]: DroneValue }): Cell | null {
   const { x, y } = v;
   return typeof x === "number" && typeof y === "number" ? { x, y } : null;
 }
 
-function colourOf(v: { readonly [k: string]: LuaValue }): Rgb | null {
+function colourOf(v: { readonly [k: string]: DroneValue }): Rgb | null {
   const { r, g, b } = v;
   if (typeof r === "number" && typeof g === "number" && typeof b === "number") return [r, g, b];
   const c = v.color ?? v.colour;
@@ -87,10 +87,10 @@ function colourOf(v: { readonly [k: string]: LuaValue }): Rgb | null {
 }
 
 /** The plan as a display tree, or null when the level has no plan. */
-export function planModel(plan: LuaValue | undefined, opts: PlanModelOptions = {}): PlanNode | null {
+export function planModel(plan: DroneValue | undefined, opts: PlanModelOptions = {}): PlanNode | null {
   if (plan === undefined || plan === null) return null;
   let budget = opts.maxRows ?? PLAN_MAX_ROWS;
-  const build = (v: LuaValue, path: string, depth: number): PlanNode => {
+  const build = (v: DroneValue, path: string, depth: number): PlanNode => {
     if (isScalar(v)) return { kind: "scalar", path, value: v };
     if (depth > PLAN_MAX_DEPTH) return { kind: "scalar", path, value: "{...}" };
     if (Array.isArray(v)) {
@@ -108,7 +108,7 @@ export function planModel(plan: LuaValue | undefined, opts: PlanModelOptions = {
     }
     return mapNode(orderFields(Object.keys(v)).map((k) => [k, v[k]!, keyPath(path, k)] as const), path, depth);
   };
-  const mapNode = (items: readonly (readonly [string, LuaValue, string])[], path: string, depth: number): PlanNode => {
+  const mapNode = (items: readonly (readonly [string, DroneValue, string])[], path: string, depth: number): PlanNode => {
     const shown = items.slice(0, Math.max(1, budget));
     budget -= shown.length;
     return { kind: "map", path, entries: shown.map(([key, val, p]) => ({ key, node: build(val, p, depth + 1) })), truncated: items.length - shown.length };
@@ -160,8 +160,8 @@ export function formatScalar(v: PlanScalar): string {
 // ---------------------------------------------------------------- Copy as JS
 
 /** JS for one value on one line (keys in field order). */
-function inlineJs(v: LuaValue, depth: number): string {
-  if (v === null) return "null";
+function inlineJs(v: DroneValue, depth: number): string {
+  if (v === null || v === undefined) return String(v);
   if (v === true || v === false || typeof v === "number") return String(v);
   if (typeof v === "string") return JSON.stringify(v);
   if (depth > PLAN_MAX_DEPTH) throw new Error(`plan data nested deeper than ${PLAN_MAX_DEPTH}`);
@@ -176,7 +176,7 @@ function jsKey(k: string): string {
 
 const WIDTH = 88;
 
-function prettyJs(v: LuaValue, indent: string, depth: number): string {
+function prettyJs(v: DroneValue, indent: string, depth: number): string {
   const flat = inlineJs(v, depth);
   if (v === null || typeof v !== "object" || indent.length + flat.length <= WIDTH) return flat;
   const inner = indent + "  ";
@@ -190,6 +190,6 @@ function prettyJs(v: LuaValue, indent: string, depth: number): string {
  * fields in display order. Arrays start at 0 and keys are as plan() has them,
  * so the literal equals plan().
  */
-export function planToJs(plan: LuaValue): string {
+export function planToJs(plan: DroneValue): string {
   return prettyJs(plan, "", 0);
 }

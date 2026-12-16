@@ -3,7 +3,7 @@
 // builtins stubbed), and compare what they print.
 
 import { runInNewContext } from "node:vm";
-import type { HostBridge, LuaValue, Neighbor, StepResult, VMLimits } from "../engine/vm";
+import type { HostBridge, DroneValue, Neighbor, StepResult, VMLimits } from "../engine/vm";
 import { CompileError, compileProgram } from "./compile";
 import { Fn } from "./values";
 import { JsDroneVM, JsRuntime } from "./vm";
@@ -13,7 +13,7 @@ export const LIMITS: VMLimits = { instructionBudget: 10_000_000, budgetMode: "ab
 export interface TestHost extends HostBridge {
   logs: string[];
   moves: [number, number][];
-  broadcasts: [string, LuaValue][];
+  broadcasts: [string, DroneValue][];
   neighborList: Neighbor[];
   position: [number, number];
 }

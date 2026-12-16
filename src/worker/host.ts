@@ -7,7 +7,7 @@ import { hex32 } from "../engine/hash";
 import { World, type WorldCheckpoint } from "../engine/world";
 import { applyTestCase } from "../engine/testcase";
 import { verifySolution } from "../verify/verify";
-import type { LuaRuntime } from "../engine/vm";
+import type { DroneRuntime } from "../engine/vm";
 import type { PauseInfo } from "../engine/types";
 import type { StepMode } from "../engine/vm";
 import { type DebugAction, type FromWorker, type FromWorkerBody, fromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorker } from "./protocol";
@@ -17,7 +17,7 @@ export interface HostEnv {
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
-  createRuntime(kind: RuntimeKind): Promise<LuaRuntime>;
+  createRuntime(kind: RuntimeKind): Promise<DroneRuntime>;
 }
 
 /** Minimum ms between snapshots while running (about one animation frame). */

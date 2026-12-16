@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_VM_LIMITS } from "../engine/levels";
-import { MockLuaRuntime } from "../engine/mockvm";
+import { MockRuntime } from "../engine/mockvm";
 import type { Cell, LevelConfig } from "../engine/types";
 import { World } from "../engine/world";
 import { cellAt, GridRenderer, rowTop, type GridLayout } from "./renderer";
@@ -100,7 +100,7 @@ describe("GridRenderer hit-testing", () => {
       onError: "skip",
       maxTicks: 100,
     };
-    const runtime = new MockLuaRuntime({ idle: { step: () => {} } });
+    const runtime = new MockRuntime({ idle: { step: () => {} } });
     const world = new World({ level, seed: 1, runtime, source: "mock:idle" });
     const { canvas } = fakeCanvas(400, 300);
     const r = new GridRenderer(canvas);
@@ -130,7 +130,7 @@ describe("GridRenderer hit-testing", () => {
       onError: "skip",
       maxTicks: 100,
     };
-    const runtime = new MockLuaRuntime({ idle: { step: () => {} } });
+    const runtime = new MockRuntime({ idle: { step: () => {} } });
     const world = new World({ level, seed: 1, runtime, source: "mock:idle" });
     const r = new GridRenderer(fakeCanvas(400, 300).canvas);
     r.push(world.snapshot(), 0, 1);

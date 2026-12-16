@@ -9,7 +9,7 @@ import { codeSize, energyOf, type Scores } from "../engine/scoring";
 import { applyTestCase, type TestCase } from "../engine/testcase";
 import type { CrashReport, GoalState, LevelConfig, RunOutcome } from "../engine/types";
 import { World } from "../engine/world";
-import type { LuaRuntime } from "../engine/vm";
+import type { DroneRuntime } from "../engine/vm";
 
 export interface TestResult {
   /** The test case's name and label ("Test 2", "shuffled"). */
@@ -46,7 +46,7 @@ export interface VerifyOptions {
   level: LevelConfig;
   source: string;
   tests: TestCase[];
-  runtime: LuaRuntime;
+  runtime: DroneRuntime;
   /** Called after each test (for progress reporting). */
   onTest?: (r: TestResult, index: number) => void;
 }
@@ -92,7 +92,7 @@ export function describeRun(outcome: RunOutcome | null, goal: GoalState): string
   }
 }
 
-export function verifyTest(base: LevelConfig, source: string, test: TestCase, runtime: LuaRuntime): TestResult {
+export function verifyTest(base: LevelConfig, source: string, test: TestCase, runtime: DroneRuntime): TestResult {
   const { level, seed } = applyTestCase(base, test);
   const world = new World({ level, seed, runtime, source, chunkName: "drone" });
   try {

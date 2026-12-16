@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { hex32 } from "../engine/hash";
 import { gatherLevel } from "../engine/levels";
 import { MOCK_PROGRAMS } from "../engine/mockprograms";
-import { MockLuaRuntime } from "../engine/mockvm";
+import { MockRuntime } from "../engine/mockvm";
 import { World } from "../engine/world";
 import { levelById } from "../levels/index";
 import { createJsRuntime } from "./jsRuntime";
@@ -32,7 +32,7 @@ function env(kind: RuntimeKind) {
       const i = timers.findIndex((x) => x.id === h);
       if (i >= 0) timers.splice(i, 1);
     },
-    createRuntime: async () => (kind === "mock" ? new MockLuaRuntime(MOCK_PROGRAMS) : createJsRuntime()),
+    createRuntime: async () => (kind === "mock" ? new MockRuntime(MOCK_PROGRAMS) : createJsRuntime()),
   };
   const advance = (ms: number) => {
     const end = t + ms;
@@ -55,7 +55,7 @@ const lastSnap = (out: FromWorker[]) => out.filter((m): m is Snap => m.type === 
 const last = <T extends FromWorker["type"]>(out: FromWorker[], type: T) => out.filter((m) => m.type === type).at(-1) as Extract<FromWorker, { type: T }> | undefined;
 
 async function freshHash(kind: RuntimeKind, source: string, ticks: number): Promise<string> {
-  const runtime = kind === "mock" ? new MockLuaRuntime(MOCK_PROGRAMS) : createJsRuntime();
+  const runtime = kind === "mock" ? new MockRuntime(MOCK_PROGRAMS) : createJsRuntime();
   const w = new World({ level: level(), seed: 4, runtime, source });
   w.run(ticks);
   const h = hex32(w.hashState());

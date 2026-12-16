@@ -12,9 +12,9 @@ import { World } from "../../src/engine/world";
 import { JsRuntime } from "../../src/jsvm/vm";
 import { LEVELS } from "../../src/levels/index";
 import { planToJs } from "../../src/ui/planView";
-import type { LuaValue } from "../../src/engine/vm";
+import type { DroneValue } from "../../src/engine/vm";
 
-function level(plan: LuaValue): LevelConfig {
+function level(plan: DroneValue): LevelConfig {
   return {
     width: 4,
     height: 4,
@@ -55,7 +55,7 @@ function step() {
 }
 `;
 
-function roundTrip(plan: LuaValue, copy = planToJs(plan)): string {
+function roundTrip(plan: DroneValue, copy = planToJs(plan)): string {
   const source = `const COPY = ${copy};\n${COMPARE}`;
   const w = new World({ level: level(plan), seed: 1, runtime: new JsRuntime(), source, chunkName: "drone" });
   try {
@@ -77,7 +77,7 @@ describe("Copy as JS", () => {
   }
 
   it("awkward shapes: keywords and spaces in keys, escapes, floats, nesting, booleans", () => {
-    const plan: LuaValue = {
+    const plan: DroneValue = {
       end: true,
       "two words": "quote \" backslash \\ newline \n tab \t",
       list: [1, -2, 0.5, 1e21, 3.25],
