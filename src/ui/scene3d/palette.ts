@@ -40,7 +40,7 @@ export interface ScenePalette3D {
   crash2: string;
   spark: string;
   obstacle: string;
-  /** Coordinate axes beside the field: cell numbers and the x / y arrows (drawn faint). */
+  /** Coordinate axes beside the field: the x / y arrows and the "(0, 0)" label (drawn faint). */
   axis: string;
   /** Lit things glow (halos, glow pools, rim halo). */
   glow: boolean;

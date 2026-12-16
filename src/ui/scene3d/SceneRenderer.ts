@@ -7,9 +7,9 @@
 // shadows, tiles and markers are instanced. draw() renders only when something
 // changed or animates (glides, crash pulse, solved fireworks).
 //
-// Cell numbers lie on the floor outside the near (x) and left (y) edges, turned
-// to read upright from wherever the camera is, with an x / y arrow pair at the
-// origin corner (axes3d.ts); the default framing fits them.
+// An x / y arrow pair lies on the floor from just outside the origin corner,
+// with a small "(0, 0)" beside its start, turned to read upright from wherever
+// the camera is (axes3d.ts); the default framing fits them.
 
 import {
   AdditiveBlending,
@@ -164,7 +164,7 @@ export class SceneRenderer implements Renderer {
   private readonly tileIcons: InstancePool;
   /** Toy animals: automatic, or forced with ?animals=on|off. */
   animals: "auto" | "on" | "off" = animalsOverride();
-  /** Axis numbers and the x / y letters: glyphs lying on the floor (turned to the camera in layoutWorld). */
+  /** The "(0, 0)" label and the x / y letters: glyphs lying on the floor (turned to the camera in layoutWorld). */
   private readonly axisGlyphs: InstancePool;
   private readonly axisGlyphMat: ReturnType<typeof iconMaterial>;
   /** The x / y arrows on the floor. */
@@ -260,7 +260,7 @@ export class SceneRenderer implements Renderer {
     this.tileIcons = new InstancePool(this.world, flat(), iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS), { aIcon: 1, aColor: 4 }, 16, 2);
 
     this.axisGlyphMat = iconMaterial(axisAtlas(), AXIS_GLYPHS.length, 1);
-    this.axisGlyphs = new InstancePool(this.world, flat(), this.axisGlyphMat, { aIcon: 1, aColor: 4 }, 48, 11);
+    this.axisGlyphs = new InstancePool(this.world, flat(), this.axisGlyphMat, { aIcon: 1, aColor: 4 }, 8, 11);
     this.axisArrows = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide }));
     this.axisArrows.renderOrder = 11;
     this.axisArrows.frustumCulled = false;
@@ -488,16 +488,24 @@ export class SceneRenderer implements Renderer {
     return { px: ((p.x + 1) / 2) * this.size.w, py: ((1 - p.y) / 2) * this.size.h };
   }
 
-  /** The axis labels as last laid, projected to canvas-relative CSS px; null before the first frame. Read by tests. */
+  /** The origin label and the arrows as last laid, projected to canvas-relative CSS px; null before the first frame. Read by tests. */
   get drawnAxes(): DrawnAxes | null {
     const a = this.axes;
     if (!a) return null;
     this.camera.updateMatrixWorld();
-    const labels = a.labels.map((l) => {
-      const p = new Vector3(l.X, 0, l.Z).project(this.camera);
-      return { axis: l.axis, value: l.value, px: ((p.x + 1) / 2) * this.size.w, py: ((1 - p.y) / 2) * this.size.h };
-    });
-    return { step: a.step, x: a.x, y: a.y, labels };
+    const at = (X: number, Z: number) => {
+      const p = new Vector3(X, 0, Z).project(this.camera);
+      return { px: ((p.x + 1) / 2) * this.size.w, py: ((1 - p.y) / 2) * this.size.h };
+    };
+    const o = a.origin;
+    const c = at(o.X, o.Z);
+    const r = at(o.X + a.right[0] * o.hw, o.Z + a.right[1] * o.hw);
+    const u = at(o.X + a.up[0] * o.hh, o.Z + a.up[1] * o.hh);
+    const { origin, xTip, yTip } = a.arrows;
+    return {
+      origin: { ...c, w: 2 * Math.hypot(r.px - c.px, r.py - c.py), h: 2 * Math.hypot(u.px - c.px, u.py - c.py) },
+      arrows: { start: at(origin[0], origin[1]), x: at(xTip[0], xTip[1]), y: at(yTip[0], yTip[1]) },
+    };
   }
 
   /** CSS px per world unit (cell) at the current fit. */
@@ -590,7 +598,7 @@ export class SceneRenderer implements Renderer {
     }
     const vp = { width: W, height: H, insets: { top: this._insets.top + reserve, bottom: this._insets.bottom }, margin: 14 };
     let f = fitFrustum(pts, [0, 0, 0], this.home, vp);
-    // ... and the axes beside it, whose size is in screen px: refit until it settles (twice is plenty).
+    // ... and the arrows and origin label beside it, whose size is in screen px: refit until it settles (twice is plenty).
     for (let i = 0; i < 2; i++) {
       const a = axisLayout3d(fw, fh, Math.max(RIM, 4 / f.k), f.k, this.home);
       f = fitFrustum([...pts, ...a.extent.map(([x, z]): V3 => [x, 0, z])], [0, 0, 0], this.home, vp);
@@ -716,7 +724,7 @@ export class SceneRenderer implements Renderer {
     this.obstacles.setGeometry(this.blockGeom[lod]);
   }
 
-  /** The axis glyphs (turned to read upright from the camera) and the arrows, from a fresh layout. */
+  /** The axis glyphs ("(0, 0)" and the x / y letters, turned to read upright from the camera) and the arrows, from a fresh layout. */
   private layAxes(a: AxisLayout3D): void {
     this.axes = a;
     const [rx, rz] = a.right;

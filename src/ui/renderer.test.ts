@@ -65,6 +65,7 @@ function fakeCanvas(w: number, h: number): { canvas: HTMLCanvasElement; rects: n
     get(target, key) {
       if (key in target) return target[key as string];
       if (key === "fillRect") return (...a: number[]) => rects.push(a);
+      if (key === "measureText") return (t: string) => ({ width: t.length * 6 });
       return () => {};
     },
     set(target, key, value) {

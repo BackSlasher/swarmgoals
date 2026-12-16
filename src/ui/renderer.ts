@@ -10,11 +10,11 @@
 // palette (currentTheme().scene, src/ui/theme/): a dark field with a faint
 // grid, LEDs as glowing rounded squares, target tiles as dashed outlines in
 // their colour (solid once a matching drone holds them), a neon crash burst.
-// Cell numbers run along the near (x) and left (y) edges, with an x / y arrow
-// pair at the origin corner (src/ui/axes.ts); the board leaves room for them.
+// An x / y arrow pair starts just outside the origin corner, with a small
+// "(0, 0)" label under its start (src/ui/axes.ts); the board leaves room for them.
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
-import { axisTicks, type DrawnAxes, gutter2d, labelDigits, labelWidthPx, tickFontPx, tickStep } from "./axes";
+import { ARROW_GAP, ARROW_HEAD, axisFontPx, type DrawnAxes, gutter2d, LABEL_GAP, ORIGIN_LABEL } from "./axes";
 import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
 import { type CellRect, commRangeRect, type Highlight, type Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
@@ -77,7 +77,7 @@ export class GridRenderer implements Renderer {
   animals: "auto" | "on" | "off" = animalsOverride();
   /** The selected drone's comm range square as last drawn (cells), or null; read by tests. */
   drawnCommRange: CellRect | null = null;
-  /** The axis labels as last drawn, or null before the first frame; read by tests. */
+  /** The origin label and arrows as last drawn, or null before the first frame; read by tests. */
   drawnAxes: DrawnAxes | null = null;
 
   // layout (CSS pixels)
@@ -309,8 +309,8 @@ export class GridRenderer implements Renderer {
     const oob = !!s.crash?.some((c) => c.cells.some((p) => p.x < 0 || p.y < 0 || p.x >= s.width || p.y >= s.height));
     const m = oob ? 2 : 0;
     const availH = Math.max(40, cssH - this.insets.top - this.insets.bottom);
-    // The axes take a gutter left of and below the board; board and gutter are centred together.
-    const gut = gutter2d(labelDigits(s.width, s.height));
+    // The axes take a small gutter left of and below the board; board and gutter are centred together.
+    const gut = gutter2d();
     const cell = Math.max(2, Math.floor(Math.min((cssW - 16 - gut.left) / (s.width + m), (availH - 16 - gut.bottom) / (s.height + m))));
     this.cell = cell;
     this.ox = Math.floor((cssW - cell * s.width + gut.left) / 2);
@@ -504,73 +504,65 @@ export class GridRenderer implements Renderer {
   }
 
   /**
-   * Cell numbers under the near edge (x) and left of the left edge (y), every
-   * cell when they fit, else every 5th, 10th, ... (src/ui/axes.ts); outside
-   * them, an x arrow and a y arrow from a dot at the origin corner. Faint, in
-   * the theme's axis colour, so they never compete with what is on the field.
+   * An x arrow and a y arrow from a dot just outside the origin corner, along
+   * the near and left edges, and a small "(0, 0)" under the dot: off the
+   * field, so it never covers a drone or a tile. Faint, in the theme's axis
+   * colour, so they never compete with what is on the field.
    */
   private drawAxes(s: WorldSnapshot, rim: number, pal: ScenePalette): void {
-    const { ctx, cell, ox, oy } = this;
+    const { ctx, cell, ox } = this;
     const fonts = currentTheme().fonts;
-    const f = tickFontPx(cell);
-    const lw = labelWidthPx(labelDigits(s.width, s.height), f);
-    const step = Math.max(tickStep(cell, 0, lw, f), tickStep(0, cell, lw, f));
-    const xs = axisTicks(s.width, step);
-    const ys = axisTicks(s.height, step);
-    const bottom = oy + s.height * cell;
-    const xRow = bottom + rim + 3 + f / 2; // centre line of the x numbers
-    const yCol = ox - rim - 4; // right edge of the y numbers
-    const labels: DrawnAxes["labels"] = [];
-    ctx.font = `600 ${f}px ${fonts.ui}`;
-    ctx.fillStyle = withAlpha(pal.axis, 0.7);
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "center";
-    for (const x of xs) {
-      const px = ox + (x + 0.5) * cell;
-      ctx.fillText(String(x), px, xRow);
-      labels.push({ axis: "x", value: x, px, py: xRow });
-    }
-    ctx.textAlign = "right";
-    for (const y of ys) {
-      const py = this.rowTop(y) + cell / 2;
-      ctx.fillText(String(y), yCol, py);
-      labels.push({ axis: "y", value: y, px: yCol - lw / 2, py });
-    }
-    this.drawnAxes = { step, x: xs, y: ys, labels };
-
-    // the arrows: an L outside the numbers, from the origin corner towards +x and +y
-    const ax = yCol - lw - 8;
-    const ay = xRow + f / 2 + 8;
+    const f = axisFontPx(cell);
+    const bottom = this.oy + s.height * cell;
+    const ax = ox - rim - ARROW_GAP; // the arrows' start
+    const ay = bottom + rim + ARROW_GAP;
     const lx = Math.min(cell * s.width, Math.max(36, Math.min(80, cell * 2.5)));
     const ly = Math.min(cell * s.height, Math.max(36, Math.min(80, cell * 2.5)));
-    const head = 5;
+    const head = ARROW_HEAD;
+    const xTip = ox + lx;
+    const yTip = bottom - ly;
     ctx.strokeStyle = ctx.fillStyle = withAlpha(pal.axis, 0.8);
     ctx.lineWidth = 1.5;
     ctx.lineCap = "round";
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.moveTo(ax, ay);
-    ctx.lineTo(ox + lx - head, ay);
+    ctx.lineTo(xTip - head, ay);
     ctx.moveTo(ax, ay);
-    ctx.lineTo(ax, bottom - ly + head);
+    ctx.lineTo(ax, yTip + head);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(ax, ay, 2, 0, Math.PI * 2);
-    ctx.moveTo(ox + lx, ay);
-    ctx.lineTo(ox + lx - head * 1.6, ay - head);
-    ctx.lineTo(ox + lx - head * 1.6, ay + head);
+    ctx.moveTo(xTip, ay);
+    ctx.lineTo(xTip - head * 1.6, ay - head);
+    ctx.lineTo(xTip - head * 1.6, ay + head);
     ctx.closePath();
-    ctx.moveTo(ax, bottom - ly);
-    ctx.lineTo(ax - head, bottom - ly + head * 1.6);
-    ctx.lineTo(ax + head, bottom - ly + head * 1.6);
+    ctx.moveTo(ax, yTip);
+    ctx.lineTo(ax - head, yTip + head * 1.6);
+    ctx.lineTo(ax + head, yTip + head * 1.6);
     ctx.closePath();
     ctx.fill();
     ctx.font = `italic 700 ${f + 2}px ${fonts.display}`;
     ctx.textAlign = "left";
-    ctx.fillText("x", ox + lx + 4, ay - 1);
+    ctx.textBaseline = "middle";
+    ctx.fillText("x", xTip + 4, ay - 1);
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.fillText("y", ax, bottom - ly - 2);
+    ctx.fillText("y", ax, yTip - 2);
+
+    // "(0, 0)" under the arrows' start, its "(" just left of the dot
+    ctx.font = `600 ${f}px ${fonts.ui}`;
+    ctx.fillStyle = withAlpha(pal.axis, 0.7);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const lx0 = ax - 3;
+    const ly0 = ay + LABEL_GAP;
+    ctx.fillText(ORIGIN_LABEL, lx0, ly0);
+    const w = ctx.measureText(ORIGIN_LABEL).width;
+    this.drawnAxes = {
+      origin: { px: lx0 + w / 2, py: ly0 + f / 2, w, h: f },
+      arrows: { start: { px: ax, py: ay }, x: { px: xTip, py: ay }, y: { px: ax, py: yTip } },
+    };
   }
 
   /** The selected (live) drone's comm range: a very light fill and a soft outline, following its glide. */

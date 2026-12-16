@@ -21,7 +21,7 @@ export function digitAtlas(): CanvasTexture {
   return glyphAtlas("0123456789", () => `800 ${Math.round(128 * 0.98)}px ${FONT_STACK}`, 0.96);
 }
 
-/** The axis glyphs (AXIS_GLYPHS: 0-9, then an italic x and y) side by side, white on transparent, lighter than the drone ids. */
+/** The axis glyphs (AXIS_GLYPHS: an italic x and y, then the characters of "(0, 0)") side by side, white on transparent, lighter than the drone ids. */
 export function axisAtlas(): CanvasTexture {
   return glyphAtlas(AXIS_GLYPHS, (ch) => `${/[xy]/.test(ch) ? "italic 700" : "600"} ${Math.round(128 * 0.78)}px ${FONT_STACK}`, 0.9);
 }
