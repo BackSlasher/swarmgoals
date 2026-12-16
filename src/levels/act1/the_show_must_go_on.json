@@ -1,0 +1,190 @@
+{
+  "id": "the-show-must-go-on",
+  "act": 1,
+  "order": 10,
+  "title": "The show must go on",
+  "client": "Crown Regatta Committee",
+  "briefing": "The Crown Regatta Committee wants an arch of light over the finish line, held for three press photographs: eight pixels, blue at the feet, gold on the shoulders, white at the top. The forecast is \"lively\". We are sending eleven drones for an eight-pixel arch, because our insurer has read the forecast too: three spares wait, dark, in the bays at the left end of the pad. As on every job now, the pad order changes between tests.\n\nNew on this job: some of them won't finish the show. Shortly after each photograph, something in the lights will stop working, one drone after the first photograph and two after the second. It will not tell you first. A drone that fails simply drops out: no wreck, no goodbye, no more radio. The photographers will wait while you close the gap, but not past tick 150.",
+  "goal": "Hold the arch for three photographs, one after the other: every pixel filled by a drone showing its colour, every other drone dark, held for at least 10 ticks. A few ticks after the first photograph one drone fails, and after the second two do; the show goes on without them, so close the gaps before the next photograph. Once the third photograph has been held for 10 ticks the show is done. All by tick 150.",
+  "nudges": [
+    "A drone that fails just goes quiet, so listen for the silence. Every drone broadcasts the slot it owns, every tick: a heartbeat. If you're in place and nobody in range says they own the next slot, its owner has gone (failed, or moved up itself), so take that slot over: `slot += 1`, and fly there. The hole moves left one drone at a time until a spare steps up from the bays. Only the drone just behind a hole ever moves into it, so no two drones want the same cell.",
+    "Every tick: `broadcast(\"slot\", slot)`. The next slot is owned if `neighbors().some((n) => (n.data.slot ?? null) === slot + 1)`; a drone that hasn't said anything yet reads as null. Only check when you're in place and `slot + 1 < chain.length`, and not on the first two ticks: a broadcast arrives a tick late, so on tick 1 nobody has heard anyone, and every drone would move up at once.",
+    "In code, after `inPlace`: `if (t > 2 && inPlace && slot + 1 < chain.length) { const owned = neighbors().some((n) => (n.data.slot ?? null) === slot + 1); if (!owned) slot += 1; }` and then `broadcast(\"slot\", slot);`. Neighbouring slots are never more than three cells apart, so you always hear the next slot's owner, even while it is on its way there. For less energy: closing ranks moves every drone between the hole and the bays. A spare could fly straight to the hole instead, but the news has to be passed along to the bays, and two spares mustn't both answer."
+  ],
+  "hints": [
+    "plan().chain: the three spare bays and then the eight pixels, left to right, as {x, y, r, g, b}; the bays are black. Pad column 2 is slot 0, so pos().x - 2 is your starting slot.",
+    "A drone that fails vanishes at once: it leaves no wreck, so its cell is free to fly into; it broadcasts nothing more, and it is no longer in anyone's neighbors().",
+    "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]. Say it again every tick you want it heard.",
+    "Radio range is 3: neighbors() lists drones within three cells of you.",
+    "During a photograph every drone that isn't in the arch must be dark: the spares in their bays, and anyone on the way to a new slot."
+  ],
+  "starter": "the_show_must_go_on.js",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "the right end, then both ends",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 12, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 4, "y": 0}, {"x": 2, "y": 0}, {"x": 8, "y": 0}, {"x": 3, "y": 0}, {"x": 6, "y": 0}, {"x": 7, "y": 0}, {"x": 11, "y": 0}, {"x": 9, "y": 0}]
+      },
+      "failures": [
+        {
+          "afterCheckpoint": 1,
+          "delay": 3,
+          "cells": [{"x": 12, "y": 3}],
+          "cause": "battery failure"
+        },
+        {
+          "afterCheckpoint": 2,
+          "delay": 3,
+          "cells": [{"x": 12, "y": 3}, {"x": 5, "y": 3}],
+          "cause": "caught by a gust"
+        }
+      ]
+    },
+    {
+      "name": "Test 2",
+      "label": "the top of the arch",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 9, "y": 0}, {"x": 6, "y": 0}, {"x": 4, "y": 0}, {"x": 8, "y": 0}, {"x": 12, "y": 0}, {"x": 5, "y": 0}, {"x": 10, "y": 0}, {"x": 2, "y": 0}, {"x": 7, "y": 0}, {"x": 3, "y": 0}, {"x": 11, "y": 0}]
+      },
+      "failures": [
+        {
+          "afterCheckpoint": 1,
+          "delay": 3,
+          "cells": [{"x": 8, "y": 7}],
+          "cause": "battery failure"
+        },
+        {
+          "afterCheckpoint": 2,
+          "delay": 3,
+          "cells": [{"x": 9, "y": 7}, {"x": 7, "y": 6}],
+          "cause": "spray in the electronics"
+        }
+      ]
+    },
+    {
+      "name": "Test 3",
+      "label": "two neighbours at once",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 10, "y": 0}, {"x": 7, "y": 0}, {"x": 11, "y": 0}, {"x": 8, "y": 0}, {"x": 6, "y": 0}, {"x": 3, "y": 0}, {"x": 9, "y": 0}, {"x": 2, "y": 0}, {"x": 5, "y": 0}, {"x": 12, "y": 0}, {"x": 4, "y": 0}]
+      },
+      "failures": [
+        {
+          "afterCheckpoint": 1,
+          "delay": 3,
+          "cells": [{"x": 6, "y": 5}],
+          "cause": "rotor fault"
+        },
+        {
+          "afterCheckpoint": 2,
+          "delay": 3,
+          "cells": [{"x": 10, "y": 6}, {"x": 11, "y": 5}],
+          "cause": "caught by a gust"
+        }
+      ]
+    },
+    {
+      "name": "Test 4",
+      "label": "the same pixel twice",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 8, "y": 0}, {"x": 12, "y": 0}, {"x": 11, "y": 0}, {"x": 4, "y": 0}, {"x": 2, "y": 0}, {"x": 9, "y": 0}, {"x": 7, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 6, "y": 0}, {"x": 3, "y": 0}]
+      },
+      "failures": [
+        {
+          "afterCheckpoint": 1,
+          "delay": 3,
+          "cells": [{"x": 9, "y": 7}],
+          "cause": "battery failure"
+        },
+        {
+          "afterCheckpoint": 2,
+          "delay": 3,
+          "cells": [{"x": 9, "y": 7}, {"x": 5, "y": 3}],
+          "cause": "battery failure"
+        }
+      ]
+    },
+    {
+      "name": "Test 5",
+      "label": "anyone, then the leftmost pixel and a spare",
+      "seed": 5,
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 12, "y": 0}, {"x": 4, "y": 0}, {"x": 3, "y": 0}, {"x": 8, "y": 0}, {"x": 9, "y": 0}, {"x": 10, "y": 0}, {"x": 11, "y": 0}, {"x": 5, "y": 0}, {"x": 2, "y": 0}, {"x": 7, "y": 0}, {"x": 6, "y": 0}]
+      },
+      "failures": [
+        {"afterCheckpoint": 1, "delay": 3, "randomLit": 1, "cause": "caught by a gust"},
+        {
+          "afterCheckpoint": 2,
+          "delay": 3,
+          "cells": [{"x": 5, "y": 3}, {"x": 4, "y": 0}],
+          "cause": "spray in the electronics"
+        }
+      ]
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, arch and numbers await designer review."},
+  "config": {
+    "name": "The show must go on",
+    "width": 16,
+    "height": 10,
+    "droneCount": 11,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [{"x": 12, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 4, "y": 0}, {"x": 2, "y": 0}, {"x": 8, "y": 0}, {"x": 3, "y": 0}, {"x": 6, "y": 0}, {"x": 7, "y": 0}, {"x": 11, "y": 0}, {"x": 9, "y": 0}]
+    },
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 150,
+    "goal": {
+      "predicate": {
+        "type": "sequence",
+        "keyframes": [
+          {
+            "label": "First photograph",
+            "predicate": {
+              "type": "picture",
+              "cells": [{"x": 5, "y": 3, "color": [60, 110, 255]}, {"x": 6, "y": 5, "color": [120, 190, 255]}, {"x": 7, "y": 6, "color": [255, 200, 60]}, {"x": 8, "y": 7, "color": [255, 250, 235]}, {"x": 9, "y": 7, "color": [255, 250, 235]}, {"x": 10, "y": 6, "color": [255, 200, 60]}, {"x": 11, "y": 5, "color": [120, 190, 255]}, {"x": 12, "y": 3, "color": [60, 110, 255]}]
+            }
+          },
+          {
+            "label": "Second photograph",
+            "predicate": {
+              "type": "picture",
+              "cells": [{"x": 5, "y": 3, "color": [60, 110, 255]}, {"x": 6, "y": 5, "color": [120, 190, 255]}, {"x": 7, "y": 6, "color": [255, 200, 60]}, {"x": 8, "y": 7, "color": [255, 250, 235]}, {"x": 9, "y": 7, "color": [255, 250, 235]}, {"x": 10, "y": 6, "color": [255, 200, 60]}, {"x": 11, "y": 5, "color": [120, 190, 255]}, {"x": 12, "y": 3, "color": [60, 110, 255]}]
+            }
+          },
+          {
+            "label": "Third photograph",
+            "predicate": {
+              "type": "picture",
+              "cells": [{"x": 5, "y": 3, "color": [60, 110, 255]}, {"x": 6, "y": 5, "color": [120, 190, 255]}, {"x": 7, "y": 6, "color": [255, 200, 60]}, {"x": 8, "y": 7, "color": [255, 250, 235]}, {"x": 9, "y": 7, "color": [255, 250, 235]}, {"x": 10, "y": 6, "color": [255, 200, 60]}, {"x": 11, "y": 5, "color": [120, 190, 255]}, {"x": 12, "y": 3, "color": [60, 110, 255]}]
+            }
+          }
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": {
+      "chain": [
+        {"x": 2, "y": 0, "r": 0, "g": 0, "b": 0},
+        {"x": 3, "y": 0, "r": 0, "g": 0, "b": 0},
+        {"x": 4, "y": 0, "r": 0, "g": 0, "b": 0},
+        {"x": 5, "y": 3, "r": 60, "g": 110, "b": 255},
+        {"x": 6, "y": 5, "r": 120, "g": 190, "b": 255},
+        {"x": 7, "y": 6, "r": 255, "g": 200, "b": 60},
+        {"x": 8, "y": 7, "r": 255, "g": 250, "b": 235},
+        {"x": 9, "y": 7, "r": 255, "g": 250, "b": 235},
+        {"x": 10, "y": 6, "r": 255, "g": 200, "b": 60},
+        {"x": 11, "y": 5, "r": 120, "g": 190, "b": 255},
+        {"x": 12, "y": 3, "r": 60, "g": 110, "b": 255}
+      ]
+    }
+  }
+}

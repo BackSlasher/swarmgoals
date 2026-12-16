@@ -142,6 +142,24 @@ describe("hint stages", () => {
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 
+  it("The show must go on: the starter ignores the failures; the last nudge's code, pasted over the TODOs, solves it", () => {
+    const l = levelById("the-show-must-go-on")!;
+    const base = run("the-show-must-go-on", (s) => s);
+    expect(base.tests.every((t) => t.outcome?.kind === "timeout" && t.checkpoint === 1)).toBe(true);
+    const last = l.nudges!.at(-1)!;
+    const code = last.match(/`(if \(t > 2[^`]*)`/)![1]!;
+    const say = last.match(/`(broadcast\("slot", slot\);)`/)![1]!;
+    const TODOS = `  // TODO: if I'm in place and there is a next slot (slot + 1 < chain.length),
+  // but no neighbour says it owns slot + 1, its owner has gone: slot += 1
+  // TODO: tell the neighbours which slot I own, every tick: broadcast("slot", slot)
+`;
+    const r = run("the-show-must-go-on", (s) => patch(s, TODOS, `  ${code}\n  ${say}\n`));
+    expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+    // the second nudge's warning: checking from tick 1 moves the whole line up at once
+    const eager = run("the-show-must-go-on", (s) => patch(s, TODOS, `  ${code.replace("t > 2 && ", "")}\n  ${say}\n`));
+    expect(firstFailure(eager)).toBe("crash");
+  });
+
   // Encore: the nudges' code, phase by phase, on the real starter.
   const GOSSIP = `  for (const n of neighbors()) {
     const theirs = n.data.roster ?? null;

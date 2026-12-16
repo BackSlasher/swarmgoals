@@ -30,7 +30,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "centre-stage", "wake-up-call", "encore"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -202,6 +202,7 @@ describe("Act 1 on the JS runtime", () => {
       "count-off": { codeSize: 203, ticks: 33, drones: 12, energy: 353 },
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
+      "the-show-must-go-on": { codeSize: 241, ticks: 63, drones: 11, energy: 493 },
       dibs: { codeSize: 224, ticks: 42, drones: 8, energy: 61 },
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
@@ -421,6 +422,84 @@ describe("Act 1 on the JS runtime", () => {
       }
       // The starter counts off from the left and waits for an r that never comes: nothing moves.
       expect(verify(l, l.starterCode).tests.every((t) => t.moves === 0)).toBe(true);
+    });
+  });
+
+  describe("The show must go on", () => {
+    const l = levelById("the-show-must-go-on")!;
+    const decoy = (name: string) => read(`decoys/the-show-must-go-on/${name}.js`);
+    type Slot = { x: number; y: number; r: number; g: number; b: number };
+    const chain = (l.config.plan as unknown as { chain: Slot[] }).chain;
+
+    it("eleven drones for eight pixels: the chain is three dark bays on the pad, then the arch, three photographs of it", () => {
+      expect(l.config.droneCount).toBe(11);
+      expect(chain.length).toBe(11);
+      expect(chain.slice(0, 3)).toEqual([2, 3, 4].map((x) => ({ x, y: 0, r: 0, g: 0, b: 0 })));
+      // slot k is above pad column k + 2, and neighbouring slots are within radio range
+      expect(chain.map((c) => c.x)).toEqual(Array.from({ length: 11 }, (_, k) => k + 2));
+      for (let k = 1; k < chain.length; k++) expect(Math.max(Math.abs(chain[k]!.x - chain[k - 1]!.x), Math.abs(chain[k]!.y - chain[k - 1]!.y))).toBeLessThanOrEqual(l.config.comm.range);
+      const kfs = keyframesOf(l.config.goal!);
+      expect(kfs.map((k) => k.label)).toEqual(["First photograph", "Second photograph", "Third photograph"]);
+      for (const k of kfs) {
+        const cells = (k.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
+        expect(cells.map((c) => ({ x: c.x, y: c.y, r: c.color![0], g: c.color![1], b: c.color![2] }))).toEqual(chain.slice(3));
+      }
+    });
+
+    it("every test shuffles the pad, takes one drone after the first photograph and two after the second", () => {
+      const pads = l.tests.map((t) => {
+        const s = applyTestCase(l.config, t).level.spawn;
+        return s.mode === "fixed" ? s.cells.map((c) => `${c.x},${c.y}`).join(" ") : "";
+      });
+      expect(new Set(pads).size).toBe(l.tests.length);
+      for (const t of l.tests) {
+        const f = applyTestCase(l.config, t).level.failures!;
+        expect(f.map((x) => [x.afterCheckpoint, x.delay]), t.name).toEqual([[1, 3], [2, 3]]);
+        expect(f.map((x) => x.cells?.length ?? x.randomLit), t.name).toEqual([1, 2]);
+      }
+      // the failures come before the next photograph could be taken (delay < hold)
+      expect(3).toBeLessThan(l.config.goal!.holdTicks);
+    });
+
+    it("the reference closes ranks with room to spare; ignoring the failures never gets the second photograph", () => {
+      const r = verify(l, solutionFor(l));
+      for (const t of r.tests) {
+        expect(t.lost, t.name).toBe(3);
+        expect(t.ticks, t.name).toBeLessThanOrEqual(l.config.maxTicks * 0.6);
+      }
+      for (const src of [l.starterCode, decoy("ignore-failures")]) {
+        const s = verify(l, src);
+        for (const t of s.tests) expect(t, t.name).toMatchObject({ checkpoint: 1, outcome: { kind: "timeout" } });
+      }
+    });
+
+    it("the naive repairs crash on every test", () => {
+      for (const name of ["crash-fill-from-both-sides", "crash-judge-by-position", "crash-listen-before-anyone-speaks"]) {
+        expect(verify(l, decoy(name)).tests.map((t) => t.outcome?.kind), name).toEqual(l.tests.map(() => "crash"));
+      }
+      // filling from both sides: in the first test, the hole's two neighbours meet in it
+      const both = verify(l, decoy("crash-fill-from-both-sides")).tests[0]!.outcome;
+      expect(both?.kind === "crash" && both.crashes[0]!.reason).toBe("contest");
+    });
+
+    it("the chain holds whoever fails and whenever: 60 more failure patterns, spares included, never crash", () => {
+      const ids = (seed: number) => {
+        const rng = Xoshiro128ss.fromSeed(seed);
+        const a = Array.from({ length: 11 }, (_, i) => i);
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = rng.nextInt(i + 1);
+          [a[i], a[j]] = [a[j]!, a[i]!];
+        }
+        return a;
+      };
+      const tests: TestCase[] = Array.from({ length: 60 }, (_, k) => {
+        const pad = ids(1000 + k).map((i) => ({ x: i + 2, y: 0 }));
+        const who = ids(2000 + k);
+        const failures = k % 2 ? [{ afterCheckpoint: 1, delay: 1 + (k % 7), drones: [who[0]!] }, { afterCheckpoint: 2, delay: 1 + (k % 5), drones: [who[1]!, who[2]!] }] : [{ afterCheckpoint: 1, delay: 3, randomLit: 1 }, { afterCheckpoint: 2, delay: 3, randomLit: 2 }];
+        return { name: `S${k}`, seed: k + 1, spawn: { mode: "fixed" as const, cells: pad }, failures };
+      });
+      const r = verifySolution({ level: l.config, source: solutionFor(l), tests, runtime: createJsRuntime() });
+      expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
     });
   });
 
