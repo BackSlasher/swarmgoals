@@ -3,6 +3,8 @@
 //   points to it with a link;
 // - First light and Crossing paths (with animals) show plan() as a table in the narrow right column;
 // - On the beat's nested plan renders as tables under their paths (indices from 0);
+//   each frame's table shows all its rows (its path and header stick while it scrolls by), in
+//   exactly one plan block, also after a Submit and after switching levels;
 // - hovering a row highlights its cell and drone on the field, in 3D and in 2D;
 // - hovering a drone or a tile on the field marks the matching row;
 // - Copy as JS puts a JavaScript literal on the clipboard (that it equals plan() is a unit test:
@@ -64,6 +66,106 @@ test.describe("plan panel", () => {
     await expect(plan.locator(".lp-plan-kv th")).toHaveText(["hold"]);
     await expect(plan.locator(".lp-plan-animal")).toHaveCount(0);
     await shot("plan-panel-1-4-nested", { locator: page.locator("#side") });
+  });
+
+  for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+    test(`On the beat at ${size.width}x${size.height}: one plan block, every frame's table with every row reachable, also after a Submit`, async ({ page, openApp, shot }) => {
+      await page.setViewportSize(size);
+      const plan = await open(page, openApp, "on-the-beat", "2d");
+      const check = async (label) => {
+        await expect(page.locator(".lp-plan"), `${label}: one plan block in the page`).toHaveCount(1);
+        const tables = plan.locator(".lp-plan-table");
+        await expect(tables, `${label}: a table per frame`).toHaveCount(3);
+        await expect(plan.locator(".lp-plan-sub-table > .lp-plan-key")).toHaveText(["plan().frames[0]", "plan().frames[1]", "plan().frames[2]"]);
+        // every row, scrolled into view in the plan's scroller, is fully visible below its frame's path and header
+        const rows = await plan.evaluate((p) => {
+          const s = p.querySelector(".lp-plan-scroll");
+          const out = [];
+          for (const t of p.querySelectorAll(".lp-plan-table")) {
+            const key = t.closest(".lp-plan-sub").querySelector(".lp-plan-key");
+            for (const tr of t.querySelectorAll("tbody tr")) {
+              tr.scrollIntoView({ block: "center" });
+              const r = tr.getBoundingClientRect(), v = s.getBoundingClientRect();
+              const head = t.querySelector("thead th").getBoundingClientRect();
+              out.push({ h: r.height, inside: r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5, belowHead: r.top >= head.bottom - 0.5 && head.top >= key.getBoundingClientRect().bottom - 0.5 });
+            }
+          }
+          s.scrollTop = 0;
+          return out;
+        });
+        expect(rows, `${label}: 10 rows a frame`).toHaveLength(30);
+        for (const [i, r] of rows.entries()) {
+          expect(r.h, `${label}: row ${i} has height`).toBeGreaterThan(10);
+          expect(r.inside, `${label}: row ${i} scrolls into view`).toBe(true);
+          expect(r.belowHead, `${label}: row ${i} is not under its path or header`).toBe(true);
+        }
+        // the scroller is a real area of the tab, not squeezed to its minimum
+        const sh = await plan.locator(".lp-plan-scroll").evaluate((e) => e.clientHeight);
+        expect(sh).toBeGreaterThan(120);
+      };
+      await check("fresh");
+      await shot(`plantab-on-the-beat-${size.width}x${size.height}`, { locator: page.locator("#dock") });
+      // a Submit (reaching the goal) used to mount a second, empty plan block that squeezed the first to its header
+      const { readFile } = await import("node:fs/promises");
+      const solution = await readFile("/harness/solutions/on_the_beat.js", "utf8");
+      await page.evaluate((c) => {
+        window.swarm.editor.setCode(c);
+        window.swarm.load();
+        const s = document.querySelector("#speed");
+        s.value = "100";
+        s.dispatchEvent(new Event("input"));
+      }, solution);
+      await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
+      await page.locator("#run").click();
+      await expect(page.locator('#results [data-role="verdict"]')).toContainText("Solved", { timeout: 40_000 });
+      await page.getByRole("tab", { name: "Plan" }).click();
+      await check("after Submit");
+      // scrolled to the last frame, its path and header stay on top of its rows
+      await plan.locator(".lp-plan-table").nth(2).locator("tbody tr").nth(5).evaluate((e) => e.scrollIntoView({ block: "end" }));
+      await shot(`plantab-on-the-beat-${size.width}x${size.height}-after-submit-scrolled`, { locator: page.locator("#dock") });
+    });
+  }
+
+  test("switching levels flat, nested, flat never leaves stale or duplicate plan blocks", async ({ page, openApp }) => {
+    await open(page, openApp, "first-light", "3d");
+    const plan = page.locator('#panel-plan [data-role="plan"]');
+    const go = async (levelId) => {
+      await page.evaluate((id) => window.swarm.navigate({ mode: "campaign", levelId: id, test: null }), levelId);
+      await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
+      await page.getByRole("tab", { name: "Plan" }).click();
+    };
+    const flat = async (rows) => {
+      await expect(page.locator(".lp-plan")).toHaveCount(1);
+      await expect(plan.locator(".lp-plan-table")).toHaveCount(1);
+      await expect(plan.locator(".lp-plan-key")).toHaveCount(0);
+      await expect(plan.locator("tbody tr")).toHaveCount(rows);
+      // the flat look: the header sticks at the very top of the scroller
+      await expect(plan.locator("thead th").first()).toHaveCSS("position", "sticky");
+      await expect(plan.locator("thead th").first()).toHaveCSS("top", "0px");
+    };
+    const nested = async () => {
+      await expect(page.locator(".lp-plan")).toHaveCount(1);
+      await expect(plan.locator(".lp-plan-table")).toHaveCount(3);
+      await expect(plan.locator("tbody tr")).toHaveCount(30);
+    };
+    await flat(8);
+    await go("on-the-beat");
+    await nested();
+    await go("first-light");
+    await flat(8);
+    await go("crossing-paths");
+    await flat(12);
+    await go("on-the-beat");
+    await nested();
+    await go("crossing-paths");
+    await flat(12);
+    // a level without a plan hides the block (still one, no leftovers), and a plan comes back cleanly
+    await page.evaluate(() => window.swarm.navigate({ mode: "sandbox", premade: "gather-20" }));
+    await expect.poll(() => page.evaluate(() => window.swarm.ctx?.kind)).toBe("premade");
+    await expect(page.locator(".lp-plan")).toHaveCount(1);
+    await expect(page.locator(".lp-plan")).toBeHidden();
+    await go("on-the-beat");
+    await nested();
   });
 
   for (const mode of ["3d", "2d"]) {

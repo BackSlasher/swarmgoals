@@ -747,20 +747,6 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
     renderTests();
   }
   levelPanel.setProgress(progress.all());
-
-/** The Plan tab: plan() as tables, hover linked to the field (hidden when the level has no plan). */
-const planPanel = new PlanPanel({
-  onHover: (hl) => (renderer.highlight = hl),
-  copy: async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-});
-$("planPanel").append(planPanel.el);
   renderWhere();
   // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
   if (job.level !== puzzle()) return;

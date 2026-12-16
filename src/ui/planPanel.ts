@@ -207,7 +207,9 @@ export class PlanPanel {
             continue;
           }
           kv = null;
-          out.append(el("div", "lp-plan-sub", el("div", "lp-plan-key", code(e.node.path)), this.node(e.node, src, false)));
+          // a table's path sticks above its sticky header while the table scrolls by (which frame is this?)
+          const cls = e.node.kind === "records" ? "lp-plan-sub lp-plan-sub-table" : "lp-plan-sub";
+          out.append(el("div", cls, el("div", "lp-plan-key", code(e.node.path)), this.node(e.node, src, false)));
         }
         if (n.truncated) out.append(el("div", "lp-plan-more", `… ${n.truncated} more (Copy as JS has everything)`));
         return out;
