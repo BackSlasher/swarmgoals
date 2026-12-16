@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bench": "bun bench/tick.ts",
-    "smoke": "scripts/browser-smoke.sh"
+    "smoke": "scripts/browser-smoke.sh",
+    "fuzz:jsvm": "vitest run --config bench/vitest.config.ts bench/jsvm-fuzz.run.ts --silent=false"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
