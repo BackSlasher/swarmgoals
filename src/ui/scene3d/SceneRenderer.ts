@@ -64,7 +64,6 @@ import {
   decalMaterial,
   fieldMaterial,
   flatInstancedMaterial,
-  groundMaterial,
   iconMaterial,
   radialMaterial,
   rangeMaterial,
@@ -85,8 +84,12 @@ const SLAB = 0.45; // field slab thickness
 const RIM = 0.14; // rim bar width
 const GROUND_Y = -SLAB - 0.25;
 
-/** Sky band above the field, CSS px. */
-export function skyReserve(viewH: number): number {
+/**
+ * Room left above the field in the default framing, CSS px: there the far
+ * fairground, the horizon and the sky show (scenery.ts). It is only framing:
+ * zoomed in or panned, the field may use it.
+ */
+function frameHeadroom(viewH: number): number {
   return Math.round(Math.min(150, Math.max(56, viewH * 0.15)));
 }
 
@@ -103,9 +106,9 @@ export interface FrameStats {
 export class SceneRenderer implements Renderer {
   private readonly gl: WebGLRenderer;
   private readonly scene = new Scene();
+  /** The fairground around the field, drawn first in its own pass (the field always draws over it). */
   private readonly bgScene = new Scene();
   private readonly camera = new OrthographicCamera();
-  private readonly bgCamera = new OrthographicCamera(0, 1, 0, -1, -10, 10);
   /** The default view; the player orbits, pans and zooms away from it. */
   private readonly home = cameraBasis();
   /** The live camera's axes, orbit target and frustum (read back from the camera; picking uses them). */
@@ -134,9 +137,9 @@ export class SceneRenderer implements Renderer {
   private readonly rimBars: Mesh[] = [];
   private readonly rimGlowMat = rimGlowMaterial();
   private readonly rimGlow: Mesh;
-  private readonly groundMat = groundMaterial();
-  private readonly ground: Mesh;
-  private readonly scenery = new Scenery();
+  private readonly scenery = new Scenery(GROUND_Y);
+  /** Scenery clock: advances by rendered frames only (it rests when the scene is idle). */
+  private lastFrame = 0;
   private readonly solvedMat: ReturnType<typeof decalMaterial>;
   private readonly solved: Mesh;
   /** The selected drone's comm range: one flat square on the floor, under the tiles. */
@@ -213,10 +216,7 @@ export class SceneRenderer implements Renderer {
     }
     this.rimGlow = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.rimGlowMat);
     this.rimGlow.renderOrder = 1;
-    this.ground = new Mesh(new BufferGeometry(), this.groundMat);
-    this.ground.geometry.setAttribute("position", new BufferAttribute(new Float32Array(12), 3));
-    this.ground.geometry.setIndex([0, 2, 1, 1, 2, 3]);
-    this.world.add(this.ground, this.slab, this.field, this.rimGlow);
+    this.world.add(this.slab, this.field, this.rimGlow);
 
     const flat = () => new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.tiles = new InstancePool(this.world, flat(), tileMaterial(), { aColor: 3, aFilled: 1 }, 64, 2);
@@ -445,8 +445,7 @@ export class SceneRenderer implements Renderer {
       setVec(u.uRim!, p.fieldEdge);
       setVec(u.uRimNear!, p.rimNear);
     }
-    setVec(this.groundMat.uniforms.uGround!, p.ground);
-    setVec(this.groundMat.uniforms.uHorizon!, p.skyMid);
+    this.scenery.setPalette(p);
     setVec(this.solvedMat.uniforms.uColor!, p.solved);
     setVec(this.rangeMat.uniforms.uColor!, p.commRange);
     (this.links.material as LineBasicMaterial).color.setRGB(...rgb01(p.link));
@@ -543,12 +542,29 @@ export class SceneRenderer implements Renderer {
       this.solved.visible = solvedT !== null;
       if (solvedT !== null) this.solvedMat.uniforms.uAlpha!.value = Math.min(1, solvedT / 450) * (0.85 + 0.15 * Math.sin(solvedT / 260));
       this.rimGlowMat.uniforms.uStrength!.value = this.palette.glow ? 1 : 0;
-      this.scenery.fireworks(solvedT);
+      const { w, h } = this.size;
+      this.scenery.fireworks(solvedT, (px, py) => screenRay(px, py, this.target, this.basis, this.frustum), w, h, this.frustum.k);
     }
+    this.scenery.tick(this.lastFrame ? Math.min(50, Math.max(0, now - this.lastFrame)) : 0);
+    this.lastFrame = now;
     this.world.visible = !!s;
+    this.bgScene.visible = !!s;
     this.gl.clear();
-    this.gl.render(this.bgScene, this.bgCamera);
-    this.gl.clearDepth();
+    if (s) {
+      // the fairground in its own depth range, then the field over it
+      const cam = this.camera;
+      const [near, far] = [cam.near, cam.far];
+      const p = cam.position;
+      const r = this.scenery.depthRange([p.x, p.y, p.z], this.basis.forward);
+      cam.near = r.near;
+      cam.far = r.far;
+      cam.updateProjectionMatrix();
+      this.gl.render(this.bgScene, cam);
+      cam.near = near;
+      cam.far = far;
+      cam.updateProjectionMatrix();
+      this.gl.clearDepth();
+    }
     this.gl.render(this.scene, this.camera);
 
     const ms = performance.now() - t0;
@@ -570,9 +586,6 @@ export class SceneRenderer implements Renderer {
       this.gl.setSize(w, h, false);
     }
     this.size = { w, h, dpr, key };
-    this.bgCamera.right = w;
-    this.bgCamera.bottom = -h;
-    this.bgCamera.updateProjectionMatrix();
     return true;
   }
 
@@ -584,7 +597,7 @@ export class SceneRenderer implements Renderer {
     const { w: W, h: H } = this.size;
     const fw = s.width;
     const fh = s.height;
-    const reserve = skyReserve(H);
+    const reserve = frameHeadroom(H);
     // Fit the field, its rim and slab, hovering drones, and any crash cell off the map.
     const ex = fw / 2 + RIM + 0.1;
     const ez = fh / 2 + RIM + 0.1;
@@ -609,6 +622,7 @@ export class SceneRenderer implements Renderer {
     cam.top = f.top;
     cam.bottom = f.bottom;
     cam.updateProjectionMatrix();
+    this.scenery.build(fw / 2 + Math.max(RIM, 4 / f.k), fh / 2 + Math.max(RIM, 4 / f.k), f.k);
     if (this.controls) {
       this.controls.maxZoom = Math.max(3, 110 / f.k); // up to ~110 px cells
       this.controls.maxTargetRadius = Math.hypot(fw, fh) / 2; // the field can't be panned away
@@ -628,49 +642,27 @@ export class SceneRenderer implements Renderer {
     this.frustum = frustumFromCamera(c, this.basis, this.target, this.size.w);
   }
 
-  /** Read the live camera back; place the clip planes, horizon, ground, slab and rim for it. */
+  /** Read the live camera back; place the clip planes, the fairground, slab and rim for it. */
   private layoutWorld(s: WorldSnapshot): void {
     this.viewDirty = false;
     const { w: W, h: H } = this.size;
     const fw = s.width;
     const fh = s.height;
-    const reserve = skyReserve(H);
     const cam = this.camera;
     this.readCamera();
     const b = this.basis;
     const f = this.frustum;
-    const T = this.controls?.target ?? new Vector3();
-    const span = Math.max(fw, fh);
     this.orientBillboards();
 
-    // Horizon: the ground line that projects to y = horizonY px, whatever the angle, pan and zoom.
-    // hf is the floor direction that runs up the screen; the ground spans the view from below its
-    // bottom edge to the horizon, measured from the orbit target (on the floor plane).
-    const horizonY = Math.max(24, this._insets.top + reserve * 0.92);
-    const hf: V3 = [b.up[0], 0, b.up[2]];
-    const hl = Math.hypot(hf[0], hf[2]); // = sin(elevation), and dot(hf, up)
-    hf[0] /= hl;
-    hf[2] /= hl;
-    const along = (vy: number) => (vy - (GROUND_Y - this.target[1]) * b.up[1]) / hl;
-    const dist = Math.max(1, along(f.top - horizonY / f.k));
-    const near = along(f.bottom) - span - 2;
-    const A = Math.max(Math.abs(f.left), Math.abs(f.right)) * 1.2 + span; // half width along screen right
-    const g = this.ground.geometry.getAttribute("position") as BufferAttribute;
-    let i = 0;
-    for (const bb of [near, dist]) {
-      for (const a of [-A, A]) {
-        g.setXYZ(i++, T.x + b.right[0] * a + hf[0] * bb, GROUND_Y, T.z + b.right[2] * a + hf[2] * bb);
-      }
+    // The fairground follows the view: its ground lies under the view's four corners.
+    const corners: V3[] = [];
+    for (const [px, py] of [[0, 0], [W, 0], [W, H], [0, H]] as const) {
+      const hit = rayPlaneY(screenRay(px, py, this.target, b, f), GROUND_Y);
+      corners.push(hit ?? [this.target[0], GROUND_Y, this.target[2]]);
     }
-    g.needsUpdate = true;
-    this.ground.geometry.computeBoundingSphere();
-    this.ground.frustumCulled = false;
-    this.groundMat.uniforms.uFwd!.value = [hf[0], hf[2]];
-    this.groundMat.uniforms.uFar!.value = dist;
-    this.groundMat.uniforms.uOrigin!.value = [T.x, T.z];
-    this.scenery.layout(W, H, horizonY, this.palette);
+    this.scenery.layout(b, corners);
 
-    // Clip planes: tight around the ground and the field (with room for drones, crash cells off the map and halos).
+    // Clip planes: tight around the field (with room for drones, crash cells off the map, halos and the rim glow).
     let dMin = Infinity;
     let dMax = -Infinity;
     const depth = (x: number, y: number, z: number) => {
@@ -678,11 +670,11 @@ export class SceneRenderer implements Renderer {
       dMin = Math.min(dMin, d);
       dMax = Math.max(dMax, d);
     };
-    for (let k = 0; k < 4; k++) depth(g.getX(k), g.getY(k), g.getZ(k));
     const axes = axisLayout3d(fw, fh, Math.max(RIM, 4 / f.k), f.k, b);
     for (const [x, z] of axes.extent) depth(x, 0, z);
-    const ex = fw / 2 + 4;
-    const ez = fh / 2 + 4;
+    const halo = 120 / f.k; // the rim glow fades over ~120 px whatever the map size
+    const ex = fw / 2 + Math.max(4, halo);
+    const ez = fh / 2 + Math.max(4, halo);
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [GROUND_Y - 0.1, DRONE_TOP + 2]) depth(x, y, z);
     cam.near = Math.max(0.01, dMin - 2);
     cam.far = dMax + 2;
@@ -710,7 +702,6 @@ export class SceneRenderer implements Renderer {
     wst.scale.set(rw, rh, fh);
     wst.position.set(-fw / 2 - rw / 2, rh / 2 - 0.01, 0);
     this.slab.scale.set(fw + 2 * rw, SLAB, fh + 2 * rw);
-    const halo = 120 / f.k; // the halo fades over ~120 px whatever the map size
     this.rimGlowMat.uniforms.uFall!.value = f.k / 22;
     this.rimGlow.scale.set(fw + 2 * halo, 1, fh + 2 * halo);
     this.rimGlow.position.y = GROUND_Y + 0.01;
