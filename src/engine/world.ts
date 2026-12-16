@@ -2,8 +2,8 @@
 // no Math.random. Drone index i has id i (ids are 0-based: 0..n-1) and is always
 // processed in index order.
 
-import { HostError } from "../vm/types";
-import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "../vm/types";
+import { HostError } from "./vm";
+import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
 import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";

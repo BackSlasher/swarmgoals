@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HostError } from "../vm/types";
+import { HostError } from "./vm";
 import { commConnected, LevelError, normalizeLevel, placeSpawns } from "./level";
 import { DEFAULT_VM_LIMITS, fireflyLevel, gatherLevel } from "./levels";
 import { MOCK_PROGRAMS } from "./mockprograms";

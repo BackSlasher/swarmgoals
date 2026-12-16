@@ -11,7 +11,7 @@
 
 import { PLAN_MAX_DEPTH } from "../engine/plan";
 import type { Cell } from "../engine/types";
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "../engine/vm";
 
 /** Fields that come first, in this order; every other key follows alphabetically. */
 export const FIELD_ORDER = ["x", "y", "r", "g", "b"] as const;

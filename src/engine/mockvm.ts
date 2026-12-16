@@ -12,8 +12,8 @@ import type {
   LuaValue,
   Neighbor,
   StepResult,
-} from "../vm/types";
-import { HostError } from "../vm/types";
+} from "./vm";
+import { HostError } from "./vm";
 import { Xoshiro128ss } from "./prng";
 
 /** Mirror of the Lua drone API, bound to one drone. */

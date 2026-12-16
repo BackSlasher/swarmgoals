@@ -7,9 +7,9 @@ import { hex32 } from "../engine/hash";
 import { World, type WorldCheckpoint } from "../engine/world";
 import { applyTestCase } from "../engine/testcase";
 import { verifySolution } from "../verify/verify";
-import type { LuaRuntime } from "../vm/types";
+import type { LuaRuntime } from "../engine/vm";
 import type { PauseInfo } from "../engine/types";
-import type { StepMode } from "../vm/types";
+import type { StepMode } from "../engine/vm";
 import { type DebugAction, type FromWorker, type FromWorkerBody, fromWorker, PROTOCOL_VERSION, type RunState, type RuntimeKind, type ToWorker } from "./protocol";
 
 export interface HostEnv {

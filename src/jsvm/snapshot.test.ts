@@ -3,7 +3,7 @@
 // was taken (between ticks, paused mid-statement, suspended on budget).
 
 import { describe, expect, it } from "vitest";
-import type { StepResult, VMLimits } from "../vm/types";
+import type { StepResult, VMLimits } from "../engine/vm";
 import { makeVM, testHost, type TestHost } from "./testutil";
 import { JsRuntime, type JsDroneVM } from "./vm";
 

@@ -12,7 +12,7 @@ import { World } from "../../src/engine/world";
 import { JsRuntime } from "../../src/jsvm/vm";
 import { LEVELS } from "../../src/levels/index";
 import { planToJs } from "../../src/ui/planView";
-import type { LuaValue } from "../../src/vm/types";
+import type { LuaValue } from "../../src/engine/vm";
 
 function level(plan: LuaValue): LevelConfig {
   return {

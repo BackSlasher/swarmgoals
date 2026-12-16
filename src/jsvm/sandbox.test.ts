@@ -5,7 +5,7 @@
 // be changed under the engine.
 
 import { describe, expect, it } from "vitest";
-import type { Neighbor } from "../vm/types";
+import type { Neighbor } from "../engine/vm";
 import { compileError, makeVM, runOurs, testHost } from "./testutil";
 import { JsRuntime, type JsDroneVM } from "./vm";
 

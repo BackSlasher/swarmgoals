@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { testHost as mockHost } from "./testutil";
-import type { DroneVM, StepResult, VMLimits } from "../vm/types";
+import type { DroneVM, StepResult, VMLimits } from "../engine/vm";
 import { compileProgram, CompileError } from "./compile";
 import { JsDroneVM, JsRuntime } from "./vm";
 

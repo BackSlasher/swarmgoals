@@ -8,7 +8,7 @@
 // renderer's highlight. The other way, main.ts reports what is under the
 // pointer on the field to hoverField(), which marks the matching rows.
 
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "../engine/vm";
 import { ATLAS_COLS, ATLAS_ROWS, animalAtlas, animalIndex, animalOf } from "./animals";
 import { type FieldHover, formatScalar, highlightFor, type PlanNode, type PlanRow, planModel, planRows, planToJs, rowsForHover } from "./planView";
 

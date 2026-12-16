@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "../engine/vm";
 import { formatValue } from "./inspectorView";
 import { compareFieldKeys, highlightFor, orderFields, planModel, planRows, planToJs, rowsForHover } from "./planView";
 

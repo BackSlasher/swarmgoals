@@ -3,7 +3,7 @@
 // builtins stubbed), and compare what they print.
 
 import { runInNewContext } from "node:vm";
-import type { HostBridge, LuaValue, Neighbor, StepResult, VMLimits } from "../vm/types";
+import type { HostBridge, LuaValue, Neighbor, StepResult, VMLimits } from "../engine/vm";
 import { CompileError, compileProgram } from "./compile";
 import { Fn } from "./values";
 import { JsDroneVM, JsRuntime } from "./vm";

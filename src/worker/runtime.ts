@@ -5,7 +5,7 @@
 
 import { MockLuaRuntime } from "../engine/mockvm";
 import { MOCK_PROGRAMS } from "../engine/mockprograms";
-import type { LuaRuntime } from "../vm/types";
+import type { LuaRuntime } from "../engine/vm";
 import { createJsRuntime } from "./jsRuntime";
 import type { RuntimeKind } from "./protocol";
 

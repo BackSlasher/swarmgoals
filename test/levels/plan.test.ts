@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { planPrelude, toLuaLiteral, PlanError } from "../../src/engine/plan";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
-import type { LuaValue } from "../../src/vm/types";
+import type { LuaValue } from "../../src/engine/vm";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
 
 function level(plan?: LuaValue): LevelConfig {

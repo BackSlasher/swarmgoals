@@ -1,7 +1,7 @@
 // Engine-side data types. Everything here is plain data (structured-cloneable),
 // so level configs and snapshots can cross the worker boundary unchanged.
 
-import type { LocalVar, LuaErrorInfo, LuaValue, PauseReason, StackFrame, VMLimits } from "../vm/types";
+import type { LocalVar, LuaErrorInfo, LuaValue, PauseReason, StackFrame, VMLimits } from "./vm";
 
 /** A grid cell on the horizontal plane: x grows to the right, y grows forward
  *  (away from the viewer). Integer coordinates. A `z` (altitude layer) may be added later;

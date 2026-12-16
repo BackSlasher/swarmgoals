@@ -10,7 +10,7 @@ import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
 import { applyTestCase } from "../../src/engine/testcase";
 import { levelById } from "../../src/levels/index";
-import type { StepMode } from "../../src/vm/types";
+import type { StepMode } from "../../src/engine/vm";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
 
 const gather = readFileSync(new URL("../../scripts/gather.js", import.meta.url), "utf8");

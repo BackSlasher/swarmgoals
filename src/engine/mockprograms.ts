@@ -1,7 +1,7 @@
 // Demo drone programs written in TypeScript against the mock runtime. The Lua
 // equivalents of gather and firefly live in scripts/.
 
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "./vm";
 import { MockBudgetExceeded, type MockGlobals, MockOutOfMemory, type MockApi, type MockProgram } from "./mockvm";
 
 function num(v: LuaValue | undefined, fallback = 0): number {

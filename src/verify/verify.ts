@@ -9,7 +9,7 @@ import { codeSize, energyOf, type Scores } from "../engine/scoring";
 import { applyTestCase, type TestCase } from "../engine/testcase";
 import type { CrashReport, GoalState, LevelConfig, RunOutcome } from "../engine/types";
 import { World } from "../engine/world";
-import type { LuaRuntime } from "../vm/types";
+import type { LuaRuntime } from "../engine/vm";
 
 export interface TestResult {
   /** The test case's name and label ("Test 2", "shuffled"). */

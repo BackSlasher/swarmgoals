@@ -2,7 +2,7 @@
 // stack held as data, so execution can stop after any instruction (budget,
 // breakpoint, line step) and resume later, and so the whole drone state can be
 // snapshotted as plain data (rewind). Implements DroneVM / LuaRuntime from
-// ../vm/types so the engine runs it unchanged.
+// ../engine/vm so the engine runs it unchanged.
 //
 // Values: see ./values. Script objects have a frozen null prototype, arrays
 // never have holes, functions are Fn instances whose internals sit behind
@@ -27,7 +27,7 @@ import {
   type StackFrame,
   type StepMode,
   type StepResult,
-} from "../vm/types";
+} from "../engine/vm";
 import {
   ARRAY_METHOD_NAMES,
   ARRAY_NATIVE,

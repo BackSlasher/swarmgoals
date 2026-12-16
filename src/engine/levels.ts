@@ -1,7 +1,7 @@
 // Demo levels for the spike.
 
 import type { LevelConfig } from "./types";
-import type { VMLimits } from "../vm/types";
+import type { VMLimits } from "./vm";
 
 export const DEFAULT_VM_LIMITS: VMLimits = { instructionBudget: 100_000, budgetMode: "abort", memoryCap: 1 << 20 };
 

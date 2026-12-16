@@ -4,7 +4,7 @@
 
 import { isSilentStay, moveText } from "./diagnostics";
 import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "../engine/vm";
 import { animalOf, mascotLabel } from "./animals";
 import { orderFields } from "./planView";
 

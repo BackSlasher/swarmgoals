@@ -18,7 +18,7 @@
 // Debugger note: plan() runs a line of the PLAN_CHUNK chunk, but the debugger
 // only pauses in the player's chunk, so stepping runs straight through it.
 
-import type { LuaValue } from "../vm/types";
+import type { LuaValue } from "./vm";
 
 export const PLAN_CHUNK = "plan";
 
