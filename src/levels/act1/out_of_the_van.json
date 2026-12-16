@@ -7,14 +7,14 @@
   "briefing": "Lumen & Daughters have landed a dental conference, and the dentists want a smile over the hotel lawn during the gala dinner: ten drones, one wide grin, teeth in the middle. The keynote is on flossing, so expectations are high.\n\nNew on this job, and on every job from now on: the ground crew loads the pad however the drones come out of the van. Your code now runs against several tests, and the pad order is different in each. Test 1 is in id order, to be kind. The others are not. The show file doesn't care who is who: it lists the grin left to right, one pixel for each pad cell, and the pad starts at x = 3.",
   "goal": "Every pixel of the smile is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
   "nudges": [
-    "Run Test 1, then click Test 2 and run that. The drones now stand in a different order, so `plan()[id()]` sends them across each other's paths.",
-    "The plan lists pixels by pad cell, not by drone. Pixel k belongs to whoever is standing on the k-th pad cell from the left. The pad starts at x = 3, so a drone on cell x is number `x - 2`.",
-    "Choose the pixel once, on the first tick, while the drone is still on the pad: `if not me then me = plan()[x - 2] end`. If you recompute it after the drone has moved, its x has changed and it will pick the wrong pixel."
+    "The approach: pick your pixel by where you stand, not by who you are. The drone on the leftmost pad cell takes `plan()[1]`, the next cell `plan()[2]`, and so on. Run Test 2 to see why `plan()[id()]` fails: the drones stand in a different order, so they cross each other's paths.",
+    "The pad starts at x = 3, so a drone standing at x is on pad cell `x - 2`. Read your position at the top of the script, which runs once while the drone is still on the pad: `local x0 <const> = pos()`.",
+    "Then replace the starter's line with `local me <const> = plan()[x0 - 2]`. Don't work it out inside `step()`: once the drone moves, its x changes and it would pick another pixel."
   ],
   "hints": [
     "plan()[k] is the pixel for whoever stands on the k-th pad cell from the left: {x=, y=, r=, g=, b=}. The pad is x = 3 to 12 on row 0.",
     "id() is a name, not a place. Switch tests to watch a different pad order.",
-    "Read your pad cell on the first tick, before you move, and remember it."
+    "Read your pad cell at the top of the script: it runs once, before anyone moves."
   ],
   "starter": "out_of_the_van.lua",
   "tests": [

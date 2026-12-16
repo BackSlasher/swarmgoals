@@ -7,9 +7,9 @@
   "briefing": "The Tidewater Arts Festival wants a wave rolling the length of the seafront: twelve drones in a long line, crest to trough to crest. To pay for the extra four, procurement bought cheaper radios.\n\nThey reach two cells. A drone at one end of the pad has never heard of the drone at the other, and the crew still loads the pad wherever it is dry, though never with more than one empty cell between two drones. Somebody will have to pass the word along.",
   "goal": "Every pixel of the wave is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
   "nudges": [
-    "Run it and click a few drones in the inspector. With a radio range of 2, nobody counts more than two drones on their left, so several drones decide they are number 3 and fly to the same pixel.",
-    "Pass the count along. The drone with nobody on its left is number 1. Every other drone waits until the nearest drone on its left has a number, then takes that number plus 1. Broadcast your number every tick so the drone on your right can hear it.",
-    "Use the nearest drone on your left (the one whose `dx` is closest to 0), not just any drone on your left. Then don't leave the moment you know your number, because your neighbours may still be counting. Wait until `t > #plan()`, when everyone knows their number, and then all leave together."
+    "The approach: pass a number down the line, like people counting off in a queue. The drone with nobody on its left says 1. Every other drone waits to hear the number of the drone just to its left, and says one more. With a radio range of 2 there's no other way for the far end to learn its place. Run the starter first and click drones in the inspector to see several of them all deciding they are number 3.",
+    "Each tick, until you have a number, find the nearest drone on your left: of the neighbours with `n.dx < 0`, the one with the largest `dx` (closest to 0). If there isn't one, `rank = 1`. If it has said its number (`left.data.n`), `rank = left.data.n + 1`. Every tick, say yours: `broadcast(\"n\", rank)`.",
+    "Don't fly off as soon as you know your number: a neighbour still counting may be in your way. Everyone knows by tick `#plan()`, so after broadcasting, `if t <= #plan() then return end`. Then fly exactly as in Head count."
   ],
   "hints": [
     "plan()[k] is the k-th pixel of the wave from the left: {x=, y=, r=, g=, b=}.",

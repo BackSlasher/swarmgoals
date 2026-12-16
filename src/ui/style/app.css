@@ -79,6 +79,8 @@ body:not(.dev) .dev-only { display: none !important; }
 #where .where-num { color: var(--success); font-weight: 700; margin-right: 6px; text-shadow: 0 0 10px color-mix(in srgb, var(--success) 55%, transparent); }
 #where .where-kind { color: var(--muted); font-weight: 500; margin-right: 6px; }
 #topbar .spacer { flex: 1; }
+#build { font: 11px var(--font-mono); color: var(--muted); white-space: nowrap; margin-left: -8px; }
+a#build:hover { color: var(--accent2); }
 #devControls { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
 #debugReport { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 #debugReport:hover:not(:disabled) { color: var(--text); box-shadow: var(--glow-accent2); }

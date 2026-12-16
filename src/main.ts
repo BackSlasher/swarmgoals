@@ -9,6 +9,7 @@
 // Sections: setup / state / worker / editor / context and routing / Submit /
 // crash and goal / actions / rendering / layout / keyboard / start-up.
 
+import { buildBadge } from "./ui/buildInfo";
 import { describeCheckpoints } from "./engine/goals";
 import { DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
@@ -956,6 +957,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
+document.getElementById("brand")!.after(buildBadge());
 speedLabel.textContent = `${speedFromSlider()} t/s`;
 trackRangeFill(speedIn);
 trackRangeFill(scrub);
