@@ -6,7 +6,8 @@
 // transparent while the 3D canvas underneath is shown, so main.ts's click
 // handler works for either; hit-testing goes to the active renderer. In 3D the
 // same canvas drives the camera (drag to orbit, right/shift drag to pan, wheel
-// to zoom); a "reset view" button shows while the view is moved.
+// to zoom); a "reset view" button shows while the view is moved. A small
+// "(x, y)" readout in the corner names the cell under the pointer, in either view.
 
 import "./scene3d/scene3d.css";
 import type { Cell, WorldSnapshot } from "../engine/types";
@@ -47,6 +48,10 @@ export class RendererSwitch implements Renderer {
   private palette: ScenePalette3D | null = null;
   private readonly button: HTMLButtonElement;
   private readonly resetButton: HTMLButtonElement;
+  /** "(x, y)" of the cell under the pointer; hidden off the field. */
+  readonly cellReadout: HTMLDivElement;
+  private hoverAt: { x: number; y: number } | null = null;
+  private hoverQueued = false;
   /** Where the last press on the view started (to tell a click from a camera drag). */
   private down: { x: number; y: number } | null = null;
   private _selected: number | null = null;
@@ -76,8 +81,18 @@ export class RendererSwitch implements Renderer {
       '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8a4.5 4.5 0 1 0 1.4-3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.6 1.8v3.2h3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     this.resetButton.hidden = true;
     this.resetButton.onclick = () => this.resetView();
-    canvas2d.parentElement?.append(this.button, this.resetButton);
+    this.cellReadout = document.createElement("div");
+    this.cellReadout.id = "cellReadout";
+    this.cellReadout.className = "cell-readout";
+    this.cellReadout.title = "The cell under the pointer: (x, y), as pos() and plan() give them";
+    this.cellReadout.hidden = true;
+    canvas2d.parentElement?.append(this.button, this.resetButton, this.cellReadout);
     canvas2d.addEventListener("pointerdown", (e) => (this.down = { x: e.clientX, y: e.clientY }));
+    canvas2d.addEventListener("pointermove", (e) => {
+      const r = canvas2d.getBoundingClientRect();
+      this.hover({ x: e.clientX - r.left, y: e.clientY - r.top });
+    });
+    canvas2d.addEventListener("pointerleave", () => this.hover(null));
     this.setMode(opts.mode, false);
   }
 
@@ -121,6 +136,24 @@ export class RendererSwitch implements Renderer {
     return this._mode === "3d" && !!this.r3 && !!d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
   }
 
+  /** Update the cell readout for a pointer position (canvas-relative CSS px), once per frame. */
+  private hover(p: { x: number; y: number } | null): void {
+    this.hoverAt = p;
+    if (this.hoverQueued) return;
+    this.hoverQueued = true;
+    requestAnimationFrame(() => {
+      this.hoverQueued = false;
+      this.syncReadout();
+    });
+  }
+
+  private syncReadout(): void {
+    const p = this.hoverAt;
+    const c = p && !(this._mode === "3d" && !this.r3) ? this.active.cellAt(p.x, p.y) : null;
+    this.cellReadout.hidden = !c;
+    if (c) this.cellReadout.textContent = `(${c.x}, ${c.y})`;
+  }
+
   private syncResetButton(): void {
     this.resetButton.hidden = !(this._mode === "3d" && this.r3?.viewChanged);
   }
@@ -139,6 +172,7 @@ export class RendererSwitch implements Renderer {
     this.button.setAttribute("aria-label", this.button.title);
     if (this.r3) this.r3.controlsEnabled = mode === "3d";
     this.syncResetButton();
+    this.syncReadout();
   }
 
   /** Create the 3D renderer on first use. False (after one notice) if WebGL is unavailable. */
@@ -189,7 +223,10 @@ export class RendererSwitch implements Renderer {
     r.setPad(this.pad);
     if (this.palette) r.setPalette(this.palette);
     if (this.last) r.push(this.last.snap, performance.now(), 1);
-    r.onViewChange = () => this.syncResetButton();
+    r.onViewChange = () => {
+      this.syncResetButton();
+      if (this.hoverAt) this.hover(this.hoverAt); // the field moved under the pointer
+    };
     r.attachControls(this.canvas2d);
     r.controlsEnabled = this._mode === "3d";
   }

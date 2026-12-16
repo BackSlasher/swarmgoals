@@ -1,8 +1,9 @@
-// Canvas-generated textures: the digit atlas for drone ids and the neon
+// Canvas-generated textures: the digit atlas for drone ids, the axis glyphs and the neon
 // "SOLVED!" floor sign. Built once per renderer.
 
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter } from "three";
 import { animalAtlas } from "../animals";
+import { AXIS_GLYPHS } from "./axes3d";
 
 const FONT_STACK = `"Fredoka", "Outfit", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif`;
 
@@ -17,17 +18,29 @@ export async function displayFontReady(): Promise<void> {
 
 /** Ten glyphs 0-9 side by side, white on transparent (only alpha is used). */
 export function digitAtlas(): CanvasTexture {
+  return glyphAtlas("0123456789", () => `800 ${Math.round(128 * 0.98)}px ${FONT_STACK}`, 0.96);
+}
+
+/** The axis glyphs (AXIS_GLYPHS: 0-9, then an italic x and y) side by side, white on transparent, lighter than the drone ids. */
+export function axisAtlas(): CanvasTexture {
+  return glyphAtlas(AXIS_GLYPHS, (ch) => `${/[xy]/.test(ch) ? "italic 700" : "600"} ${Math.round(128 * 0.78)}px ${FONT_STACK}`, 0.9);
+}
+
+/** `chars` in 96 x 128 px cells side by side, white on transparent, mipmapped. */
+function glyphAtlas(chars: string, font: (ch: string) => string, maxWidth: number): CanvasTexture {
   const cw = 96;
   const ch = 128;
   const c = document.createElement("canvas");
-  c.width = cw * 10;
+  c.width = cw * chars.length;
   c.height = ch;
   const g = c.getContext("2d")!;
   g.fillStyle = "#fff";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.font = `800 ${Math.round(ch * 0.98)}px ${FONT_STACK}`;
-  for (let i = 0; i < 10; i++) g.fillText(String(i), cw * i + cw / 2, ch * 0.54, cw * 0.96);
+  for (let i = 0; i < chars.length; i++) {
+    g.font = font(chars[i]!);
+    g.fillText(chars[i]!, cw * i + cw / 2, ch * 0.54, cw * maxWidth);
+  }
   const t = new CanvasTexture(c);
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;

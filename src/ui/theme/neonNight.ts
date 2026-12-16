@@ -84,6 +84,7 @@ export const neonNight: Theme = {
     crash2: PINK,
     spark: LEMON,
     obstacle: "#4A3A86",
+    axis: "#BBAEEA",
     text: "#C9BCF0",
     textMet: LEMON,
     textDone: LIME,

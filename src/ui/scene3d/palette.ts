@@ -40,6 +40,8 @@ export interface ScenePalette3D {
   crash2: string;
   spark: string;
   obstacle: string;
+  /** Coordinate axes beside the field: cell numbers and the x / y arrows (drawn faint). */
+  axis: string;
   /** Lit things glow (halos, glow pools, rim halo). */
   glow: boolean;
   // ---- 3D only
@@ -86,6 +88,7 @@ export const NEON_NIGHT: ScenePalette3D = {
   crash2: "#ff6ad5",
   spark: "#ffd27a",
   obstacle: "#4a3a8c",
+  axis: "#bbaeea",
   glow: true,
   fieldFar: "#221552",
   rimNear: "#ff9a6a",
@@ -126,6 +129,7 @@ export interface ThemeScene {
   crash2?: string;
   spark?: string;
   obstacle?: string;
+  axis?: string;
   glow?: boolean;
 }
 
@@ -147,6 +151,7 @@ const SHARED = [
   "crash2",
   "spark",
   "obstacle",
+  "axis",
 ] as const;
 
 /**

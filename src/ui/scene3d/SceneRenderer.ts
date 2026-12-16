@@ -6,6 +6,10 @@
 // Draw calls are per layer, not per drone: bodies, rotors, halos, glow pools,
 // shadows, tiles and markers are instanced. draw() renders only when something
 // changed or animates (glides, crash pulse, solved fireworks).
+//
+// Cell numbers lie on the floor outside the near (x) and left (y) edges, turned
+// to read upright from wherever the camera is, with an x / y arrow pair at the
+// origin corner (axes3d.ts); the default framing fits them.
 
 import {
   AdditiveBlending,
@@ -13,11 +17,13 @@ import {
   BufferAttribute,
   BufferGeometry,
   ColorManagement,
+  DoubleSide,
   Group,
   LinearSRGBColorSpace,
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  MeshBasicMaterial,
   NormalBlending,
   OrthographicCamera,
   PlaneGeometry,
@@ -31,6 +37,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Cell, DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { ATLAS_COLS, ATLAS_ROWS, animalIndex, animalsOverride, showAnimals } from "../animals";
+import type { DrawnAxes } from "../axes";
+import { AXIS_GLYPHS, type AxisLayout3D, axisLayout3d, GLYPH_ASPECT } from "./axes3d";
 import { type CellRect, commRangeRect, type Highlight, type Renderer } from "../rendererApi";
 import {
   basisFromMatrix,
@@ -68,7 +76,7 @@ import {
 import { NEON_NIGHT, rgb01, type ScenePalette } from "./palette";
 import { InstancePool } from "./pool";
 import { Scenery } from "./scenery";
-import { animalTexture, digitAtlas, displayFontReady, solvedTexture } from "./textures";
+import { animalTexture, axisAtlas, digitAtlas, displayFontReady, solvedTexture } from "./textures";
 import { heldTargets, neighboursOf, SnapshotTimeline } from "./timeline";
 
 ColorManagement.enabled = false; // colours are display values throughout the scene
@@ -156,6 +164,12 @@ export class SceneRenderer implements Renderer {
   private readonly tileIcons: InstancePool;
   /** Toy animals: automatic, or forced with ?animals=on|off. */
   animals: "auto" | "on" | "off" = animalsOverride();
+  /** Axis numbers and the x / y letters: glyphs lying on the floor (turned to the camera in layoutWorld). */
+  private readonly axisGlyphs: InstancePool;
+  private readonly axisGlyphMat: ReturnType<typeof iconMaterial>;
+  /** The x / y arrows on the floor. */
+  private readonly axisArrows: Mesh;
+  private axes: AxisLayout3D | null = null;
 
   private _selected: number | null = null;
   private _paused: number | null = null;
@@ -245,6 +259,13 @@ export class SceneRenderer implements Renderer {
     this.cards = new InstancePool(this.world, stand, iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS, false), { aIcon: 1, aColor: 4 }, 16, 10);
     this.tileIcons = new InstancePool(this.world, flat(), iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS), { aIcon: 1, aColor: 4 }, 16, 2);
 
+    this.axisGlyphMat = iconMaterial(axisAtlas(), AXIS_GLYPHS.length, 1);
+    this.axisGlyphs = new InstancePool(this.world, flat(), this.axisGlyphMat, { aIcon: 1, aColor: 4 }, 48, 11);
+    this.axisArrows = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide }));
+    this.axisArrows.renderOrder = 11;
+    this.axisArrows.frustumCulled = false;
+    this.world.add(this.axisArrows);
+
     this.links = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
     this.links.renderOrder = 7;
     this.links.frustumCulled = false;
@@ -258,6 +279,9 @@ export class SceneRenderer implements Renderer {
       const oldS = this.solvedMat.uniforms.uMap!.value as { dispose(): void };
       this.solvedMat.uniforms.uMap!.value = solvedTexture();
       oldS.dispose();
+      const oldA = this.axisGlyphMat.uniforms.uAtlas!.value as { dispose(): void };
+      this.axisGlyphMat.uniforms.uAtlas!.value = axisAtlas();
+      oldA.dispose();
       this.dirty = true;
     });
 
@@ -426,6 +450,7 @@ export class SceneRenderer implements Renderer {
     setVec(this.solvedMat.uniforms.uColor!, p.solved);
     setVec(this.rangeMat.uniforms.uColor!, p.commRange);
     (this.links.material as LineBasicMaterial).color.setRGB(...rgb01(p.link));
+    (this.axisArrows.material as MeshBasicMaterial).color.setRGB(...rgb01(p.axis));
     this.gl.setClearColor(p.background, 1);
   }
 
@@ -461,6 +486,18 @@ export class SceneRenderer implements Renderer {
     if (!d) return null;
     const p = new Vector3(d.X, d.hover + DRONE_SIZE, d.Z).project(this.camera);
     return { px: ((p.x + 1) / 2) * this.size.w, py: ((1 - p.y) / 2) * this.size.h };
+  }
+
+  /** The axis labels as last laid, projected to canvas-relative CSS px; null before the first frame. Read by tests. */
+  get drawnAxes(): DrawnAxes | null {
+    const a = this.axes;
+    if (!a) return null;
+    this.camera.updateMatrixWorld();
+    const labels = a.labels.map((l) => {
+      const p = new Vector3(l.X, 0, l.Z).project(this.camera);
+      return { axis: l.axis, value: l.value, px: ((p.x + 1) / 2) * this.size.w, py: ((1 - p.y) / 2) * this.size.h };
+    });
+    return { step: a.step, x: a.x, y: a.y, labels };
   }
 
   /** CSS px per world unit (cell) at the current fit. */
@@ -551,12 +588,13 @@ export class SceneRenderer implements Renderer {
         pts.push([X - 0.6, DRONE_TOP, Z - 0.6], [X + 0.6, 0, Z + 0.6]);
       }
     }
-    const f = fitFrustum(pts, [0, 0, 0], this.home, {
-      width: W,
-      height: H,
-      insets: { top: this._insets.top + reserve, bottom: this._insets.bottom },
-      margin: 14,
-    });
+    const vp = { width: W, height: H, insets: { top: this._insets.top + reserve, bottom: this._insets.bottom }, margin: 14 };
+    let f = fitFrustum(pts, [0, 0, 0], this.home, vp);
+    // ... and the axes beside it, whose size is in screen px: refit until it settles (twice is plenty).
+    for (let i = 0; i < 2; i++) {
+      const a = axisLayout3d(fw, fh, Math.max(RIM, 4 / f.k), f.k, this.home);
+      f = fitFrustum([...pts, ...a.extent.map(([x, z]): V3 => [x, 0, z])], [0, 0, 0], this.home, vp);
+    }
     const cam = this.camera;
     cam.left = f.left;
     cam.right = f.right;
@@ -633,6 +671,8 @@ export class SceneRenderer implements Renderer {
       dMax = Math.max(dMax, d);
     };
     for (let k = 0; k < 4; k++) depth(g.getX(k), g.getY(k), g.getZ(k));
+    const axes = axisLayout3d(fw, fh, Math.max(RIM, 4 / f.k), f.k, b);
+    for (const [x, z] of axes.extent) depth(x, 0, z);
     const ex = fw / 2 + 4;
     const ez = fh / 2 + 4;
     for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [GROUND_Y - 0.1, DRONE_TOP + 2]) depth(x, y, z);
@@ -670,9 +710,51 @@ export class SceneRenderer implements Renderer {
     const sw = Math.min(fw * 0.62, fh * 2.2);
     this.solved.scale.set(sw, 1, sw / 4);
     this.solved.position.set(0, 0.004, 0);
+    this.layAxes(axes);
     const lod = f.k >= 16 ? "rounded" : "plain";
     this.bodies.setGeometry(this.bodyGeom[lod]);
     this.obstacles.setGeometry(this.blockGeom[lod]);
+  }
+
+  /** The axis glyphs (turned to read upright from the camera) and the arrows, from a fresh layout. */
+  private layAxes(a: AxisLayout3D): void {
+    this.axes = a;
+    const [rx, rz] = a.right;
+    const [ux, uz] = a.up;
+    this.axisGlyphs.editGeometry((g) => {
+      const pos = g.getAttribute("position") as BufferAttribute;
+      for (let i = 0; i < 4; i++) {
+        // PlaneGeometry(1, 1) vertex order: top-left, top-right, bottom-left, bottom-right
+        const x = ((i % 2) - 0.5) * GLYPH_ASPECT;
+        const y = 0.5 - Math.floor(i / 2);
+        pos.setXYZ(i, rx * x + ux * y, 0, rz * x + uz * y);
+      }
+      pos.needsUpdate = true;
+      g.computeBoundingSphere();
+    });
+    const P = this.axisGlyphs;
+    const c = rgb01(this.palette.axis);
+    P.begin();
+    for (const gl of a.glyphs) {
+      const i = P.add();
+      P.setTS(i, gl.X, 0.01, gl.Z, a.size, a.size, a.size);
+      P.set("aIcon", i, gl.glyph);
+      P.set("aColor", i, ...c, gl.alpha);
+    }
+    P.end();
+
+    // arrows: a shaft and a head along +X and along -Z (grid +y), and a dot at the origin, as floor triangles
+    const { origin: [ox, oz], xTip, yTip, width: w, head: h } = a.arrows;
+    const y = 0.008;
+    const v: number[] = [];
+    const quad = (x0: number, z0: number, x1: number, z1: number) => v.push(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z0, x1, y, z1, x0, y, z1);
+    quad(ox - w / 2, oz - w / 2, xTip[0] - h, oz + w / 2);
+    quad(ox - w / 2, yTip[1] + h, ox + w / 2, oz + w / 2);
+    v.push(xTip[0], y, oz, xTip[0] - h, y, oz - h * 0.55, xTip[0] - h, y, oz + h * 0.55);
+    v.push(ox, y, yTip[1], ox - h * 0.55, y, yTip[1] + h, ox + h * 0.55, y, yTip[1] + h);
+    const d = w * 1.6;
+    v.push(ox - d, y, oz, ox, y, oz - d, ox + d, y, oz, ox - d, y, oz, ox + d, y, oz, ox, y, oz + d);
+    this.axisArrows.geometry.setAttribute("position", new BufferAttribute(new Float32Array(v), 3));
   }
 
   /** Per-snapshot layers: ghost tiles, crash cells, pad, obstacles. */

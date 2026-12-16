@@ -1,4 +1,4 @@
-/* The 3D scene canvas and the 3D/2D view toggle (imported by src/ui/rendererSwitch.ts).
+/* The 3D scene canvas, the 3D/2D view toggle and the hovered cell's (x, y) readout (imported by src/ui/rendererSwitch.ts).
    The 3D canvas sits under #view, which stays on top (transparent) and takes the clicks.
    Colours come from the theme's custom properties, with fallbacks for the old palette. */
 .view3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -25,3 +25,10 @@
 .view-reset[hidden] { display: none; }
 .view-reset:hover { color: var(--accent2, var(--accent, #58a6ff)); }
 .view-reset:focus-visible { outline: 2px solid var(--accent2, var(--accent, #58a6ff)); outline-offset: 2px; }
+.cell-readout {
+  position: absolute; top: 10px; left: 10px; z-index: 4; pointer-events: none;
+  padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line, #30363d);
+  background: var(--surface, rgba(22, 27, 34, 0.85)); color: var(--muted, #8b949e);
+  font: 600 11px/1.2 var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums;
+}
+.cell-readout[hidden] { display: none; }

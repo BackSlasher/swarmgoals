@@ -126,6 +126,8 @@ export interface ScenePalette {
   crash2: string;
   spark: string;
   obstacle: string;
+  /** Coordinate axes around the field: cell numbers and the x / y arrows (the renderers draw them faint; give it opaque). */
+  axis: string;
   /** Goal progress text on the field: normal, goal met (holding), done. */
   text: string;
   textMet: string;
