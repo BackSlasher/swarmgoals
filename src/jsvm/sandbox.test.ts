@@ -149,11 +149,11 @@ describe("engine data handed to scripts", () => {
   it("plan() data and neighbour inboxes are read-only, with a clear message", () => {
     const rt = new JsRuntime();
     const vm = rt.createDroneVM({ drone: 0, seed: 1, limits: { instructionBudget: 1e6, budgetMode: "abort", memoryCap: 1 << 20 }, host: testHost({ neighbors: () => [{ id: 1, dx: 1, dy: 0, dist: 1, data: frozenInbox() }] }) }) as JsDroneVM;
-    vm.loadPlan!([{ x: 1 }, [2]]);
+    vm.loadPlan([{ x: 1 }, [2]]);
     expect(vm.load("function step() {}", "drone").ok).toBe(true);
     for (const stmt of ["plan()[0].x = 5;", "plan().push(1);", "plan()[1].sort((a, b) => a - b);", "plan().length = 0;", "plan()[1][0] = 9;", "neighbors()[0].data.list.push(2);", "neighbors()[0].data.y = 1;", "plan().splice(0, 1);", "plan().reverse();", "plan()[1].fill(0);"]) {
       const v = rt.createDroneVM({ drone: 0, seed: 1, limits: { instructionBudget: 1e6, budgetMode: "abort", memoryCap: 1 << 20 }, host: testHost({ neighbors: () => [{ id: 1, dx: 1, dy: 0, dist: 1, data: frozenInbox() }] }) }) as JsDroneVM;
-      v.loadPlan!([{ x: 1 }, [2]]);
+      v.loadPlan([{ x: 1 }, [2]]);
       expect(v.load(`function step() { ${stmt} }`, "drone").ok).toBe(true);
       const r = v.step();
       expect(r.status, stmt).toBe("error");

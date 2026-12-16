@@ -1,7 +1,7 @@
 // plan(): the read-only show file, on the JS runtime.
 
 import { describe, expect, it } from "vitest";
-import { planPrelude, toLuaLiteral, PlanError } from "../../src/engine/plan";
+import { PlanError, validatePlan } from "../../src/engine/plan";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
 import type { DroneValue } from "../../src/engine/vm";
@@ -112,8 +112,8 @@ function step() {
   });
 
   it("rejects non-finite numbers and oversized plans", () => {
-    expect(() => toLuaLiteral({ x: Infinity })).toThrow(PlanError);
-    expect(() => planPrelude({ s: "x".repeat(70_000) })).toThrow(/too large/);
+    expect(() => validatePlan({ x: Infinity })).toThrow(PlanError);
+    expect(() => validatePlan({ s: "x".repeat(70_000) })).toThrow(/too large/);
   });
 });
 

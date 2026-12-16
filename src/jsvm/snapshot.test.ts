@@ -150,7 +150,7 @@ describe("snapshot and restore", () => {
     const plan = { rows: Array.from({ length: 200 }, (_, i) => ({ x: i, y: i * 2, label: `row ${i}` })) };
     const rt = new JsRuntime();
     const vm = rt.createDroneVM({ drone: 0, seed: 1, limits: { instructionBudget: 1e6, budgetMode: "abort", memoryCap: 1 << 20 }, host: testHost() }) as JsDroneVM;
-    vm.loadPlan!(plan);
+    vm.loadPlan(plan);
     expect(vm.load("const p = plan(); const first = p.rows[0]; function step() {}", "drone").ok).toBe(true);
     const snap = vm.snapshot();
     const heap = snap.heap as { t: string }[];

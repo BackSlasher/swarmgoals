@@ -8,7 +8,6 @@ import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
-import { PLAN_CHUNK, planPrelude } from "./plan";
 import { resolveMoves } from "./resolve";
 import { SpatialHash } from "./spatial";
 import type {
@@ -241,13 +240,10 @@ export class World implements HostBridge {
     this.goal = config.goal ? new GoalTracker(config.goal) : null;
     this.goalView = this.makeGoalView();
     const chunk = opts.chunkName ?? "drone";
-    // plan(): a generated prelude chunk loaded before (not prepended to) the player's chunk; see plan.ts.
-    const prelude = config.plan !== undefined ? planPrelude(config.plan) : null;
     for (const d of this.drones) {
-      let p: { ok: boolean; error?: { message: string; line: number | null } } = { ok: true };
-      if (config.plan !== undefined && d.vm.loadPlan) d.vm.loadPlan(config.plan);
-      else if (prelude !== null) p = d.vm.load(prelude, PLAN_CHUNK);
-      const r = p.ok ? d.vm.load(opts.source, chunk) : p;
+      // plan(): handed to the VM before (not prepended to) the player's code; see plan.ts.
+      if (config.plan !== undefined) d.vm.loadPlan(config.plan);
+      const r = d.vm.load(opts.source, chunk);
       if (!r.ok) {
         this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
         this.stats.errors++;

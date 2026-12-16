@@ -460,7 +460,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
 
   // ---------------------------------------------------------------- DroneVM
 
-  /** The engine hands plan() data here instead of loading a Lua prelude chunk. */
+  /** The engine hands plan() data here, before load(). */
   loadPlan(plan: DroneValue): void {
     this.planData = this.frozenHostData(plan);
   }

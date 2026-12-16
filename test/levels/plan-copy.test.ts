@@ -2,9 +2,6 @@
 // in the drone JS subset and equals what plan() returns, for every level and
 // for awkward shapes. Checked inside the JS VM: the copy is pasted into a
 // drone's program and compared field by field with plan().
-//
-// Still on the Lua VM: this checks the UI's planToLua (src/ui/planView.ts),
-// which the UI work replaces with a JS copy. Port this test along with it.
 
 import { describe, expect, it } from "vitest";
 import type { LevelConfig } from "../../src/engine/types";

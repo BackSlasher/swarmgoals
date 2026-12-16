@@ -141,9 +141,8 @@ export interface DroneVM {
   /** While step() is suspended: the locals (and upvalues) of every frame on the stack. [] otherwise.
    *  Like inspectGlobals, reading them never changes the drone's memory use. */
   getLocals?(): LocalVar[];
-  /** Optional (JS runtime spike): take plan() data directly instead of a
-   *  generated Lua prelude chunk. Called before load(). */
-  loadPlan?(plan: DroneValue): void;
+  /** Take the level's plan() data. Called before load(), only for levels with a plan. */
+  loadPlan(plan: DroneValue): void;
   /** Read-only view of the drone's globals defined by the script (primitives and shallow tables), for the inspector. */
   inspectGlobals(): { [name: string]: DroneValue };
   memoryUsed(): number;
