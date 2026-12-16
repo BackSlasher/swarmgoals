@@ -67,6 +67,9 @@ export interface FuncProto {
   /** Built-in helper (array methods): hidden from the debugger and line reports. */
   prelude: boolean;
   line: number;
+  /** A function expression or arrow: the line it starts on, where breakpoints don't fire inside it
+   *  (they belong to the enclosing statement on that line; docs/jsvm.md section 7). 0 otherwise. */
+  inlineLine: number;
   /** Source text of the function (String(f)); undefined for prelude helpers. */
   source: string | undefined;
   /** Index in Program.protos (-1: the top level). */
@@ -842,6 +845,7 @@ class Compiler {
       desc: fs.desc,
       prelude: fs.prelude,
       line,
+      inlineLine: 0,
       source,
       index,
     };
@@ -1025,6 +1029,7 @@ class Compiler {
     for (const b of fs.scope.vars.values()) if (b.debug) b.debug.end = fs.pc;
     const rest = f.params.length > 0 && f.params[f.params.length - 1].type === "RestElement";
     const proto = this.finish(fs, f.params.length, rest, f.loc.start.line, this.prelude ? undefined : this.src.slice(f.start, f.end), this.protos.length);
+    if (f.type !== "FunctionDeclaration") proto.inlineLine = f.loc.start.line;
     this.fs = outer;
     this.chains = outerChains;
     this.protos.push(proto);

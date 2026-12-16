@@ -1709,7 +1709,8 @@ export class JsDroneVM implements DroneVM, NativeCtx {
                 const depth = frames.length;
                 const mode = this.stepMode;
                 let reason: "step" | "breakpoint" | null = null;
-                if (this.bp[line]) reason = "breakpoint";
+                // not inside a callback written on the breakpoint's own line: that line's statement is the enclosing one
+                if (this.bp[line] && line !== f.proto.inlineLine) reason = "breakpoint";
                 else if (mode === MODE_INTO || (mode === MODE_OVER && depth <= this.stepDepth) || (mode === MODE_OUT && depth < this.stepDepth)) reason = "step";
                 if (reason) {
                   f.pc = at;
