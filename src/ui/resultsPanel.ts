@@ -14,7 +14,7 @@ import type { CrashReport, WorldSnapshot } from "../engine/types";
 import type { RunState } from "../worker/protocol";
 import type { TestResult, VerifyReport } from "../verify/verify";
 import { crashDoing, crashSentence, isCodeDeath, primaryCrash } from "./crashReport";
-import type { ErrorGroup } from "./diagnostics";
+import { describeLoadError, type ErrorGroup } from "./diagnostics";
 import { h } from "./inspectorView";
 import { mascotLabel } from "./animals";
 import { type Badge, goalProgress, liveReason, resultsBadge, shortReason, testStatus, type TestStatus } from "./resultsModel";
@@ -156,7 +156,7 @@ export class ResultsPanel {
         const row = h(
           "div",
           { class: `problem ${g.kind === "budget" || g.kind === "override" ? "warning" : "error"}`, title: `Drones: ${g.droneIds.join(", ")}` },
-          h("span", { class: "where" }, g.line !== null ? `line ${g.line}` : "—"),
+          h("span", { class: "where" }, g.line !== null ? `line ${g.line}${g.column !== undefined ? `:${g.column}` : ""}` : "—"),
           h("span", { class: "what" }, `${plural(g.droneIds.length, "drone")}: ${g.message}`),
           h("span", { class: "muted" }, `${g.kind}, last tick ${g.lastTick}`),
         );
@@ -233,7 +233,7 @@ export class ResultsPanel {
   private liveCard(): Node[] {
     const { snap: s, runState, maxTicks, testName, loadError } = this.live;
     const test = testName ? `${testName} · ` : "";
-    if (loadError) return [card("bad", "✕ Code error", testName ?? "", `The code failed to load: ${loadError}`)];
+    if (loadError) return [card("bad", "✕ Code error", testName ?? "", `The code failed to load: ${describeLoadError(loadError)}`)];
     if (!s) return [];
     const o = s.outcome;
     const of = maxTicks ? ` of ${maxTicks}` : "";

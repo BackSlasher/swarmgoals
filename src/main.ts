@@ -19,7 +19,7 @@ import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeByI
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
 import { crashSummary, isCodeDeath, primaryCrash } from "./ui/crashReport";
-import { type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
+import { describeLoadError, type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel } from "./ui/levelpanel";
@@ -166,7 +166,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   }
   switch (m.type) {
     case "ready":
-      state.message = m.loadErrors.length ? { text: `Script failed to load: ${m.loadErrors[0]!.message}`, cls: "crash" } : null;
+      state.message = m.loadErrors.length ? { text: `Script failed to load: ${describeLoadError(m.loadErrors[0]!.message)}`, cls: "crash" } : null;
       state.loadError = m.loadErrors[0]?.message ?? null;
       state.maxTick = 0;
       state.lastRewind = null;

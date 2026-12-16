@@ -1,16 +1,18 @@
-// The Lua code editor: CodeMirror 6 with Lua highlighting, a breakpoint
-// gutter, the debugger's current-line highlight and drone-error diagnostics.
+// The drone code editor: CodeMirror 6 with JavaScript highlighting (the drone
+// JS subset, src/jsvm), a breakpoint gutter, the debugger's current-line
+// highlight, drone-error diagnostics and, as you type, the subset compiler's
+// load errors. (Lua highlighting stays available until Lua is removed.)
 
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { lua } from "@codemirror/legacy-modes/mode/lua";
 import { javascript } from "@codemirror/legacy-modes/mode/javascript";
-import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
+import { type Diagnostic, forceLinting, linter, lintGutter } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip, MatchDecorator, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { API_DOCS, type ApiDoc, apiDoc, apiNameAt } from "./apiDocs";
+import { API_DOCS, type ApiDoc, apiNameAt, METHOD_DOCS, NAMESPACES } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
 
 // ---------------------------------------------------------------- breakpoints
@@ -146,28 +148,81 @@ const apiHover = hoverTooltip((view, pos) => {
   const line = view.state.doc.lineAt(pos);
   const hit = apiNameAt(line.text, pos - line.from);
   if (!hit || inCommentOrString(view.state, pos)) return null;
-  const d = apiDoc(hit.name)!;
-  return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(d) }) };
+  return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(hit.doc) }) };
 });
 
+const completionOf = (d: ApiDoc) => ({
+  label: d.name,
+  type: d.kind === "method" ? "method" : "function",
+  detail: d.signature,
+  info: () => docDom(d),
+  apply: d.apply ?? d.name,
+  boost: 10,
+});
+
+/** Completion: the drone API and the Math/Object/Array helpers by name; after `value.`, the
+ *  array methods and `length` (`ns.map`, `plan().length`). */
 function completeApi(ctx: CompletionContext): CompletionResult | null {
+  if (inCommentOrString(ctx.state, ctx.pos)) return null;
+  // `value.meth`, where value is not one of the namespaces (Math, Object, Array)
+  const member = ctx.matchBefore(/([\w$]+|[)\]])\s*\.\w*$/);
+  if (member) {
+    const dot = member.text.lastIndexOf(".");
+    const target = /^[\w$]+/.exec(member.text)?.[0];
+    if (target && /^\d/.test(target)) return null; // a number: 0.5
+    if (!target || !NAMESPACES.has(target)) return { from: member.from + dot + 1, options: METHOD_DOCS.map(completionOf), validFor: /^\w*$/ };
+  }
   const word = ctx.matchBefore(/[\w.]*/);
   if (!word || (word.from === word.to && !ctx.explicit)) return null;
-  if (inCommentOrString(ctx.state, ctx.pos)) return null;
   const before = word.from > 0 ? ctx.state.sliceDoc(word.from - 1, word.from) : "";
-  if (before === ":" || (before === "." && !word.text.startsWith("math"))) return null;
-  return {
-    from: word.from,
-    options: API_DOCS.map((d) => ({
-      label: d.name,
-      type: "function",
-      detail: d.signature,
-      info: () => docDom(d),
-      apply: d.apply ?? d.name,
-      boost: 10,
-    })),
-    validFor: /^[\w.]*$/,
-  };
+  if (before === "." || before === "$") return null;
+  return { from: word.from, options: API_DOCS.map(completionOf), validFor: /^[\w.]*$/ };
+}
+
+// ---------------------------------------------------------------- diagnostics: drone errors and live load errors
+
+type Doc = EditorState["doc"];
+
+/** The word (or single character) at 1-based `column` of a line, to underline. */
+function tokenRange(line: { from: number; to: number; text: string }, column: number): { from: number; to: number } {
+  const at = Math.max(0, Math.min(line.text.length, column - 1));
+  const word = /^[\w$]+/.exec(line.text.slice(at))?.[0].length ?? 0;
+  const from = line.from + at;
+  const to = Math.min(line.to, from + Math.max(1, word));
+  return to > from ? { from, to } : { from: line.from, to: line.to };
+}
+
+/** Drone error groups from the last run, at their line (and column, for load errors). */
+function runDiagnostics(doc: Doc, groups: readonly ErrorGroup[], onSelectDrone: (id: number) => void): Diagnostic[] {
+  return groups.map((g) => {
+    const line = doc.line(g.line !== null && g.line >= 1 && g.line <= doc.lines ? g.line : 1);
+    const range = g.column !== undefined && g.line !== null ? tokenRange(line, g.column) : { from: line.from, to: Math.max(line.from, line.to) };
+    return {
+      ...range,
+      severity: g.kind === "budget" || g.kind === "override" ? "warning" : "error",
+      source: g.kind === "override" ? "replaced move" : g.kind,
+      message: `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}${g.line === null ? " (no line)" : ""} — last at tick ${g.lastTick}`,
+      actions: g.droneIds.slice(0, 4).map((id) => ({ name: `drone #${id}`, apply: () => onSelectDrone(id) })),
+    };
+  });
+}
+
+type Compiler = typeof import("../jsvm/compile");
+let compiler: Promise<Compiler> | null = null;
+
+/** The live check while typing (JS): the subset compiler's first load error, if any. The
+ *  compiler (and acorn) load on first use, so they stay out of the page's first download. */
+async function compileDiagnostics(doc: Doc): Promise<Diagnostic[]> {
+  compiler ??= import("../jsvm/compile");
+  const { CompileError, compileProgram } = await compiler;
+  try {
+    compileProgram(doc.toString());
+    return [];
+  } catch (e) {
+    if (!(e instanceof CompileError)) return [];
+    const line = doc.line(Math.max(1, Math.min(doc.lines, e.line)));
+    return [{ ...tokenRange(line, e.column), severity: "error", source: "won't load", message: e.message }];
+  }
 }
 
 // ---------------------------------------------------------------- theme
@@ -178,7 +233,8 @@ const v = (name: string) => `var(--${name})`;
 
 const highlight = HighlightStyle.define([
   { tag: t.keyword, color: v("code-keyword"), fontWeight: "700" },
-  { tag: [t.number, t.bool, t.null], color: v("code-number") },
+  { tag: [t.number, t.bool, t.null, t.atom], color: v("code-number") },
+  { tag: t.propertyName, color: v("code-text") },
   { tag: [t.string, t.special(t.string)], color: v("code-string") },
   { tag: [t.comment, t.lineComment, t.blockComment], color: v("code-comment") },
   { tag: t.standard(t.variableName), color: v("code-builtin") },
@@ -186,14 +242,17 @@ const highlight = HighlightStyle.define([
   { tag: [t.operator, t.punctuation, t.bracket], color: v("code-punctuation") },
 ]);
 
-/** Lua keywords: never coloured as calls even when followed by "(". */
-const LUA_KEYWORDS = new Set(["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]);
+/** Keywords: never coloured as calls even when followed by "(" (JS, and Lua's while it remains). */
+const KEYWORDS = new Set([
+  ...["break", "case", "catch", "const", "continue", "delete", "do", "else", "for", "function", "if", "in", "instanceof", "let", "new", "of", "return", "switch", "typeof", "var", "void", "while"],
+  ...["and", "elseif", "end", "local", "nil", "not", "or", "repeat", "then", "until"],
+]);
 const callMark = Decoration.mark({ class: "cm-call" });
-/** Names followed by "(" are calls (move, light, plan, math.floor): the mockup's "function" colour. */
+/** Names followed by "(" are calls (move, light, plan, Math.floor, ns.map): the mockup's "function" colour. */
 const callMatcher = new MatchDecorator({
-  regexp: /\b[A-Za-z_][\w.]*(?=\s*\()/g,
+  regexp: /(?<![\w$])[A-Za-z_$][\w.$]*(?=\s*\()/g,
   decorate: (add, from, to, match, view) => {
-    if (LUA_KEYWORDS.has(match[0]) || inCommentOrString(view.state, from)) return;
+    if (KEYWORDS.has(match[0]) || inCommentOrString(view.state, from)) return;
     add(from, to, callMark);
   },
 });
@@ -277,24 +336,29 @@ const pageTheme = EditorView.theme(
 
 // ---------------------------------------------------------------- API
 
-const luaLanguage = StreamLanguage.define(lua);
-/** Drone JS subset spike (?lang=js). */
+/** The drone language: the JS subset (src/jsvm). */
 const jsLanguage = StreamLanguage.define(javascript);
+/** Lua, until it is removed. */
+const luaLanguage = StreamLanguage.define(lua);
 
 export interface CodeEditorOptions {
   parent: HTMLElement;
   doc: string;
   onChange?(code: string): void;
   onBreakpointsChange?(lines: number[]): void;
-  /** Highlighting: Lua (default) or JavaScript (the drone JS subset spike). */
-  language?: "lua" | "js";
+  /** The drone language: JavaScript (the default; also checks load errors as you type) or Lua. */
+  language?: "js" | "lua";
 }
 
 export class CodeEditor {
   readonly view: EditorView;
   private lastBreakpoints = "";
+  /** The last run's drone errors, shown with the live load check. */
+  private runErrors: { groups: readonly ErrorGroup[]; onSelectDrone: (id: number) => void } = { groups: [], onSelectDrone: () => {} };
 
   constructor(opts: CodeEditorOptions) {
+    const js = opts.language !== "lua";
+    const language = js ? jsLanguage : luaLanguage;
     const notify = EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString());
       const bps = breakpointLines(u.state);
@@ -304,6 +368,20 @@ export class CodeEditor {
         opts.onBreakpointsChange?.(bps);
       }
     });
+    // One lint source for both, so neither replaces the other: the run's errors, then (JS) the
+    // compiler's load error unless the run already reports it.
+    const lint = linter(
+      async (view) => {
+        const doc = view.state.doc;
+        const { groups, onSelectDrone } = this.runErrors;
+        const run = runDiagnostics(doc, groups, onSelectDrone);
+        if (!js) return run;
+        const live = (await compileDiagnostics(doc)).filter((d) => !groups.some((g) => g.kind === "load" && g.message === d.message));
+        if (view.state.doc !== doc) return run; // edited meanwhile: the next pass checks again
+        return [...run, ...live];
+      },
+      { delay: 400 },
+    );
     this.view = new EditorView({
       parent: opts.parent,
       state: EditorState.create({
@@ -312,8 +390,9 @@ export class CodeEditor {
           breakpointGutter,
           basicSetup,
           lintGutter(),
-          opts.language === "js" ? jsLanguage : luaLanguage,
-          (opts.language === "js" ? jsLanguage : luaLanguage).data.of({ autocomplete: completeApi }),
+          lint,
+          language,
+          language.data.of({ autocomplete: completeApi }),
           apiHover,
           lastLineState,
           EditorState.tabSize.of(2),
@@ -334,7 +413,7 @@ export class CodeEditor {
   /** Replace the whole document (clears breakpoints, diagnostics and the debug line). */
   setCode(code: string, breakpoints: number[] = []): void {
     this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: code }, effects: [clearBreakpointsEffect.of(null), currentLineEffect.of(null), lastLineEffect.of(null)] });
-    this.view.dispatch(setDiagnostics(this.view.state, []));
+    this.setErrors([], () => {});
     this.setBreakpoints(breakpoints);
   }
 
@@ -380,22 +459,10 @@ export class CodeEditor {
     this.view.focus();
   }
 
-  /** Show aggregated drone errors as inline diagnostics. */
+  /** Show aggregated drone errors as inline diagnostics (with the live load check). */
   setErrors(groups: ErrorGroup[], onSelectDrone: (id: number) => void): void {
-    const doc = this.view.state.doc;
-    const diagnostics: Diagnostic[] = [];
-    for (const g of groups) {
-      const line = doc.line(g.line !== null && g.line >= 1 && g.line <= doc.lines ? g.line : 1);
-      diagnostics.push({
-        from: line.from,
-        to: Math.max(line.from, line.to),
-        severity: g.kind === "budget" || g.kind === "override" ? "warning" : "error",
-        source: g.kind === "override" ? "replaced move" : g.kind,
-        message: `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}${g.line === null ? " (no line)" : ""} — last at tick ${g.lastTick}`,
-        actions: g.droneIds.slice(0, 4).map((id) => ({ name: `drone #${id}`, apply: () => onSelectDrone(id) })),
-      });
-    }
-    this.view.dispatch(setDiagnostics(this.view.state, diagnostics));
+    this.runErrors = { groups, onSelectDrone };
+    forceLinting(this.view);
   }
 
   focus(): void {
