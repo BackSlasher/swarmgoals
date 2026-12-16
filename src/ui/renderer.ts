@@ -66,6 +66,10 @@ export class GridRenderer implements Renderer {
   insets = { top: 0, bottom: 0 };
   /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
   private crashFx: { key: string; start: number; drones: Set<number> } | null = null;
+  /** Bumped on every push(); part of the redraw signature. */
+  private pushes = 0;
+  /** What the last frame drew from; draw() skips a frame when nothing in it changed. */
+  private lastSig = "";
   /** Toy animals on drones and assigned tiles: automatic, or forced with ?animals=on|off. */
   animals: "auto" | "on" | "off" = animalsOverride();
 
@@ -182,6 +186,13 @@ export class GridRenderer implements Renderer {
     } else this.crashFx = null;
     this.arrivedAt = now;
     this.glideMs = Math.max(1, glideMs);
+    this.pushes++;
+  }
+
+  /** Everything a still frame depends on. Mid-glide and crash pulses always redraw. */
+  private signature(cssW: number, cssH: number, dpr: number): string {
+    const fonts = typeof document !== "undefined" ? document.fonts?.status : "";
+    return [this.pushes, cssW, cssH, dpr, this.selected, this.pausedDrone, this.showLinks, JSON.stringify(this.highlight), this.insets.top, this.insets.bottom, this.animals, currentTheme().id, this.still, fonts].join("|");
   }
 
   private drawnPos(d: DroneSnapshot, now: number): { x: number; y: number } {
@@ -274,6 +285,12 @@ export class GridRenderer implements Renderer {
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
     }
+    // Draw on demand: a full redraw with glows is slow on software canvases, and
+    // redrawing an unchanged frame 60 times a second starves the rest of the page.
+    const moving = now - this.arrivedAt <= this.glideMs || (!!this.crashFx && !this.still);
+    const sig = `${moving}|${this.signature(cssW, cssH, dpr)}`; // the first still frame after a glide is drawn too
+    if (!moving && sig === this.lastSig) return;
+    this.lastSig = sig;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pal = currentTheme().scene;
     ctx.fillStyle = pal.background;

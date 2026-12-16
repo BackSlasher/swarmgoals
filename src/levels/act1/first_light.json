@@ -9,7 +9,7 @@
   "nudges": [
     "Press Run and watch where the drones stop. They all fly forward to the right row, but the starter never moves them sideways, so most of them end up beside their pixel.",
     "Once a drone is on its row, compare its x with `me.x`. If it is to the left, `move(1, 0)`. If it is to the right, `move(-1, 0)`.",
-    "Add two branches after the `if y < me.y` check: `elseif x < me.x then move(1, 0) elseif x > me.x then move(-1, 0)`. A drone that is already on its pixel calls neither, so it stays there."
+    "Add two branches after the `if y < me.y` check: `elseif x < me.x then move(1, 0)` and `elseif x > me.x then move(-1, 0)`. A drone that is already on its pixel calls neither, so it stays there."
   ],
   "hints": [
     "plan()[id()] is this drone's own pixel: {x=, y=, r=, g=, b=}.",

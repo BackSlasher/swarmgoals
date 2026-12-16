@@ -60,7 +60,7 @@ code { font-family: var(--font-mono); }
 .muted { color: var(--muted); } .indent { padding-left: 14px; }
 .crash { color: var(--danger); } .goal { color: var(--success); } .warn { color: var(--warning); }
 kbd { font: 10px var(--font-mono); color: var(--muted); }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 body:not(.dev) .dev-only { display: none !important; }
 .has-tip { cursor: help; text-decoration: underline dotted color-mix(in srgb, var(--muted) 70%, transparent); text-underline-offset: 3px; }
 
@@ -135,7 +135,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 12px var(--side-w); 
 #controls #pause:not(:disabled) { background: var(--accent2); color: var(--on-accent); box-shadow: var(--glow-accent2); }
 #controls.debugging .dbg:not(:disabled) { color: var(--warning); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warning) 70%, transparent); }
 #controls .speed-icon { width: 18px; height: 18px; color: var(--muted); flex: 0 0 auto; margin-left: 2px; }
-#timelineLabel, #speedLabel { font: 400 12px var(--font-mono); color: var(--muted); white-space: nowrap; }
+#timelineLabel, #speedLabel { font: 400 12px var(--font-mono); color: var(--muted); }
 #timelineLabel { min-width: 74px; text-align: right; }
 #speedLabel { min-width: 56px; }
 
@@ -191,11 +191,11 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
 /* score pills (solved toast) */
 .score-sub { color: var(--muted); margin: 2px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .score-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.score-pill { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 11px; border-radius: 12px; background: var(--glass); border: 1.5px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.score-pill { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 11px; border-radius: 12px; background: var(--glass); border: 1.5px solid var(--line); font-size: 12px; color: var(--muted); }
 .score-pill b { font: 700 18px/1.2 var(--font-display); color: var(--text); }
 .score-pill.best { border-color: color-mix(in srgb, var(--accent3) 70%, transparent); }
 .score-pill.best b { color: var(--accent3); }
-.best-badge { font: 600 12px/1.5 var(--font-display); color: var(--on-accent); background: var(--accent3); border-radius: 99px; padding: 0 10px; box-shadow: 0 0 12px color-mix(in srgb, var(--accent3) 55%, transparent); white-space: nowrap; }
+.best-badge { font: 600 12px/1.5 var(--font-display); color: var(--on-accent); background: var(--accent3); border-radius: 99px; padding: 0 10px; box-shadow: 0 0 12px color-mix(in srgb, var(--accent3) 55%, transparent); }
 
 /* crash details inside the crash toast */
 .toast details { margin-top: 4px; }
@@ -290,7 +290,7 @@ legend { color: var(--muted); }
 .lp .lp-nudge li.lp-nudge-new { animation: lp-nudge-in 0.35s ease-out; }
 @keyframes lp-nudge-in { from { opacity: 0; transform: translateY(-3px); } }
 .lp .lp-nudge-more { font-size: 12px; }
-.lp .lp-brief code { font: 11.5px var(--font-mono); color: var(--text); background: var(--glass); border-radius: 4px; padding: 0 3px; white-space: nowrap; }
+.lp .lp-brief code { font: 11.5px var(--font-mono); color: var(--text); background: var(--glass); border-radius: 4px; padding: 0 3px; }
 .lp .lp-notes-head { font: 600 11px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
 .lp table { border-collapse: collapse; font: 12px var(--font-mono); width: 100%; }
 .lp td, .lp th { padding: 2px 8px 2px 0; text-align: left; vertical-align: top; }
@@ -320,7 +320,7 @@ legend { color: var(--muted); }
 .lp .lp-plan-scroll { max-height: 232px; overflow: auto; overscroll-behavior: contain; margin: 0 4px 6px; border-radius: 8px; }
 .lp .lp-plan-table, .lp .lp-plan-kv { width: auto; min-width: 100%; font: 12px/1.35 var(--font-mono); font-variant-numeric: tabular-nums; }
 .lp .lp-plan-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 2px 6px; text-align: right; font: 500 11px var(--font-mono); color: var(--muted); }
-.lp .lp-plan-table td { padding: 1px 6px; text-align: right; color: var(--text); white-space: nowrap; }
+.lp .lp-plan-table td { padding: 1px 6px; text-align: right; color: var(--text); }
 .lp .lp-plan-table td:not(.num) { text-align: left; }
 .lp .lp-plan-table .lp-plan-idx { text-align: left; color: var(--muted); padding-left: 6px; }
 .lp .lp-plan-table tr.linked { cursor: default; }
