@@ -49,6 +49,17 @@ export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: n
   const nudgeBox = composite(page, u.panel, hexA(u.accent2, 0.09));
   for (const k of ["text", "muted", "accent2"] as const) check(u[k], `ui.${k}`, nudgeBox, "nudge box");
   check(u.text, "ui.text", composite(page, u.panel, hexA(u.accent2, 0.09), hexA(u.text, 0.07)), "nudge code span");
+  // The Results tab (app.css .outcome, .tests-table, .problem). Toned kickers, test results and problem rows
+  // sit on the bare panel (danger fails on any tint of it); a card's tone tints only its lower right, under
+  // text, muted and drone links (accent2 at 14% on top). The live card is glass (text at 7%) with warnings.
+  for (const tone of ["danger", "success", "warning", "accent2"] as const) {
+    const card = composite(page, u.panel, hexA(u[tone], 0.08));
+    for (const k of ["text", "muted"] as const) check(u[k], `ui.${k}`, card, `${tone} outcome card (tinted corner)`);
+    check(u.accent2, "ui.accent2", composite(page, u.panel, hexA(u[tone], 0.08), hexA(u.accent2, 0.14)), `drone link on the ${tone} card`);
+  }
+  check(u.warning, "ui.warning", planBlock, "live outcome card");
+  // Dock tabs: the selected tab is glass-hi (text at 13%) on the panel, with text only.
+  check(u.text, "ui.text", composite(page, u.panel, hexA(u.text, 0.13)), "selected dock tab");
   for (const k of ["accent", "accent2", "accent3", "accentEnd", "success", "danger", "warning", "text"] as const) check(u.onAccent, "ui.onAccent", composite(u[k]), `ui.${k}`);
   const codeBgs: Record<string, readonly [number, number, number]> = {
     "code.bg": composite(c.bg),

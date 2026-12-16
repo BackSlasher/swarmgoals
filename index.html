@@ -79,9 +79,13 @@
             <span id="scriptNote" class="warn"></span>
             <span class="spacer"></span>
             <span id="debugLocation"></span>
+            <div id="tests" class="tests"><span class="tests-label" aria-hidden="true">Test</span><div class="seg" role="tablist" aria-label="Test cases"></div></div>
+            <div class="menu-wrap" id="codeMenuWrap">
+              <button id="codeMenu" class="icon more" aria-haspopup="menu" aria-expanded="false" aria-controls="codeMenuList" title="More: reset to the starter code" aria-label="Code menu"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.7" fill="currentColor"/><circle cx="10" cy="10" r="1.7" fill="currentColor"/><circle cx="15.5" cy="10" r="1.7" fill="currentColor"/></svg></button>
+              <div id="codeMenuList" class="menu" role="menu" aria-label="Code" hidden></div>
+            </div>
           </div>
           <div id="editor"></div>
-          <div id="problems"></div>
         </section>
         <div id="rowSplit" role="separator" aria-orientation="horizontal" aria-label="Resize the editor and the panel under it" title="Drag to resize; double-click to reset"></div>
         <!-- The dock: one panel, one tab shown at a time (main.ts showTab). -->
@@ -89,11 +93,13 @@
           <div class="dock-tabs" role="tablist" aria-label="Panels">
             <button class="dock-tab" role="tab" id="tab-level" data-tab="level" aria-controls="panel-level">Brief</button>
             <button class="dock-tab" role="tab" id="tab-inspector" data-tab="inspector" aria-controls="panel-inspector">Drone<span class="count" id="inspectorHint"></span></button>
+            <button class="dock-tab" role="tab" id="tab-results" data-tab="results" aria-controls="panel-results">Results<span class="badge" id="resultsBadge"></span></button>
             <button class="dock-tab" role="tab" id="tab-list" data-tab="list" aria-controls="panel-list">Levels</button>
             <button id="dockCollapse" class="icon dock-collapse" aria-expanded="true" title="Collapse the panel (more room for the code)" aria-label="Collapse the panel"><span class="chev"></span></button>
           </div>
           <section class="dock-panel" id="panel-level" data-panel="level" role="tabpanel" aria-labelledby="tab-level"><div id="levelPanel"></div></section>
           <section class="dock-panel" id="panel-inspector" data-panel="inspector" role="tabpanel" aria-labelledby="tab-inspector"><div id="inspector"></div></section>
+          <section class="dock-panel" id="panel-results" data-panel="results" role="tabpanel" aria-labelledby="tab-results"><div id="results"></div></section>
           <section class="dock-panel" id="panel-list" data-panel="list" role="tabpanel" aria-labelledby="tab-list">
             <div class="panel-head-row">
               <span class="panel-title">Levels</span>

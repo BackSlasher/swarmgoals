@@ -4,7 +4,7 @@
 // Layout (index.html): a slim top bar (where, status), the viewport (canvas,
 // toasts, the control bar overlaid along its bottom), and a resizable right
 // column with the editor on top and the tabbed dock under it (Brief, Drone,
-// Levels), which brings the relevant tab forward by itself (showTab).
+// Results, Levels), which brings the relevant tab forward by itself (showTab).
 //
 // Sections: setup / state / worker / editor / context and routing / Submit /
 // crash and goal / actions / rendering / layout / keyboard / start-up.
@@ -18,13 +18,14 @@ import { ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
-import { mascotLabel } from "./ui/animals";
 import { crashSummary, isCodeDeath, primaryCrash, renderCrashReport } from "./ui/crashReport";
 import { type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel, solvedBody } from "./ui/levelpanel";
+import { ResultsPanel } from "./ui/resultsPanel";
+import { chipLabel } from "./ui/resultsModel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
 import { padFromSpawn } from "./ui/scene3d/timeline";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
@@ -65,7 +66,6 @@ const statusEl = $<HTMLDivElement>("status");
 const whereEl = $<HTMLSpanElement>("where");
 const scriptNote = $<HTMLSpanElement>("scriptNote");
 const debugLocation = $<HTMLSpanElement>("debugLocation");
-const problemsEl = $<HTMLDivElement>("problems");
 const scrub = $<HTMLInputElement>("scrub");
 const timelineLabel = $<HTMLSpanElement>("timelineLabel");
 const controlsEl = $<HTMLDivElement>("controls");
@@ -105,6 +105,10 @@ const state = {
   scrubbing: false,
   /** A live run of this load reached the goal and Submit was started for it. */
   autoSubmitted: false,
+  /** The loaded code failed to compile: the message. */
+  loadError: null as string | null,
+  /** Outcome of the live run ("crash@8"), to notice changes. */
+  outcomeKey: "",
 };
 
 /** What the live view shows: a campaign level and test, a premade sandbox world, or a user sandbox. */
@@ -157,8 +161,13 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   switch (m.type) {
     case "ready":
       state.message = m.loadErrors.length ? { text: `Script failed to load: ${m.loadErrors[0]!.message}`, cls: "crash" } : null;
+      state.loadError = m.loadErrors[0]?.message ?? null;
       state.maxTick = 0;
       state.lastRewind = null;
+      renderResultsLive();
+      // A code error that stops the run brings Results forward (not when a level is just being opened).
+      if (state.loadError && !openingContext) showTab("results");
+      openingContext = false;
       break;
     case "snapshot":
       onSnapshot(m);
@@ -209,9 +218,17 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
   }
   updateErrors(m.snapshot);
   const crashKey = m.snapshot.outcome?.kind === "crash" ? `${m.snapshot.outcome.tick}` : "";
+  renderResultsLive();
   if (crashKey !== state.crashKey) {
     state.crashKey = crashKey;
     renderCrash(m.snapshot);
+    if (crashKey) showTab("results"); // the outcome card explains the crash
+  }
+  const out = m.snapshot.outcome;
+  const outcomeKey = out ? `${out.kind}@${out.tick}` : "";
+  if (outcomeKey !== state.outcomeKey) {
+    state.outcomeKey = outcomeKey;
+    renderTests(); // the active chip shows the live run's ✓/✕
   }
   if (m.snapshot.outcome?.kind === "goal") onLiveGoal(m.snapshot);
   renderTimeline();
@@ -292,12 +309,6 @@ function showContextCode(): void {
 
 const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
   onSelect: (l) => navigate({ mode: "campaign", levelId: l.id, test: null }),
-  onResetCode: (l) => {
-    codes.clearCode(l.id);
-    setEditorCode(l.starterCode, editor.breakpoints);
-    load();
-  },
-  onLoadTest: (i) => selectTest(i),
   plan: {
     onHover: (hl) => (renderer.highlight = hl),
     onToggle: (open) => prefs.update({ collapsed: { ...prefs.get().collapsed, plan: !open } }),
@@ -313,6 +324,90 @@ const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
   planOpen: !prefs.get().collapsed.plan,
 });
 levelPanel.setProgress(progress.all());
+
+const resultsPanel = new ResultsPanel($("results"), {
+  onLoadTest: (i) => selectTest(i),
+  rewind: (t) => rewind(t),
+  selectDrone: (id) => selectDrone(id),
+  gotoLine: (line) => editor.gotoLine(line),
+  stepIntoAt: (t, id) => {
+    rewind(t);
+    selectDrone(id);
+    send({ type: "debug", action: "stepInto", droneId: id });
+  },
+  onBadge: (b) => {
+    const el = $("resultsBadge");
+    el.textContent = b?.text ?? "";
+    el.className = b ? `badge ${b.tone}` : "badge";
+    el.title = b?.title ?? "";
+  },
+});
+
+/** Tell the Results tab about the live run. */
+function renderResultsLive(): void {
+  const l = puzzle();
+  resultsPanel.setLive({
+    snap: state.snap,
+    runState: state.runState,
+    maxTicks: l?.config.maxTicks ?? null,
+    testName: l ? testTitle(currentTests()[testIndex]!) : null,
+    loadError: state.loadError,
+  });
+}
+
+/** Reset to starter code: in the editor bar's ⋯ menu, with a confirm step. */
+function resetToStarter(): void {
+  const l = puzzle();
+  if (!l) return;
+  codes.clearCode(l.id);
+  setEditorCode(l.starterCode, editor.breakpoints);
+  load();
+}
+{
+  const btn = $<HTMLButtonElement>("codeMenu");
+  const menu = $("codeMenuList");
+  const close = (focus = false) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    if (focus) btn.focus();
+  };
+  const item = (label: string, onClick: () => void, cls = "") => {
+    const b = h("button", { role: "menuitem", class: cls || undefined }, label);
+    b.onclick = onClick;
+    return b;
+  };
+  const showItems = () => {
+    const reset = item("Reset to starter code…", () => {
+      // confirm in place
+      const yes = item("Reset code", () => {
+        close(true);
+        resetToStarter();
+      }, "danger");
+      yes.dataset.role = "confirm-reset";
+      menu.replaceChildren(h("p", { class: "menu-note" }, "Replace your code with this level's starter code? Your changes are lost."), h("div", { class: "menu-acts" }, yes, item("Cancel", () => close(true))));
+      yes.focus();
+    }, "lp-reset");
+    menu.replaceChildren(reset);
+    return reset;
+  };
+  btn.onclick = () => {
+    if (!menu.hidden) return close();
+    const first = showItems();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    first.focus();
+  };
+  menu.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close(true);
+    }
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (!$("codeMenuWrap").contains(e.target as Node)) close();
+  });
+}
 
 const sandboxPanel = new SandboxPanel($("sandboxList"), PREMADES, sandboxes, {
   onSelect: (sel: SandboxSelection) => navigate(sel.kind === "premade" ? { mode: "sandbox", premade: sel.id } : { mode: "sandbox-mine", id: sel.id }),
@@ -359,6 +454,8 @@ function navigate(r: Route): void {
 
 /** False until the first context has been shown (ctx starts as a placeholder). */
 let contextShown = false;
+/** A new level or sandbox is loading: its load errors don't pull the Results tab forward. */
+let openingContext = false;
 
 function setContext(next: Context, ti: number): void {
   const same =
@@ -369,6 +466,7 @@ function setContext(next: Context, ti: number): void {
   if (same && ti === testIndex) return;
   const startUp = !contextShown;
   contextShown = true;
+  openingContext = !same;
   flushSave();
   if (!same) {
     toasts.close("verdict"); // a Solved / Not solved verdict belongs to the level it was about
@@ -458,19 +556,26 @@ function renderMode(): void {
   }
 }
 
-/** The test selector in the briefing: "Test 1 … Test N", coloured by the last check. */
+/** The test chips in the editor bar ("1 gappy" 2 3 ...), coloured by the last check or the live run. */
 function renderTests(): void {
   const l = puzzle();
-  const el = levelPanel.testsEl;
-  if (!l) return el.replaceChildren();
-  el.replaceChildren(
+  const wrap = $("tests");
+  const seg = wrap.querySelector<HTMLElement>(".seg")!;
+  resultsPanel.setTests(l?.tests ?? null, testIndex);
+  wrap.hidden = !l;
+  $("codeMenuWrap").hidden = !l;
+  if (!l) return seg.replaceChildren();
+  (wrap.querySelector(".tests-label") as HTMLElement).hidden = l.tests.length < 2;
+  seg.replaceChildren(
     ...l.tests.map((t, i) => {
-      const r = lastResults?.[i];
-      const b = Object.assign(document.createElement("button"), { textContent: t.name, title: r ? `${testTitle(t)}\nlast check: ${r.reason}` : testTitle(t) });
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(i === testIndex));
+      const st = resultsPanel.status(i);
+      const why = resultsPanel.reason(i);
+      const active = i === testIndex;
+      const b = h("button", { role: "tab", title: why ? `${testTitle(t)}\n${st === "passed" ? "✓" : "✕"} ${why}` : testTitle(t), "aria-label": testTitle(t) }, chipLabel(t, i, active, l.tests.length));
+      b.setAttribute("aria-selected", String(active));
+      b.tabIndex = active ? 0 : -1;
       b.dataset.test = slug(t.name);
-      b.className = [i === testIndex ? "active" : "", r ? (r.passed ? "passed" : "failed") : ""].join(" ").trim();
+      b.className = [active ? "active" : "", st ?? ""].join(" ").trim();
       b.onclick = () => selectTest(i);
       return b;
     }),
@@ -498,7 +603,10 @@ function submit(l: Level, source: string, auto: string | null): void {
     verifyWorker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.v !== PROTOCOL_VERSION) return verifyFailed(`worker protocol v${m.v}, UI expects v${PROTOCOL_VERSION}`);
-      if (m.type === "verifyProgress" && m.requestId === verifyRequest) levelPanel.progressTest(m.result, m.index, m.total);
+      if (m.type === "verifyProgress" && m.requestId === verifyRequest && verifyJob?.level === puzzle()) {
+        resultsPanel.progressTest(m.result, m.index);
+        renderTests(); // the chips fill in as tests finish
+      }
       else if (m.type === "verifyResult" && m.requestId === verifyRequest && verifyJob) onVerifyResult(verifyJob, m.report);
       else if (m.type === "error") verifyFailed(m.message);
     };
@@ -506,8 +614,9 @@ function submit(l: Level, source: string, auto: string | null): void {
   }
   verifyJob = { level: l, auto };
   if (source === editor.code) codes.saveCode(l.id, source);
-  showTab("level");
-  levelPanel.verifying(l.tests.length, auto ? `Goal reached on ${auto}.` : undefined);
+  showTab("results");
+  resultsPanel.verifying(l.tests.length, auto ? `Goal reached on ${auto}.` : null, source);
+  renderTests();
   toasts.show({
     id: "verdict",
     kind: "info",
@@ -519,7 +628,7 @@ function submit(l: Level, source: string, auto: string | null): void {
 }
 
 function verifyFailed(message: string): void {
-  levelPanel.verifyFailed(message);
+  resultsPanel.verifyFailed(message);
   toasts.show({ id: "verdict", kind: "failure", title: "Verification failed to run", body: message });
 }
 
@@ -533,7 +642,9 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
   levelPanel.setProgress(progress.all());
   // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
   if (job.level !== puzzle()) return;
-  levelPanel.showResults(report, rec.progress.best, rec.improved);
+  resultsPanel.showReport(report, rec.progress.best, rec.improved);
+  renderTests();
+  showTab("results");
   if (report.passed) {
     const s = report.scores;
     const body = solvedBody(job.level.title, s, rec.improved);
@@ -625,22 +736,10 @@ function updateErrors(snap: WorldSnapshot): void {
   state.errorsKey = key;
   state.errors = groups;
   editor.setErrors(groups, selectDrone);
-  problemsEl.replaceChildren(
-    ...groups.map((g) => {
-      const row = h(
-        "div",
-        { class: `problem ${g.kind === "budget" || g.kind === "override" ? "warning" : "error"}`, title: `Drones: ${g.droneIds.join(", ")}` },
-        h("span", { class: "where" }, g.line !== null ? `line ${g.line}` : "—"),
-        h("span", { class: "what" }, `${g.droneIds.length} drone${g.droneIds.length === 1 ? "" : "s"}: ${g.message}`),
-        h("span", { class: "muted" }, `${g.kind}, last tick ${g.lastTick}`),
-      );
-      row.onclick = () => {
-        if (g.line !== null) editor.gotoLine(g.line);
-        selectDrone(g.droneIds[0]!);
-      };
-      return row;
-    }),
-  );
+  resultsPanel.setProblems(groups, (g) => {
+    if (g.line !== null) editor.gotoLine(g.line);
+    selectDrone(g.droneIds[0]!);
+  });
 }
 
 // ---------------------------------------------------------------- actions
@@ -659,6 +758,8 @@ function load(): void {
   state.pause = null;
   state.maxTick = 0;
   state.autoSubmitted = false;
+  state.loadError = null;
+  resultsPanel.loaded(source);
   clearCrash();
   editor.setCurrentLine(null);
   editor.setLastLine(null);
@@ -745,12 +846,6 @@ function renderStatus(): void {
               : "Pixels of the picture filled by a drone showing the right colour.",
           ),
         );
-        const wrong = g.wrongDrone ?? [];
-        if (wrong.length) {
-          const w = wrong[0]!;
-          const more = wrong.length > 1 ? ` (+${wrong.length - 1} more)` : "";
-          parts.push(span(`(${w.x}, ${w.y}) wants ${mascotLabel(w.want)}, not ${mascotLabel(w.have)}${more}`, "warn wrong-drone", "This pixel is assigned to one drone; another drone there doesn't count."));
-        }
       }
       if (g.checkpoint < g.checkpoints)
         parts.push(
@@ -761,8 +856,6 @@ function renderStatus(): void {
           ),
         );
     }
-    const st = s.stats;
-    if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) parts.push(span(`errors ${st.errors} budget ${st.budgetEvents} oom ${st.memoryDeaths} fried ${st.fried}`, "warn"));
     if (DEV) parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`, "dev-hash"));
   }
   if (state.message && state.message.cls !== "crash") parts.push(span(state.message.text, state.message.cls));
@@ -819,7 +912,7 @@ function renderInspectorPanel(): void {
 // never takes keyboard focus and never scrolls the editor. Each tab keeps its
 // own scroll position.
 
-type Tab = "level" | "inspector" | "list";
+type Tab = "level" | "inspector" | "results" | "list";
 const dockEl = $("dock");
 const dockCollapse = $<HTMLButtonElement>("dockCollapse");
 const tabButtons = [...dockEl.querySelectorAll<HTMLButtonElement>(".dock-tab")];

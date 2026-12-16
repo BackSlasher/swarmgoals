@@ -88,3 +88,66 @@ test("row splitter: dragging resizes the dock and is remembered; double-click re
   await page.locator("#rowSplit").dblclick();
   expect(Math.abs((await dockH()) - start)).toBeLessThan(3);
 });
+
+test("auto-switch: a crash brings Results forward with the outcome card; the chip and the tab are marked", async ({ page, openApp }) => {
+  await openLevel(page, openApp, "count-off");
+  await expect(page.locator("#tests [data-test]")).toHaveCount(5);
+  await expect(page.locator('#tests [data-test="test-1"]')).toHaveText("1 gappy");
+  await page.locator("#run").click();
+  await expect(page.locator('[data-toast="crash"]')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => selected(page)).toBe("results");
+  const card = page.locator("#results .outcome.bad");
+  await expect(card).toContainText("Lights out");
+  await expect(card).toContainText("Test 1: gappy");
+  await expect(page.locator("#resultsBadge")).toHaveText("✕");
+  await expect(page.locator('#tests [data-test="test-1"]')).toHaveClass(/failed/);
+  await expect(page.locator('#results tr[data-role="test-result"]').first()).toContainText("crash at tick");
+  // a test row loads that test; the chips follow
+  await page.locator('#results tr[data-role="test-result"]').nth(2).click();
+  await expect.poll(() => page.evaluate(() => window.swarm.testIndex)).toBe(2);
+  await expect(page.locator('#tests [data-test="test-3"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('#tests [data-test="test-3"]')).toHaveText("3 packed right");
+  // a chip loads a test too
+  await page.locator('#tests [data-test="test-2"]').click();
+  await expect.poll(() => page.evaluate(() => window.swarm.testIndex)).toBe(1);
+});
+
+test("auto-switch: reaching the goal checks every test in Results; solved shows the verdict and scores", async ({ page, openApp }) => {
+  const { readFile } = await import("node:fs/promises");
+  const solution = await readFile("/harness/solutions/first_light.lua", "utf8");
+  await openLevel(page, openApp, "first-light");
+  await page.evaluate((c) => {
+    window.swarm.editor.setCode(c);
+    window.swarm.load();
+    const s = document.querySelector("#speed");
+    s.value = "100";
+    s.dispatchEvent(new Event("input"));
+  }, solution);
+  await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
+  await tab(page, /Brief/).click();
+  await page.locator("#run").click();
+  const verdict = page.locator('#results [data-role="verdict"]');
+  await expect(verdict).toContainText("Solved! Every test passes.", { timeout: 30_000 });
+  await expect.poll(() => selected(page)).toBe("results");
+  await expect(verdict.locator(".score-pill")).toHaveCount(4);
+  await expect(page.locator("#resultsBadge")).toHaveText("✓ 1/1");
+  await expect(page.locator('#tests [data-test="test-1"]')).toHaveClass(/passed/);
+});
+
+test("the ⋯ menu resets the code to the starter, after a confirm", async ({ page, openApp }) => {
+  await openLevel(page, openApp, "first-light");
+  const starter = await page.evaluate(() => window.swarm.editor.code);
+  await page.evaluate(() => window.swarm.editor.setCode("-- mine\nfunction step() end\n"));
+  await page.locator("#codeMenu").click();
+  await page.getByRole("menuitem", { name: /Reset to starter code/ }).click();
+  await expect(page.locator("#codeMenuList")).toContainText("Your changes are lost");
+  // Escape closes without resetting
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#codeMenuList")).toBeHidden();
+  expect(await page.evaluate(() => window.swarm.editor.code)).toContain("-- mine");
+  await page.locator("#codeMenu").click();
+  await page.getByRole("menuitem", { name: /Reset to starter code/ }).click();
+  await page.getByRole("menuitem", { name: "Reset code" }).click();
+  await expect.poll(() => page.evaluate(() => window.swarm.editor.code)).toBe(starter);
+  await expect(page.locator("#codeMenuList")).toBeHidden();
+});

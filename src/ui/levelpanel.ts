@@ -1,11 +1,11 @@
-// Level select, briefing and results panel. Plain DOM, no framework.
+// Level select and the Brief. Plain DOM, no framework. (Results, the test
+// chips and "Reset to starter code" live elsewhere: resultsPanel.ts, main.ts.)
 // main.ts owns the worker(s) and the editor; this panel only renders and calls back.
 // Styles: src/ui/style/app.css (.lp).
 
 import { SCORE_KEYS, SCORE_LABELS, type Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
 import type { LevelProgress, ProgressMap } from "../levels/progress";
-import type { TestResult, VerifyReport } from "../verify/verify";
 import type { GoalPredicate } from "../engine/types";
 import { animalsOverride, showAnimals } from "./animals";
 import { PlanPanel, type PlanPanelHooks } from "./planPanel";
@@ -39,9 +39,6 @@ function withCode(text: string): (Node | string)[] {
 
 export interface LevelPanelHooks {
   onSelect(level: Level): void;
-  onResetCode(level: Level): void;
-  /** Load test case `index` of the active level into the live view (e.g. a failed one from the results). */
-  onLoadTest(index: number): void;
   /** The Plan section (hover linking, open state, clipboard). */
   plan: PlanPanelHooks;
   /** Whether the Plan section starts open. */
@@ -98,13 +95,6 @@ export class LevelPanel {
   private active: Level | null = null;
   private progress: ProgressMap = {};
   private readonly briefEl = el("div", { className: "lp-brief" });
-  /** Test selector; main.ts renders the buttons into it. */
-  readonly testsEl = el("span", { className: "seg" });
-  private readonly resultsEl = el("div");
-  private readonly checkNote = el("span", { className: "lp-check-note", textContent: "Reach the goal in a run and every test is checked." });
-  private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.checkNote);
-  private readonly resetBtn = el("button", { className: "small lp-reset", textContent: "Reset to starter code" });
-  private busy = false;
   private readonly nudges: NudgeStore;
   /** The level's plan() data, under the goal. */
   readonly plan: PlanPanel;
@@ -119,9 +109,7 @@ export class LevelPanel {
     this.nudges = new NudgeStore(hooks.store);
     listRoot.classList.add("lp");
     root.classList.add("lp");
-    this.resetBtn.onclick = () => this.active && this.hooks.onResetCode(this.active);
-    this.resultsEl.dataset.role = "results";
-    root.append(this.briefEl, this.testsRow, el("div", { className: "lp-actions" }, this.resetBtn), this.resultsEl);
+    root.append(this.briefEl);
     this.renderList();
     this.renderBriefing();
   }
@@ -139,10 +127,6 @@ export class LevelPanel {
 
   /** Show a level without notifying main. */
   show(level: Level): void {
-    if (this.active !== level) {
-      this.resultsEl.replaceChildren();
-      this.busy = false; // a check still running belongs to the level we left
-    }
     this.active = level;
     this.renderList();
     this.renderBriefing();
@@ -150,10 +134,6 @@ export class LevelPanel {
 
   get current(): Level | null {
     return this.active;
-  }
-
-  get isBusy(): boolean {
-    return this.busy;
   }
 
   private renderList(): void {
@@ -223,57 +203,6 @@ export class LevelPanel {
     };
     render();
     return box;
-  }
-
-  /** Submission started. */
-  verifying(total: number, why?: string): void {
-    this.busy = true;
-    this.resultsEl.replaceChildren(el("div", { className: "lp-hist", textContent: `${why ? `${why} ` : ""}Verifying ${total} test${total === 1 ? "" : "s"}...` }));
-  }
-
-  progressTest(r: TestResult, index: number, total: number): void {
-    this.resultsEl.append(el("div", { className: r.passed ? "lp-pass" : "lp-fail", textContent: `${r.name} (${index + 1}/${total}): ${r.passed ? "pass" : "FAIL"}` }));
-  }
-
-  verifyFailed(message: string): void {
-    this.busy = false;
-    this.resultsEl.replaceChildren(el("div", { className: "lp-fail", textContent: `Verification failed to run: ${message}` }));
-  }
-
-  /** Show a finished report. `best` is the stored best after recording this report. */
-  showResults(report: VerifyReport, best: Scores | null, improved: (keyof Scores)[]): void {
-    this.busy = false;
-    const failed = report.tests.filter((t) => !t.passed).length;
-    const head = el("div", { className: `lp-verdict ${report.passed ? "lp-pass" : "lp-fail"}`, textContent: report.passed ? "Solved! Every test passes." : `Not solved: ${failed} of ${report.tests.length} test${report.tests.length === 1 ? "" : "s"} failed. Click a failed test to load it.` });
-    head.dataset.role = "verdict";
-    const testsTable = el(
-      "table",
-      {},
-      el("tr", {}, el("th", { textContent: "test" }), el("th", { textContent: "result" })),
-      ...report.tests.map((t, i) => {
-        const row = el("tr", {}, el("td", { textContent: t.label ? `${t.name} (${t.label})` : t.name }), el("td", { className: t.passed ? "lp-pass" : "lp-fail", textContent: t.reason }));
-        row.dataset.role = "test-result";
-        if (!t.passed) {
-          row.className = "lp-load";
-          row.title = `Load ${t.name} into the live view`;
-          row.onclick = () => this.hooks.onLoadTest(i);
-        }
-        return row;
-      }),
-    );
-    const rows = SCORE_KEYS.map((k) =>
-      el(
-        "tr",
-        {},
-        el("td", { textContent: SCORE_LABELS[k] }),
-        el("td", { textContent: report.scores ? String(report.scores[k]) : k === "codeSize" ? String(report.codeSize) : "-" }),
-        el("td", { textContent: best ? `best ${best[k]}${improved.includes(k) ? " (new best)" : ""}` : "" }),
-      ),
-    );
-    const scores = el("table", {}, ...rows);
-    const hist = el("div", { className: "lp-hist", textContent: "Histograms against other players: coming later." });
-    this.resultsEl.replaceChildren(head, testsTable, el("div", { textContent: " " }), scores, hist);
-    this.renderList();
   }
 }
 

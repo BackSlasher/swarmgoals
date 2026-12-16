@@ -97,7 +97,8 @@ export function crashDrones(o: RunOutcome | null | undefined): number[] {
   return [...new Set(o.crashes.flatMap((c) => c.drones))].sort((a, b) => a - b);
 }
 
-function doing(d: DroneSnapshot, c: CrashReport): string {
+/** What a crashed drone was doing: "tried to move right into (3, 4)", "stayed put"... */
+export function crashDoing(d: DroneSnapshot, c: CrashReport): string {
   if (c.reason === "error") return "stopped: its step() raised an error";
   if (c.reason === "memory") return "dead: over the memory cap";
   if (!d.alive) return "fried: not moving";
@@ -147,7 +148,7 @@ export function renderCrashReport(el: HTMLElement, snap: WorldSnapshot | null, a
         toLine = btn(`line ${line}`, `Show line ${line} in the editor`, () => act.gotoLine!(line));
         toLine.className = "small";
       }
-      list.append(h("li", null, link, ` at (${d.x}, ${d.y}) ${doing(d, c)}`, d.status ? ` — status "${d.status}"` : "", " ", toLine, toLine ? " " : "", into));
+      list.append(h("li", null, link, ` at (${d.x}, ${d.y}) ${crashDoing(d, c)}`, d.status ? ` — status "${d.status}"` : "", " ", toLine, toLine ? " " : "", into));
     }
     el.append(h("div", { class: "crash-item" }, h("div", null, reasonText(c)), list));
   }

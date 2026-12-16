@@ -95,6 +95,8 @@ test.describe("animals and assigned cells", () => {
     expect(s.met).toBe(false);
     expect(s.wrong.length).toBeGreaterThan(5);
     expect(s.filled).toBeLessThan(12);
+    // the Results tab's live card names the first wrong pixel
+    await page.getByRole("tab", { name: /Results/ }).click();
     const status = page.locator(".wrong-drone");
     await expect(status).toBeVisible();
     await expect(status).toHaveText(/^\(\d+, \d+\) wants the \w+ \(drone \d+\), not the \w+ \(drone \d+\)/);
