@@ -158,8 +158,9 @@ export class LevelPanel {
   private renderBriefing(): void {
     const l = this.active;
     if (!l) return this.briefEl.replaceChildren();
-    // Order: who the job is for, the goal, how to proceed, a pointer to the Plan tab, then the story (read once:
-    // folded after the level's first run), notes and limits. The title is in the top bar.
+    // Order: who the job is for, the story (read first; folded after the level's first run, so revisits
+    // lead with the goal), the goal, how to proceed, a pointer to the Plan tab, notes and limits.
+    // The title is in the top bar.
     const client = el("div", { className: "lp-clientrow" }, el("span", { className: "lp-client" }, "Job for ", el("b", { textContent: l.client })));
     if (l.meta.draft) {
       const note = `Draft content: ${l.meta.note ?? "awaiting review"}`;
@@ -167,13 +168,12 @@ export class LevelPanel {
       pill.setAttribute("aria-label", note);
       client.append(pill);
     }
-    const parts: Node[] = [client, el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal)];
-    if (l.nudges?.length) parts.push(this.nudgeBox(l));
-    if (l.config.plan != null) parts.push(this.planPointer());
     const story = el("details", { className: "lp-story", open: !this.hooks.storyFolded?.(l.id) }, el("summary", {}, el("span", { className: "sub-head", textContent: "The job" })));
     story.dataset.role = "story";
     for (const para of l.briefing.split(/\n\s*\n/)) story.append(el("p", { textContent: para }));
-    parts.push(story);
+    const parts: Node[] = [client, story, el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal)];
+    if (l.nudges?.length) parts.push(this.nudgeBox(l));
+    if (l.config.plan != null) parts.push(this.planPointer());
     if (l.hints?.length) parts.push(el("div", { className: "sub-head lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
     parts.push(
       el("div", {

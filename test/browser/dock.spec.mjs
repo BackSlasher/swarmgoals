@@ -164,20 +164,20 @@ test("the ⋯ menu resets the code to the starter, after a confirm", async ({ pa
   await expect(page.locator("#codeMenuList")).toBeHidden();
 });
 
-test("Brief: the goal and the first hint come first; the story folds after the level's first run", async ({ page, openApp }) => {
+test("Brief: the story comes first, then the goal and the first hint; the story folds after the level's first run", async ({ page, openApp }) => {
   await openLevel(page, openApp, "crossing-paths");
   const brief = page.locator("#levelPanel .lp-brief");
   const order = await brief.evaluate((b) => [...b.children].map((c) => c.dataset.role ?? c.className));
   // the plan has its own tab: the Brief keeps a one-line pointer in its place
-  expect(order.slice(0, 5)).toEqual(["lp-clientrow", "lp-goal", "nudges", "plan-pointer", "story"]);
+  expect(order.slice(0, 5)).toEqual(["lp-clientrow", "story", "lp-goal", "nudges", "plan-pointer"]);
   await expect(page.locator(".lp-title")).toHaveCount(0); // the title is in the top bar
   await expect(brief.locator(".lp-draft")).toHaveText("DRAFT");
   const story = brief.locator('[data-role="story"]');
   await expect(story).toHaveJSProperty("open", true);
-  // the goal is above the fold of the tab
-  const goal = await brief.locator(".lp-goal").boundingBox();
+  // the story opens the tab on a first visit
+  const storyBox = await story.boundingBox();
   const panel = await page.locator("#panel-level").boundingBox();
-  expect(goal.y + goal.height).toBeLessThan(panel.y + panel.height);
+  expect(storyBox.y).toBeLessThan(panel.y + 80);
   // a hint revealed scrolls within the tab only: the editor does not move
   const editorTop = () => page.locator("#editor .cm-scroller").evaluate((e) => e.scrollTop);
   const before = await editorTop();
@@ -191,4 +191,8 @@ test("Brief: the goal and the first hint come first; the story folds after the l
   await page.reload();
   await page.waitForFunction(() => !!window.swarm?.editor);
   await expect(page.locator('#levelPanel [data-role="story"]')).toHaveJSProperty("open", false);
+  // folded, the goal is above the fold of the tab
+  const goal = await page.locator("#levelPanel .lp-goal").boundingBox();
+  const panel2 = await page.locator("#panel-level").boundingBox();
+  expect(goal.y + goal.height).toBeLessThan(panel2.y + panel2.height);
 });
