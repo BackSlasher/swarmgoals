@@ -272,7 +272,6 @@ let settingCode = false;
 const editor = new CodeEditor({
   parent: $("editor"),
   doc: "",
-  language: "js",
   onChange: (code) => {
     if (settingCode) return;
     flushSave();

@@ -1,11 +1,10 @@
 // The drone code editor: CodeMirror 6 with JavaScript highlighting (the drone
 // JS subset, src/jsvm), a breakpoint gutter, the debugger's current-line
 // highlight, drone-error diagnostics and, as you type, the subset compiler's
-// load errors. (Lua highlighting stays available until Lua is removed.)
+// load errors.
 
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { lua } from "@codemirror/legacy-modes/mode/lua";
 import { javascript } from "@codemirror/legacy-modes/mode/javascript";
 import { type Diagnostic, forceLinting, linter, lintGutter } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
@@ -250,11 +249,8 @@ const highlight = HighlightStyle.define([
   { tag: [t.operator, t.punctuation, t.bracket], color: v("code-punctuation") },
 ]);
 
-/** Keywords: never coloured as calls even when followed by "(" (JS, and Lua's while it remains). */
-const KEYWORDS = new Set([
-  ...["break", "case", "catch", "const", "continue", "delete", "do", "else", "for", "function", "if", "in", "instanceof", "let", "new", "of", "return", "switch", "typeof", "var", "void", "while"],
-  ...["and", "elseif", "end", "local", "nil", "not", "or", "repeat", "then", "until"],
-]);
+/** Keywords: never coloured as calls even when followed by "(". */
+const KEYWORDS = new Set(["break", "case", "catch", "const", "continue", "delete", "do", "else", "for", "function", "if", "in", "instanceof", "let", "new", "of", "return", "switch", "typeof", "var", "void", "while"]);
 const callMark = Decoration.mark({ class: "cm-call" });
 /** Names followed by "(" are calls (move, light, plan, Math.floor, ns.map): the mockup's "function" colour. */
 const callMatcher = new MatchDecorator({
@@ -346,17 +342,13 @@ const pageTheme = EditorView.theme(
 // ---------------------------------------------------------------- API
 
 /** The drone language: the JS subset (src/jsvm). */
-const jsLanguage = StreamLanguage.define(javascript);
-/** Lua, until it is removed. */
-const luaLanguage = StreamLanguage.define(lua);
+const language = StreamLanguage.define(javascript);
 
 export interface CodeEditorOptions {
   parent: HTMLElement;
   doc: string;
   onChange?(code: string): void;
   onBreakpointsChange?(lines: number[]): void;
-  /** The drone language: JavaScript (the default; also checks load errors as you type) or Lua. */
-  language?: "js" | "lua";
 }
 
 export class CodeEditor {
@@ -366,8 +358,6 @@ export class CodeEditor {
   private runErrors: { groups: readonly ErrorGroup[]; onSelectDrone: (id: number) => void } = { groups: [], onSelectDrone: () => {} };
 
   constructor(opts: CodeEditorOptions) {
-    const js = opts.language !== "lua";
-    const language = js ? jsLanguage : luaLanguage;
     const notify = EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString());
       const bps = breakpointLines(u.state);
@@ -377,14 +367,13 @@ export class CodeEditor {
         opts.onBreakpointsChange?.(bps);
       }
     });
-    // One lint source for both, so neither replaces the other: the run's errors, then (JS) the
+    // One lint source for both, so neither replaces the other: the run's errors, then the
     // compiler's load error unless the run already reports it.
     const lint = linter(
       async (view) => {
         const doc = view.state.doc;
         const { groups, onSelectDrone } = this.runErrors;
         const run = runDiagnostics(doc, groups, onSelectDrone);
-        if (!js) return run;
         const live = (await compileDiagnostics(doc)).filter((d) => !groups.some((g) => g.kind === "load" && g.message === d.message));
         if (view.state.doc !== doc) return run; // edited meanwhile: the next pass checks again
         return [...run, ...live];
