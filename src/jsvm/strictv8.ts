@@ -195,9 +195,115 @@ function patternKeys(p: N): string | null {
   return JSON.stringify(props.map((q: N) => [q.key.type === "Identifier" ? q.key.name : String(q.key.value), q.value.type === "AssignmentPattern"]));
 }
 
+const MATH_ARITY: Record<string, number> = { floor: 1, ceil: 1, round: 1, abs: 1, sign: 1, sqrt: 1, trunc: 1, pow: 2, min: -1, max: -1, hypot: -1 };
+
+/**
+ * The compile-time checks for certain mistakes (docs/jsvm.md, section 1), written
+ * again here so the fuzzer compares two implementations: an array that is certainly
+ * one passed straight to a Math function (no spread in the call), and `===`/`!==`
+ * against an array or object literal. Throws a SyntaxError, as our compile error
+ * counts as one. Names resolve through block scopes, so a sibling's `const` of the
+ * same name is not mistaken for the one in view.
+ */
+function lintCertainMistakes(ast: N): void {
+  type Scope = { names: Map<string, N | null>; parent: Scope | null }; // name -> const initializer (null: any other binding)
+  const strip = (e: N): N => (e.type === "ParenthesizedExpression" ? strip(e.expression) : e);
+  const lookup = (sc: Scope | null, name: string): N | null | undefined => {
+    for (; sc; sc = sc.parent) if (sc.names.has(name)) return sc.names.get(name);
+    return undefined;
+  };
+  const isArray = (e: N, sc: Scope, depth = 0): boolean => {
+    e = strip(e);
+    if (depth > 20) return false;
+    if (e.type === "ArrayExpression") return true;
+    if (e.type === "Identifier") {
+      const init = lookup(sc, e.name);
+      return !!init && isArray(init, sc, depth + 1);
+    }
+    if (e.type !== "CallExpression" || e.optional) return false;
+    const c = e.callee;
+    if (c.type === "Identifier") return ["neighbors", "pos"].includes(c.name) && lookup(sc, c.name) === undefined;
+    if (c.type !== "MemberExpression" || c.computed || c.optional) return false;
+    if (c.object.type === "Identifier" && c.object.name === "Object") return ["keys", "values", "entries"].includes(c.property.name);
+    if (["map", "filter", "flat"].includes(c.property.name)) return true;
+    return ["slice", "concat"].includes(c.property.name) && isArray(c.object, sc, depth + 1);
+  };
+  const declare = (sc: Scope, stmts: N[]): void => {
+    for (const st of stmts) {
+      if (st.type === "FunctionDeclaration") sc.names.set(st.id.name, null);
+      if (st.type !== "VariableDeclaration") continue;
+      for (const d of st.declarations) {
+        const ids: N[] = [];
+        const collect = (p: N): void => {
+          if (!p) return;
+          if (p.type === "Identifier") ids.push(p);
+          else if (p.type === "AssignmentPattern") collect(p.left);
+          else if (p.type === "RestElement") collect(p.argument);
+          else if (p.type === "ArrayPattern") p.elements.forEach(collect);
+          else if (p.type === "ObjectPattern") p.properties.forEach((q: N) => collect(q.type === "RestElement" ? q.argument : q.value));
+        };
+        collect(d.id);
+        for (const id of ids) sc.names.set(id.name, st.kind === "const" && d.id === id && d.init ? d.init : null);
+      }
+    }
+  };
+  const bad = (msg: string): never => {
+    throw new SyntaxError(`strict: ${msg}`);
+  };
+  const visit = (n: N, sc: Scope): void => {
+    if (!n || typeof n.type !== "string") return;
+    let inner = sc;
+    switch (n.type) {
+      case "Program":
+      case "BlockStatement":
+        inner = { names: new Map(), parent: sc };
+        declare(inner, n.body);
+        break;
+      case "SwitchStatement":
+        inner = { names: new Map(), parent: sc };
+        declare(inner, n.cases.flatMap((c: N) => c.consequent));
+        break;
+      case "ForStatement":
+      case "ForOfStatement": {
+        inner = { names: new Map(), parent: sc };
+        const init = n.type === "ForStatement" ? n.init : n.left;
+        if (init?.type === "VariableDeclaration") declare(inner, [n.type === "ForOfStatement" ? { ...init, declarations: init.declarations.map((d: N) => ({ ...d, init: null })) } : init]);
+        break;
+      }
+      case "FunctionDeclaration":
+      case "FunctionExpression":
+      case "ArrowFunctionExpression": {
+        inner = { names: new Map(), parent: sc };
+        declare(inner, [{ type: "VariableDeclaration", kind: "let", declarations: n.params.map((p: N) => ({ id: p, init: null })) }]);
+        break;
+      }
+      case "CallExpression": {
+        const c = n.callee;
+        if (c.type === "MemberExpression" && !c.computed && c.object.type === "Identifier" && c.object.name === "Math" && c.property.name in MATH_ARITY && !n.arguments.some((a: N) => a.type === "SpreadElement")) {
+          const arity = MATH_ARITY[c.property.name]!;
+          const k = arity < 0 ? n.arguments.length : Math.min(arity, n.arguments.length);
+          for (let i = 0; i < k; i++) if (isArray(n.arguments[i], sc)) bad(`an array passed to Math.${c.property.name}`);
+        }
+        break;
+      }
+      case "BinaryExpression":
+        if ((n.operator === "===" || n.operator === "!==") && [n.left, n.right].some((x: N) => ["ArrayExpression", "ObjectExpression"].includes(strip(x).type))) bad("comparing with a literal is always the same");
+        break;
+    }
+    for (const k of Object.keys(n)) {
+      if (k === "loc") continue;
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach((x) => visit(x, inner));
+      else if (v && typeof v.type === "string") visit(v, inner);
+    }
+  };
+  visit(ast, null as unknown as Scope);
+}
+
 /** Rewrites a drone program so V8 enforces the strict rules (see the file comment). */
 export function strictTransform(src: string): string {
   const ast: N = parse(src, { ecmaVersion: 2022, sourceType: "script", preserveParens: true });
+  lintCertainMistakes(ast);
   const quiet = new Set<N>(); // calls whose result is dropped or returned (not "used")
   const chainInner = new Set<N>(); // calls inside an optional chain (left alone)
   const override = new Map<N, string>();

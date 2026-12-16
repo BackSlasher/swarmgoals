@@ -68,7 +68,14 @@ Library:
 - semantic checks: assigning to a `const`, use before declaration (textually, in the same function), array holes, destructuring into anything but variables, and `let x;` without a starting value (section 2, "Missing values");
 - shadowing: a declaration (`let`, `const`, a function name, a function or arrow parameter, a `for`/`for…of` loop variable, a destructured name) whose name is visible from an enclosing scope, top level included, wherever in that scope it is declared: `` `rank` is already declared on line 3, in an enclosing scope. Give this one a different name. `` A declaration may not take a builtin's name either (`id`, `pos`, `move`, `stop`, `neighbors`, `broadcast`, `light`, `status`, `log`, `plan`, `random`, `Number`, `String`, `parseInt`, `parseFloat`, `Math`, `Object`, `Array`, `JSON`): `` `pos` is a built-in; pick another name, like `p` or `here` ``. Sibling scopes may reuse a name (two functions each with a local `x`, two loops each with `i`). A named function expression's own name is not a binding here and is not checked. The prelude (section 3) is exempt;
 - unavailable globals: `globalThis`, `window`, `document`, `eval`, `Function`, `Reflect`, `Proxy`, `Symbol`, `Map`, `Set`, `WeakMap`, `BigInt`, `Intl`, `Date`, `console`, `setTimeout`, `fetch`, `require`, `Math.random`, `Math.sin` and the like;
-- namespaces used as values (`const M = Math`).
+- namespaces used as values (`const M = Math`);
+- certain mistakes (below).
+
+**Certain mistakes.** Two mistakes are compile errors when the code itself shows they are mistakes. This is not a type checker: anything the compiler can't be sure of is left to the run-time checks (section 2, "Numbers").
+- *An array passed straight to a `Math` function.* An argument is certainly an array when it is an array literal; the result of `.map`, `.filter` or `.flat` (strings and numbers have none of these); the result of `.slice` or `.concat` on a certain array (strings have those too); `Object.keys`, `values` or `entries`; `neighbors()` or `pos()`; or a `const` bound to one of those, wherever it is declared (names can't be shadowed, so the name means that `const`). Passing one, not spread, as an argument the function checks (the first for one-argument functions, the first two for `pow`, all for `min`, `max` and `hypot`; calls with a spread are left to run time) is the run-time error, word for word, at compile time: ``Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?``. It catches `const left_ranks = neighbors().filter(...).map(...); Math.max(left_ranks)`. A `let`, a parameter or a field is never flagged.
+- *Comparing with a literal.* `===` or `!==` with an array or object literal on either side is always false (or always true): ``this is always false: arrays are compared by identity, not contents. Compare the elements instead, e.g. `n.dx === 1 && n.dy === -1`.`` The example is written out from the code when it can be (`[n.dx, n.dy] === [1, -1]` suggests `n.dx === 1 && n.dy === -1`; `d === [1, 0]` suggests `d[0] === 1 && d[1] === 0`; `p === {x: 1}` suggests `p.x === 1`); for objects the wording says objects and fields.
+
+Both carry the length of the code they are about (`CompileError.span`), so the editor's live check underlines the whole argument or comparison. The prelude is exempt. `strictv8.ts` has its own implementation of both (`lintCertainMistakes`), so the fuzzer compares two.
 
 **Refused at run time**, with an "Unsupported" error, where JS would silently give something unhelpful or engine-specific:
 - writing past the end of an array by more than 1,024 elements;
@@ -280,6 +287,8 @@ All are deliberate and tested:
 - string, array, `Object`, `JSON`, `Math` and `Number` builtins;
 - destructuring with defaults and rest, spread, optional chaining, `switch`, `do…while`, `for…of`, and functions with defaults;
 - block scoping. Callback parameters whose body nests other expressions get unique names, because shadowing is refused (section 1).
+
+It covers the number rules: operators and `Math` given every type, `Math` with too few arguments, `xs.map(Math.floor)` and `xs.map(Math.max)`, comparators that return a boolean or a string, and the compile-time checks (an array passed to `Math`, directly or through a `const`, and `===` against a literal). Mixing types is now mostly an error, so the generator keeps "any" operands rare elsewhere and keeps number-typed fields (`a`, `x`, `y`) apart from the others, so that programs still get far.
 
 It also covers the missing-value rules: strict reads of missing properties and out-of-range indexes, soft reads under `??`, `?.` and `typeof`, `in`, calls with too few arguments, functions that return nothing (used, dropped, and as `map` callbacks), short array patterns and object patterns with and without defaults, and reads of `pos()`, `neighbors()` and `plan()` (stubs that match `fuzzHost()` and `FUZZ_PLAN` in `testutil.ts`).
 

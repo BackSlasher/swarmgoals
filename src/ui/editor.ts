@@ -431,7 +431,10 @@ async function compileDiagnostics(doc: Doc): Promise<Diagnostic[]> {
   } catch (e) {
     if (!(e instanceof CompileError)) return [];
     const line = doc.line(Math.max(1, Math.min(doc.lines, e.line)));
-    return [{ ...tokenRange(line, e.column), severity: "error", source: "won't load", message: e.message }];
+    // an error about a whole expression (an argument, a comparison) underlines all of it
+    const from = line.from + Math.max(0, Math.min(line.length, e.column - 1));
+    const range = e.span ? { from, to: Math.min(doc.length, from + Math.max(1, e.span)) } : tokenRange(line, e.column);
+    return [{ ...range, severity: "error", source: "won't load", message: e.message }];
   }
 }
 

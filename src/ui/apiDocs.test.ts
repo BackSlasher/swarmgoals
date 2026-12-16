@@ -10,6 +10,7 @@ describe("API docs", () => {
     expect(apiDoc("pos")!.returns).toContain("{x, y}");
     expect(apiDocText(apiDoc("pos")!)).toContain("const { x, y } = pos()");
     expect(apiDocText(apiDoc("neighbors")!)).toContain("n.data.count ?? null");
+    expect(LANGUAGE.numbers.join("\n")).toMatch(/Math\.max\(\.\.\.xs\)[\s\S]*always false/);
     expect(LANGUAGE.missing.join("\n")).toMatch(/`let x;` needs a starting value[\s\S]*too few arguments[\s\S]*didn't return a value[\s\S]*`find`/);
     expect(apiDocText(apiDoc("plan")!)).toContain("plan()[id()]");
     expect(apiDoc("id")!.returns).toContain("start at 0");

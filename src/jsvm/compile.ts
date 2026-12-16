@@ -20,6 +20,7 @@
 
 import { parse, type Node as AcornNode } from "acorn";
 import { FORBIDDEN_GLOBALS, GLOBAL_FUNCTIONS, NAMESPACE_CONSTANTS, NAMESPACES, NATIVE_ID, NATIVES } from "./builtins";
+import { MATH_ARITY, mathArgMessage } from "./values";
 import * as O from "./opcodes";
 
 // acorn's ESTree types are loose; the compiler reads nodes structurally.
@@ -31,6 +32,8 @@ export class CompileError extends Error {
     message: string,
     readonly line: number,
     readonly column: number,
+    /** Length in source characters of the code the error is about, when it is more than a token (for the editor's underline). */
+    readonly span?: number,
   ) {
     super(message);
   }
@@ -148,9 +151,15 @@ const BUILTIN_RENAMES: Record<string, string> = {
   Number: "`n` or `num`", String: "`s` or `str`", JSON: "`json` or `text`", parseInt: "`toInt` or `n`", parseFloat: "`toFloat` or `x`",
 };
 
-function fail(node: N, message: string): never {
+function fail(node: N, message: string, whole = false): never {
   const loc = node?.loc?.start ?? { line: 1, column: 0 };
-  throw new CompileError(message, loc.line, loc.column + 1);
+  throw new CompileError(message, loc.line, loc.column + 1, whole ? node.end - node.start : undefined);
+}
+
+/** Source text of a node for messages: whitespace collapsed, cut to 40 characters. */
+function snippet(src: string, node: N): string {
+  const t = src.slice(node.start, node.end).replace(/\s+/g, " ");
+  return t.length > 40 ? t.slice(0, 37) + "..." : t;
 }
 
 function editDistance(a: string, b: string): number {
@@ -188,6 +197,8 @@ interface ABinding {
   fn: AFn;
   declEnd: number;
   global: boolean;
+  /** `const name = init`: what it is bound to, for the certain-array check. */
+  init?: N;
 }
 interface AFn {
   parent: AFn | null;
@@ -251,8 +262,11 @@ function patternIds(p: N, end: number): [N, number][] {
 
 class Analyzer {
   readonly captured = new Set<N>();
-  /** The built-in prelude (prelude.ts) is exempt from the no-shadowing rule. */
-  constructor(private readonly prelude = false) {
+  /** The built-in prelude (prelude.ts) is exempt from the no-shadowing rule and the certain-mistake checks. */
+  constructor(
+    private readonly src: string,
+    private readonly prelude = false,
+  ) {
     this.scope = { vars: new Map(), fn: this.fn, global: true, parent: null };
   }
 
@@ -277,6 +291,7 @@ class Analyzer {
         if (scope.vars.has(name)) fail(id, `\`${name}\` is already declared in this scope`);
         this.checkShadow(id, scope.parent);
         const b: ABinding = { name, node: id, kind, fn: scope.fn, declEnd: end, global: scope.global };
+        if (kind === "const") b.init = s.declarations.find((d: N) => d.id === id)?.init ?? undefined;
         scope.vars.set(name, b);
         out.push(b);
       }
@@ -577,6 +592,7 @@ class Analyzer {
         if (e.callee.type === "MemberExpression" && !e.callee.computed && e.callee.object.type === "Identifier" && NAMESPACES.has(e.callee.object.name) && !this.resolve(e.callee.object.name)) {
           if (e.callee.optional) fail(e, `\`${e.callee.object.name}\` is always there: drop the \`?.\``);
           this.namespaceMember(e.callee, true);
+          if (e.callee.object.name === "Math") this.mathArgs(e);
         } else this.expr(e.callee);
         return this.spreadable(e.arguments, null, e);
       case "ArrowFunctionExpression":
@@ -590,6 +606,7 @@ class Analyzer {
         return this.expr(e.argument);
       case "BinaryExpression":
         if (BINARY_REJECT[e.operator]) fail(e, BINARY_REJECT[e.operator]!);
+        if (e.operator === "===" || e.operator === "!==") this.literalCompare(e);
         if (e.left.type === "PrivateIdentifier") fail(e, "private names are not supported");
         this.expr(e.left);
         return this.expr(e.right);
@@ -616,6 +633,80 @@ class Analyzer {
       default:
         fail(e, UNSUPPORTED[e.type] ?? `${e.type} is not supported`);
     }
+  }
+
+  // ---- certain mistakes (docs/jsvm.md, section 1): flagged only when the compiler can be sure
+
+  /** Is `e` certainly an array? A literal; the result of .map, .filter or .flat (on anything: strings and
+   *  numbers have none of them), or of .slice or .concat on a certain array (strings have those too);
+   *  Object.keys, values or entries; neighbors() or pos(); or a const bound to one of those. */
+  private isArray(e: N, depth = 0): boolean {
+    while (e.type === "ParenthesizedExpression") e = e.expression;
+    if (depth > 20) return false;
+    if (e.type === "ArrayExpression") return true;
+    if (e.type === "Identifier") {
+      const b = this.resolve(e.name);
+      return !!b && b.kind === "const" && b.init !== undefined && this.isArray(b.init, depth + 1);
+    }
+    if (e.type !== "CallExpression" || e.optional) return false;
+    const c = e.callee;
+    if (c.type === "Identifier") return (c.name === "neighbors" || c.name === "pos") && !this.resolve(c.name);
+    if (c.type !== "MemberExpression" || c.computed || c.optional) return false;
+    const m: string = c.property.name;
+    if (c.object.type === "Identifier" && c.object.name === "Object" && !this.resolve("Object")) return m === "keys" || m === "values" || m === "entries";
+    if (m === "map" || m === "filter" || m === "flat") return true;
+    return (m === "slice" || m === "concat") && this.isArray(c.object, depth + 1);
+  }
+
+  /** An array passed straight to a Math function: the run-time error (builtins.ts), at compile time. */
+  private mathArgs(e: N): void {
+    if (this.prelude || e.arguments.some((a: N) => a.type === "SpreadElement")) return;
+    const fn = `Math.${e.callee.property.name}`;
+    const arity = MATH_ARITY[e.callee.property.name] ?? -1;
+    const n = arity < 0 ? e.arguments.length : Math.min(arity, e.arguments.length);
+    for (let i = 0; i < n; i++) {
+      if (this.isArray(e.arguments[i])) {
+        fail(e.arguments[i], mathArgMessage(fn, "an array", i, e.arguments.length, e.arguments.map((a: N) => snippet(this.src, a))), true);
+      }
+    }
+  }
+
+  /** `x === [1, -1]`, `{} !== y`: a fresh array or object is never identical to anything. */
+  private literalCompare(e: N): void {
+    if (this.prelude) return;
+    const strip = (x: N): N => (x.type === "ParenthesizedExpression" ? strip(x.expression) : x);
+    const l = strip(e.left),
+      r = strip(e.right);
+    const isLit = (x: N): boolean => x.type === "ArrayExpression" || x.type === "ObjectExpression";
+    if (!isLit(l) && !isLit(r)) return;
+    const arrays = l.type === "ArrayExpression" || r.type === "ArrayExpression";
+    const eq = e.operator === "===";
+    const t = (x: N): string | null => {
+      const s = snippet(this.src, x);
+      return s.endsWith("...") || x.type === "ArrayExpression" || x.type === "ObjectExpression" || x.type === "SpreadElement" ? null : s;
+    };
+    const simple = (x: N): boolean => x.type === "Identifier" || (x.type === "MemberExpression" && !x.optional && simple(x.object));
+    // pairs [left, right] of the comparison the player meant, if we can write it out
+    let pairs: [string | null, string | null][] | null = null;
+    if (l.type === "ArrayExpression" && r.type === "ArrayExpression") {
+      if (l.elements.length === r.elements.length && l.elements.length > 0 && l.elements.length <= 4 && l.elements.every((x: N) => x)) pairs = l.elements.map((x: N, i: number) => [t(x), r.elements[i] ? t(r.elements[i]) : null]);
+    } else {
+      const lit = isLit(l) ? l : r;
+      const other = lit === l ? r : l;
+      const o = simple(other) ? t(other) : null;
+      if (o !== null && lit.type === "ArrayExpression" && lit.elements.length > 0 && lit.elements.length <= 4 && lit.elements.every((x: N) => x)) {
+        pairs = lit.elements.map((x: N, i: number) => [`${o}[${i}]`, t(x)]);
+      } else if (o !== null && lit.type === "ObjectExpression" && lit.properties.length > 0 && lit.properties.length <= 4 && lit.properties.every((p: N) => p.type === "Property" && !p.computed && p.key.type === "Identifier")) {
+        pairs = lit.properties.map((p: N) => [`${o}.${p.key.name}`, t(p.value)]);
+      }
+    }
+    const example =
+      pairs && pairs.every(([a, b]) => a !== null && b !== null)
+        ? pairs.map(([a, b]) => `${a} ${e.operator} ${b}`).join(eq ? " && " : " || ")
+        : arrays
+          ? eq ? "n.dx === 1 && n.dy === -1" : "n.dx !== 1 || n.dy !== -1"
+          : eq ? "p.x === 1 && p.y === 2" : "p.x !== 1 || p.y !== 2";
+    fail(e, `this is always ${eq ? "false" : "true"}: ${arrays ? "arrays" : "objects"} are compared by identity, not contents. Compare the ${arrays ? "elements" : "fields"} instead, e.g. \`${example}\`.`, true);
   }
 
   private namespaceMember(m: N, call: boolean): void {
@@ -896,8 +987,7 @@ class Compiler {
   }
 
   private text(node: N): string {
-    const t = this.src.slice(node.start, node.end).replace(/\s+/g, " ");
-    return t.length > 40 ? t.slice(0, 37) + "..." : t;
+    return snippet(this.src, node);
   }
 
   private setDesc(pc: number, node: N): void {
@@ -1897,7 +1987,7 @@ export function compileProgram(source: string, opts: { prelude?: boolean } = {})
     const msg = err.message.replace(/\s*\(\d+:\d+\)$/, "");
     throw new CompileError(`syntax error: ${msg}`, err.loc?.line ?? 1, (err.loc?.column ?? 0) + 1);
   }
-  const an = new Analyzer(!!opts.prelude);
+  const an = new Analyzer(source, !!opts.prelude);
   an.program(ast);
   const c = new Compiler(source, an.captured, !!opts.prelude);
   const main = c.program(ast);

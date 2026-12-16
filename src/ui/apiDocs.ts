@@ -94,7 +94,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     returns: "nothing",
     notes: [
       "Delivered next tick, never in the same tick.",
-      "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions).",
+      "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions). NaN, Infinity and -Infinity are refused: JSON would send them as null.",
       "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Broadcasting a key again in the same tick replaces it.",
       "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
     ],
@@ -158,8 +158,8 @@ export const HELPER_API: readonly ApiDoc[] = [
   helper("Math.abs", "Math.abs(x)", "The absolute value of x.", "a number"),
   helper("Math.sign", "Math.sign(x)", "-1, 0 or 1: the sign of x.", "a number"),
   helper("Math.sqrt", "Math.sqrt(x)", "The square root of x.", "a number"),
-  helper("Math.min", "Math.min(a, b, ...)", "The smallest of its arguments.", "a number"),
-  helper("Math.max", "Math.max(a, b, ...)", "The largest of its arguments.", "a number"),
+  helper("Math.min", "Math.min(a, b, ...)", "The smallest of its arguments.", "a number", ["Takes numbers, not an array: for an array, spread it: `Math.min(...xs)`."]),
+  helper("Math.max", "Math.max(a, b, ...)", "The largest of its arguments.", "a number", ["Takes numbers, not an array: for an array, spread it: `Math.max(...xs)`."]),
   helper("Math.hypot", "Math.hypot(a, b, ...)", "The length of the vector (a, b, ...): Math.hypot(dx, dy) is the straight-line distance.", "a number"),
   helper("Math.pow", "Math.pow(x, y)", "x to the power y, the same as `x ** y`.", "a number"),
   { name: "Math.PI", signature: "Math.PI", summary: "The constant π.", returns: "3.141592653589793" },
@@ -243,6 +243,16 @@ export const LANGUAGE = {
     "Using the result of a function that didn't return a value is an error (calling it on its own line is fine).",
     "Destructuring follows the same rules: `const [a, b] = xs` needs two elements, `const { r } = me` needs an r, unless you give a default: `const { r = 0 } = me`.",
     "Some array methods do give `undefined` when there is nothing to give: `find`, `pop` and `shift` on an empty array, and `at` past the end (`findIndex` and `indexOf` give -1). Add `?? null` and check for null; using the undefined later is an error.",
+  ],
+  /** Numbers and certain mistakes (docs/jsvm.md, "Numbers" and section 1). */
+  numbers: [
+    "Arithmetic (`- * / % **`, `++`, `+=` …) needs numbers: an array, a string, null or a boolean is an error, not a silent NaN. Convert on purpose with `Number(s)`.",
+    "`+` adds two numbers, or joins text when one side is a string: `\"rank \" + r`.",
+    "`<`, `<=`, `>`, `>=` compare two numbers or two strings.",
+    "Math functions take numbers. For an array, spread it: `Math.max(...xs)`, not `Math.max(xs)` (when the code shows it's an array, that won't even load).",
+    "`x === [1, -1]` and `p === {x: 1}` are always false: arrays and objects are compared by identity, not contents, so it won't load. Compare the parts: `n.dx === 1 && n.dy === -1`.",
+    "NaN from real numbers (`0 / 0`) is allowed, but broadcast refuses NaN and Infinity.",
+    "A `sort` comparator returns a number: `(a, b) => a - b`.",
   ],
 } as const;
 

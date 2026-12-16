@@ -206,6 +206,13 @@ export class Gen {
         L(`out(${a}); out(${b});`);
         return;
       }
+      case 10: {
+        if (r.chance(0.5)) return this.declare(r.pick(["num", "str", "arr", "obj", "bool"] as const));
+        // a const bound to an array: spread into Math is fine, passed as it is a compile error when certain
+        const c = this.fresh();
+        L(`const ${c} = ${this.expr("arr")};`);
+        return L(`out(Math.${r.pick(["max", "min", "hypot"])}(${r.chance(0.95) ? "..." : ""}${c}));`);
+      }
       case 13:
         // a call whose result is dropped may return nothing
         if (this.gfns.length) return L(`${r.pick(this.gfns)}(${this.expr("num")});`);
@@ -403,6 +410,7 @@ export class Gen {
       case 7:
         return `[...${e("arr")}].sort((a, b) => ${r.pick(["a > b", "String(a - b)", "a - b", "b - a"])}).length`;
       case 8:
+        if (r.chance(0.5)) return `Math.${r.pick(["max", "min", "floor", "pow"])}(${e("arr")}${r.chance(0.5) ? `, ${e()}` : ""})`; // certain arrays are compile errors
         return `Math.${r.pick(["floor", "max", "pow"])}()`;
       default:
         return `(-${e("any")} + +${e(r.pick(["bool", "str", "num"] as const))})`;
@@ -473,6 +481,8 @@ export class Gen {
   private bool(): string {
     const r = this.r;
     const e = (tt: T) => this.expr(tt);
+    // against a literal: a compile error ("always false"); against a name, fine
+    if (r.chance(0.01)) return `(${e(r.pick(["arr", "obj"] as const))} ${r.pick(["===", "!=="])} ${e(r.pick(["arr", "obj", "any"] as const))})`;
     switch (r.int(14)) {
       case 0:
         return this.leaf("bool");
@@ -482,7 +492,8 @@ export class Gen {
         return `(${e("str")} ${r.pick(["<", ">=", "===", "!=="])} ${e("str")})`;
       case 3: {
         const op = r.pick(["<", ">", "<=", "===", "!==", "===", "!=="]);
-        if (op.length === 3 || r.chance(0.2)) return `(${e("any")} ${op} ${e("any")})`;
+        // relational: mixed types are type errors; ===: a literal operand is a compile error ("always false")
+        if (r.chance(op.length === 3 ? 0.15 : 0.1)) return `(${e("any")} ${op} ${e("any")})`;
         const t = r.pick(["num", "str"] as const);
         return `(${e(t)} ${op} ${e(t)})`;
       }

@@ -278,9 +278,9 @@ describe("numbers: arithmetic and Math take numbers (docs/jsvm.md, \"Numbers\")"
   });
 
   it("Math functions take numbers, and say how to fix the call", () => {
-    expect(err(`const left_ranks = [1, 2].map((r) => r); out(Math.max(left_ranks) + 1);`)).toBe("Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?");
-    expect(err(`const xs = [1, 2].map((r) => r); out(Math.min(0, xs));`)).toBe("Math.min takes numbers, not an array (`xs`): did you mean `Math.min(0, ...xs)`?");
-    expect(err(`const xs = [1.5].map((r) => r); out(Math.floor(xs));`)).toBe("Math.floor takes a number, not an array (`xs`): to apply it to each element, use `xs.map(Math.floor)`");
+    expect(err(`let left_ranks = [1, 2]; out(Math.max(left_ranks) + 1);`)).toBe("Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?");
+    expect(err(`let xs = [1, 2]; out(Math.min(0, xs));`)).toBe("Math.min takes numbers, not an array (`xs`): did you mean `Math.min(0, ...xs)`?");
+    expect(err(`let xs = [1.5]; out(Math.floor(xs));`)).toBe("Math.floor takes a number, not an array (`xs`): to apply it to each element, use `xs.map(Math.floor)`");
     expect(err(`const s = "2.5"; out(Math.round(s));`)).toBe("Math.round takes a number, not a string (`s`): convert it first, e.g. `Number(s)`");
     expect(err(`const r = null; out(Math.abs(r));`)).toBe("Math.abs takes a number, not null (`r`): if it may be null, check for that first, or give it a default: `(r ?? 0)`");
     expect(err(`const u = [].pop(); out(Math.sqrt(u));`)).toBe("Math.sqrt takes a number, but `u` is undefined. If it may be missing, give it a default: `(u ?? 0)`");
@@ -296,5 +296,52 @@ describe("numbers: arithmetic and Math take numbers (docs/jsvm.md, \"Numbers\")"
   it("the player's Count off case: Math.max of an array was NaN, now an error at the call", () => {
     const src = `const left_ranks = neighbors().filter((n) => n.dx < 0).map((n) => n.data.n ?? null);\nfunction rank() { return Math.max(...left_ranks) + 1; }\nout(rank());`;
     expect(err(src, true)).toBe("Math.max takes numbers, not null (argument 1)");
+  });
+});
+
+describe("certain mistakes are compile errors (docs/jsvm.md, section 1)", () => {
+  const lint = (src: string): string => {
+    expect(both(src, true).error).toBe("Compile");
+    return compileError(src).message;
+  };
+  const fine = (src: string): void => {
+    expect(() => compileError(src)).toThrow(/expected a compile error/);
+  };
+
+  it("an array passed straight to Math: the run-time message, at compile time", () => {
+    // the player's code, exactly
+    const src = `const left_ranks = neighbors().filter(n => n.dx < 0).map(n => n.data.rank ?? null);\nfunction rank() { return Math.max(left_ranks) + 1; }`;
+    expect(lint(src)).toBe("Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?");
+    const e = compileError(src);
+    expect([e.line, e.column, e.span]).toEqual([2, 35, "left_ranks".length]);
+    expect(lint(`out(Math.min(3, [1, 2]));`)).toBe("Math.min takes numbers, not an array (`[1, 2]`): did you mean `Math.min(3, ...[1, 2])`?");
+    expect(lint(`out(Math.floor([1.5].map((x) => x)));`)).toBe("Math.floor takes a number, not an array (`[1.5].map((x) => x)`): to apply it to each element, use `[1.5].map((x) => x).map(Math.floor)`");
+    expect(lint(`const ks = Object.keys({ a: 1 }); out(Math.max(ks));`)).toMatch(/^Math\.max takes numbers, not an array \(`ks`\)/);
+    expect(lint(`const xs = [1, 2]; const ys = xs.slice(1); out(Math.hypot(ys));`)).toMatch(/^Math\.hypot takes numbers, not an array/);
+    expect(lint(`out(Math.pow(pos(), 2));`)).toBe("Math.pow takes two numbers, not an array (`pos()`)");
+    expect(lint(`function f() { return Math.abs(xs); } const xs = [1]; out(f());`)).toMatch(/^Math\.abs takes a number, not an array/);
+    // and the run-time check says the same, word for word
+    expect(runOurs(`const xs = [1, 2]; const f = (v) => Math.max(v); out(f(xs));`).message).toBe("drone:3: Math.max takes numbers, not an array (`v`): did you mean `Math.max(...v)`?"); // line 3: after the test prelude
+  });
+
+  it("never flags what isn't certain", () => {
+    fine(`const s = "abc"; out(Math.max(s.slice(1).length, s.concat("d").length));`); // strings have slice and concat
+    fine(`let xs = [1]; xs = 2; out(Math.max(xs));`); // let can change
+    fine(`const xs = [1, 2]; out(Math.max(...xs)); out(Math.floor(1, [2]));`); // spread; floor ignores its second argument
+    fine(`function f(xs) { return Math.max(xs); } out(f(3));`); // a parameter could be anything
+    fine(`{ const xs = [1]; out(xs); } { const xs = 3; out(Math.max(xs)); }`); // a sibling's const
+    fine(`const o = { m: [1] }; out(Math.max(o.m.length)); out(Math.max(...[1], [2].length));`);
+    fine(`const xs = [3]; out(xs === xs); const o = {}; out(o !== null);`);
+  });
+
+  it("=== and !== against an array or object literal: always false (or true)", () => {
+    expect(lint(`const n = neighbors()[0]; out([n.dx, n.dy] === [1, -1]);`)).toBe(
+      "this is always false: arrays are compared by identity, not contents. Compare the elements instead, e.g. `n.dx === 1 && n.dy === -1`.",
+    );
+    expect(lint(`const d = [1, 0]; out(d === [1, 0]);`)).toBe("this is always false: arrays are compared by identity, not contents. Compare the elements instead, e.g. `d[0] === 1 && d[1] === 0`.");
+    expect(lint(`const d = [1, 0]; out([] !== d);`)).toBe("this is always true: arrays are compared by identity, not contents. Compare the elements instead, e.g. `n.dx !== 1 || n.dy !== -1`.");
+    expect(lint(`const p = { x: 1 }; out(p === { x: 1, y: 2 });`)).toBe("this is always false: objects are compared by identity, not contents. Compare the fields instead, e.g. `p.x === 1 && p.y === 2`.");
+    expect(lint(`out({} !== pos());`)).toBe("this is always true: objects are compared by identity, not contents. Compare the fields instead, e.g. `p.x !== 1 || p.y !== 2`.");
+    expect(compileError(`const d = [1, 0];\nout(1 + (d === [1, 0]));`).span).toBe("d === [1, 0]".length);
   });
 });

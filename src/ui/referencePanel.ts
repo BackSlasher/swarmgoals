@@ -41,6 +41,8 @@ export function referencePanel(open = false, onToggle?: (open: boolean) => void)
     el("ul", "", ...LANGUAGE.notes.map((t) => el("li", "", ...withCode(t)))),
     el("div", "lp-ref-label", "Missing values"),
     el("ul", "", ...LANGUAGE.missing.map((t) => el("li", "", ...withCode(t)))),
+    el("div", "lp-ref-label", "Numbers"),
+    el("ul", "", ...LANGUAGE.numbers.map((t) => el("li", "", ...withCode(t)))),
   );
   const methods = el("div", "lp-ref-methods", ...METHOD_DOCS.map((d) => el("div", "", el("code", "", d.signature), ` ${d.summary}`)));
   root.append(
