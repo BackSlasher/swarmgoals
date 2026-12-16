@@ -9,6 +9,7 @@ import type { LevelProgress, ProgressMap } from "../levels/progress";
 import type { GoalPredicate } from "../engine/types";
 import { animalsOverride, showAnimals } from "./animals";
 import { PlanPanel, type PlanPanelHooks } from "./planPanel";
+import { referencePanel } from "./referencePanel";
 import { appStore, type JsonStore } from "../storage";
 
 export const NUDGES_KEY = "swarmgoals.nudges.v1";
@@ -99,6 +100,8 @@ export function firstUnsolved(levels: readonly Level[], progress: ProgressMap): 
 export class LevelPanel {
   private active: Level | null = null;
   private progress: ProgressMap = {};
+  /** The Brief's "Drone reference" is open (kept across levels in this session). */
+  private referenceOpen = false;
   private readonly briefEl = el("div", { className: "lp-brief" });
   private readonly nudges: NudgeStore;
   /** The level's plan() data, under the goal. */
@@ -199,6 +202,7 @@ export class LevelPanel {
         textContent: `${l.config.droneCount} drones, comm range ${l.config.comm.range}, time limit ${l.config.maxTicks} ticks, ${l.config.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(l.config.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`,
       }),
     );
+    parts.push(referencePanel(this.referenceOpen, (open) => (this.referenceOpen = open)));
     this.briefEl.replaceChildren(...parts);
   }
 

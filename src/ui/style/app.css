@@ -487,3 +487,11 @@ table.vars th { font-family: var(--font-mono); font-size: 12px; color: var(--cod
 /* Inspector: a move() replaced by a later move()/stop() in the same tick. */
 .insp-override { font-size: 12.5px; color: var(--muted); margin: 4px 0; }
 .insp-override.warn { color: var(--text); border-left: 3px solid var(--warning); padding-left: 8px; }
+/* "Drone reference" (referencePanel.ts): the API and the language, folded at the end of the Brief */
+.lp .lp-ref .lp-ref-sec { margin: 6px 0 10px; }
+.lp .lp-ref .lp-ref-entry { margin: 0 0 8px; color: color-mix(in srgb, var(--text) 90%, var(--muted)); }
+.lp .lp-brief .lp-ref code.lp-ref-sig { color: var(--code-function); font-weight: 700; }
+.lp .lp-ref .lp-ref-ret { color: var(--muted); font-size: 12px; }
+.lp .lp-ref .lp-ref-entry ul { margin: 2px 0 0; }
+.lp .lp-ref .lp-ref-methods > div, .lp .lp-ref .lp-ref-sec > div:not(.sub-head):not(.lp-ref-entry):not(.lp-ref-label) { margin: 2px 0; color: color-mix(in srgb, var(--text) 90%, var(--muted)); }
+.lp .lp-ref .lp-ref-label { font-weight: 600; font-size: 12px; color: var(--text); margin-top: 6px; }
