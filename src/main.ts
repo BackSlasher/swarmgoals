@@ -369,6 +369,7 @@ function setContext(next: Context, ti: number): void {
   flushSave();
   if (!same) {
     toasts.close("verdict"); // a Solved / Not solved verdict belongs to the level it was about
+    renderer.resetView(); // a new field starts at the default 3D framing
     ctx = next;
     lastResults = null;
     testIndex = ti;
@@ -920,6 +921,7 @@ speedIn.oninput = () => {
   });
 }
 canvas.onclick = (e) => {
+  if (renderer.wasDrag(e)) return; // the end of a 3D camera drag, not a click
   const r = canvas.getBoundingClientRect();
   selectDrone(renderer.droneAt(e.clientX - r.left, e.clientY - r.top));
 };
@@ -940,6 +942,7 @@ window.addEventListener(
     else if (e.key === "F11") debug("stepInto");
     else if (e.key === "F9") editor.toggleBreakpointAtCursor();
     else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !isTypingTarget(e.target)) renderer.toggle();
+    else if ((e.key === "Home" || e.key === "0") && renderer.mode === "3d" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) renderer.resetView();
     else handled = false;
     if (handled) {
       e.preventDefault(); // F5 would reload, F11 would go full screen

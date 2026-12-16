@@ -4,7 +4,9 @@
 //
 // Both views share the click target: the 2D canvas (#view) stays on top, made
 // transparent while the 3D canvas underneath is shown, so main.ts's click
-// handler works for either; hit-testing goes to the active renderer.
+// handler works for either; hit-testing goes to the active renderer. In 3D the
+// same canvas drives the camera (drag to orbit, right/shift drag to pan, wheel
+// to zoom); a "reset view" button shows while the view is moved.
 
 import "./scene3d/scene3d.css";
 import type { Cell, WorldSnapshot } from "../engine/types";
@@ -44,6 +46,9 @@ export class RendererSwitch implements Renderer {
   private pad: Cell[] = [];
   private palette: ScenePalette3D | null = null;
   private readonly button: HTMLButtonElement;
+  private readonly resetButton: HTMLButtonElement;
+  /** Where the last press on the view started (to tell a click from a camera drag). */
+  private down: { x: number; y: number } | null = null;
   private _selected: number | null = null;
   private _paused: number | null = null;
   private _links = false;
@@ -61,7 +66,18 @@ export class RendererSwitch implements Renderer {
     this.button.className = "view-toggle";
     this.button.innerHTML = '<span data-mode="3d">3D</span><span data-mode="2d">2D</span>';
     this.button.onclick = () => this.toggle();
-    canvas2d.parentElement?.append(this.button);
+    this.resetButton = document.createElement("button");
+    this.resetButton.id = "viewReset";
+    this.resetButton.type = "button";
+    this.resetButton.className = "view-reset";
+    this.resetButton.title = "Reset the 3D view (Home)";
+    this.resetButton.setAttribute("aria-label", this.resetButton.title);
+    this.resetButton.innerHTML =
+      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8a4.5 4.5 0 1 0 1.4-3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.6 1.8v3.2h3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    this.resetButton.hidden = true;
+    this.resetButton.onclick = () => this.resetView();
+    canvas2d.parentElement?.append(this.button, this.resetButton);
+    canvas2d.addEventListener("pointerdown", (e) => (this.down = { x: e.clientX, y: e.clientY }));
     this.setMode(opts.mode, false);
   }
 
@@ -94,6 +110,21 @@ export class RendererSwitch implements Renderer {
     this.show(mode);
   }
 
+  /** Back to the default 3D framing (level change, the reset button, Home). */
+  resetView(): void {
+    this.r3?.resetView();
+  }
+
+  /** True if this click ended a camera drag in the 3D view (so it should not select anything). */
+  wasDrag(e: MouseEvent): boolean {
+    const d = this.down;
+    return this._mode === "3d" && !!this.r3 && !!d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
+  }
+
+  private syncResetButton(): void {
+    this.resetButton.hidden = !(this._mode === "3d" && this.r3?.viewChanged);
+  }
+
   /** Resolves once the 3D renderer exists (true) or cannot be created (false). */
   ready(): Promise<boolean> {
     return this.loading ?? Promise.resolve(!!this.r3);
@@ -106,6 +137,8 @@ export class RendererSwitch implements Renderer {
     this.button.dataset.mode = mode;
     this.button.title = mode === "3d" ? "3D view. Switch to the 2D schematic (V)" : "2D schematic. Switch to the 3D view (V)";
     this.button.setAttribute("aria-label", this.button.title);
+    if (this.r3) this.r3.controlsEnabled = mode === "3d";
+    this.syncResetButton();
   }
 
   /** Create the 3D renderer on first use. False (after one notice) if WebGL is unavailable. */
@@ -141,6 +174,7 @@ export class RendererSwitch implements Renderer {
       ev.preventDefault();
       if (this._mode === "3d") this.opts.notify("The 3D view lost its graphics context; showing the 2D schematic.");
       this.failed = true;
+      r.dispose();
       this.r3 = null;
       c.remove();
       this.canvas3d = null;
@@ -155,6 +189,9 @@ export class RendererSwitch implements Renderer {
     r.setPad(this.pad);
     if (this.palette) r.setPalette(this.palette);
     if (this.last) r.push(this.last.snap, performance.now(), 1);
+    r.onViewChange = () => this.syncResetButton();
+    r.attachControls(this.canvas2d);
+    r.controlsEnabled = this._mode === "3d";
   }
 
   // ------------------------------------------------------------ Renderer

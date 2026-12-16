@@ -1,5 +1,6 @@
-// The 3D view (Three.js, WebGL2): a neon dance floor seen from a fixed
-// orthographic camera, drones as glowing toy cubes. Implements the same
+// The 3D view (Three.js, WebGL2): a neon dance floor seen from an orthographic
+// camera the player can orbit around the field's centre, pan and zoom
+// (OrbitControls; Home or 0 resets), drones as glowing toy cubes. Implements the same
 // Renderer interface as the 2D schematic. Reads snapshots only.
 //
 // Draw calls are per layer, not per drone: bodies, rotors, halos, glow pools,
@@ -16,7 +17,6 @@ import {
   LinearSRGBColorSpace,
   LineBasicMaterial,
   LineSegments,
-  Matrix4,
   Mesh,
   NormalBlending,
   OrthographicCamera,
@@ -26,12 +26,15 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Cell, DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { ATLAS_COLS, ATLAS_ROWS, animalIndex, animalsOverride, showAnimals } from "../animals";
 import type { Highlight, Renderer } from "../rendererApi";
 import {
+  basisFromMatrix,
+  type CameraBasis,
   cameraBasis,
   cellToWorld,
   DRONE_HOVER,
@@ -39,6 +42,8 @@ import {
   DRONE_TOP,
   fitFrustum,
   type Frustum,
+  frustumFromCamera,
+  MIN_ELEVATION_DEG,
   type PickDrone,
   pickDrone,
   rayPlaneY,
@@ -92,9 +97,22 @@ export class SceneRenderer implements Renderer {
   private readonly bgScene = new Scene();
   private readonly camera = new OrthographicCamera();
   private readonly bgCamera = new OrthographicCamera(0, 1, 0, -1, -10, 10);
-  private readonly basis = cameraBasis();
-  private readonly target: V3 = [0, 0, 0];
+  /** The default view; the player orbits, pans and zooms away from it. */
+  private readonly home = cameraBasis();
+  /** The live camera's axes, orbit target and frustum (read back from the camera; picking uses them). */
+  private basis: CameraBasis = cameraBasis();
+  private target: V3 = [0, 0, 0];
   private frustum: Frustum = { left: -1, right: 1, top: 1, bottom: -1, k: 1 };
+  private controls: OrbitControls | null = null;
+  /** Camera distance from the target (orthographic: only the clip planes care). */
+  private camDist = 1000;
+  /** The camera moved: re-read it and re-lay the view-dependent layers. */
+  private viewDirty = true;
+  /** Field size the view was last reset for (a different field resets it). */
+  private fieldKey = "";
+  private billboardKey = "";
+  /** Called when the player moves the camera or the view is reset. */
+  onViewChange: (() => void) | null = null;
   private readonly tl = new SnapshotTimeline();
   private palette: ScenePalette = NEON_NIGHT;
 
@@ -161,8 +179,8 @@ export class SceneRenderer implements Renderer {
     this.gl.outputColorSpace = LinearSRGBColorSpace; // no conversion: shaders write display values
     this.gl.autoClear = false;
 
-    const b = this.basis;
     this.camera.up.set(0, 1, 0);
+    this.placeHomeCamera();
 
     // field: top plane, slab under it, rim bars, glow halo
     const fieldGeom = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -206,16 +224,12 @@ export class SceneRenderer implements Renderer {
     this.rotors = new InstancePool(this.world, rotorGeom, flatInstancedMaterial(NormalBlending), { aColor: 4 }, 64, 6);
     (this.rotors.mesh.material as { depthWrite: boolean }).depthWrite = false;
 
-    // halos: camera-facing glow discs around lit bodies (a cheap bloom)
-    const bill = new PlaneGeometry(1, 1).applyMatrix4(
-      new Matrix4().makeBasis(new Vector3(...b.right), new Vector3(...b.up), new Vector3(...b.back)),
-    );
+    // halos: camera-facing glow discs around lit bodies (a cheap bloom); turned to the camera in orientBillboards
+    const bill = new PlaneGeometry(1, 1);
     this.halos = new InstancePool(this.world, bill, radialMaterial(AdditiveBlending), { aColor: 4, aRing: 4 }, 64, 8);
 
     // animal stickers: billboards standing on their bottom edge, and flat floor decals
-    const stand = new PlaneGeometry(1, 1)
-      .translate(0, 0.5, 0)
-      .applyMatrix4(new Matrix4().makeBasis(new Vector3(...b.right), new Vector3(...b.up), new Vector3(...b.back)));
+    const stand = new PlaneGeometry(1, 1);
     const animals = animalTexture();
     this.toppers = new InstancePool(this.world, stand, iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS), { aIcon: 1, aColor: 4 }, 64, 9);
     this.cards = new InstancePool(this.world, stand, iconMaterial(animals, ATLAS_COLS, ATLAS_ROWS, false), { aIcon: 1, aColor: 4 }, 16, 10);
@@ -240,6 +254,95 @@ export class SceneRenderer implements Renderer {
     this.scene.add(this.world);
     this.bgScene.add(this.scenery.group);
     this.applyPalette();
+    this.orientBillboards();
+  }
+
+  // ------------------------------------------------------------ camera controls
+
+  /**
+   * Orbit, pan and zoom with pointer events on `el` (the canvas on top that takes
+   * the clicks): left drag rotates about the orbit target (the field's centre
+   * until panned), right or shift drag pans along the floor, the wheel zooms
+   * towards the pointer. A click without a drag still reaches the page's click
+   * handler (see RendererSwitch.wasDrag).
+   */
+  attachControls(el: HTMLElement): void {
+    this.controls?.dispose();
+    const c = new OrbitControls(this.camera, el);
+    c.enableDamping = false; // draws on demand: one render per change
+    c.screenSpacePanning = false; // pan along the floor, the target stays on it
+    c.zoomToCursor = true;
+    c.rotateSpeed = 0.6; // a canvas-height drag turns ~216 degrees
+    c.minPolarAngle = 0.01; // just short of straight down
+    c.maxPolarAngle = ((90 - MIN_ELEVATION_DEG) * Math.PI) / 180;
+    c.minZoom = 0.5;
+    c.maxZoom = 8;
+    c.addEventListener("change", () => this.viewMoved());
+    this.controls = c;
+    this.resetView();
+  }
+
+  /** Off while the 2D view is shown (the shared click canvas must not orbit an invisible camera). */
+  set controlsEnabled(v: boolean) {
+    if (this.controls) this.controls.enabled = v;
+  }
+
+  /** Back to the default framing: the home angle, centred, unzoomed. */
+  resetView(): void {
+    this.placeHomeCamera();
+    this.controls?.update();
+    this.viewMoved();
+  }
+
+  /** True when the camera is away from the default framing. */
+  get viewChanged(): boolean {
+    const cam = this.camera;
+    const t = this.controls?.target;
+    const b = this.home.back;
+    const D = this.camDist;
+    const off = Math.hypot(cam.position.x - b[0] * D, cam.position.y - b[1] * D, cam.position.z - b[2] * D);
+    return Math.abs(cam.zoom - 1) > 1e-6 || (!!t && t.length() > 1e-6) || off > 1e-6 * D;
+  }
+
+  private placeHomeCamera(): void {
+    const s = this.tl.cur;
+    const span = s ? Math.max(s.width, s.height) : 16;
+    this.camDist = 200 + span * 20;
+    const b = this.home.back;
+    const cam = this.camera;
+    cam.position.set(b[0] * this.camDist, b[1] * this.camDist, b[2] * this.camDist);
+    cam.zoom = 1;
+    cam.lookAt(0, 0, 0);
+    cam.updateProjectionMatrix();
+    this.controls?.target.set(0, 0, 0);
+  }
+
+  private viewMoved(): void {
+    this.viewDirty = true;
+    this.dirty = true;
+    this.onViewChange?.();
+  }
+
+  /** Turn the halo discs and animal stickers to face the camera (rewrites four vertices each when the view turned). */
+  private orientBillboards(): void {
+    const b = this.basis;
+    const key = [...b.right, ...b.up].map((v) => v.toFixed(5)).join();
+    if (key === this.billboardKey) return;
+    this.billboardKey = key;
+    const turn = (lift: number) => (g: BufferGeometry) => {
+      const pos = g.getAttribute("position") as BufferAttribute;
+      for (let i = 0; i < 4; i++) {
+        // PlaneGeometry(1, 1) vertex order: top-left, top-right, bottom-left, bottom-right
+        const x = (i % 2) - 0.5;
+        const y = 0.5 - Math.floor(i / 2) + lift;
+        pos.setXYZ(i, b.right[0] * x + b.up[0] * y, b.right[1] * x + b.up[1] * y, b.right[2] * x + b.up[2] * y);
+      }
+      pos.needsUpdate = true;
+      g.computeBoundingSphere();
+    };
+    this.halos.editGeometry(turn(0));
+    this.toppers.editGeometry(turn(0.5)); // standing on their bottom edge
+    this.cards.editGeometry(turn(0.5));
   }
 
   // ------------------------------------------------------------ Renderer props (setting one redraws)
@@ -325,6 +428,7 @@ export class SceneRenderer implements Renderer {
   cellAt(px: number, py: number): Cell | null {
     const s = this.tl.cur;
     if (!s) return null;
+    if (this.viewDirty) this.readCamera(); // moved since the last frame
     const hit = rayPlaneY(screenRay(px, py, this.target, this.basis, this.frustum), 0);
     return hit ? worldToCell(hit[0], hit[2], s.width, s.height) : null;
   }
@@ -333,6 +437,7 @@ export class SceneRenderer implements Renderer {
   droneAt(px: number, py: number): number | null {
     const s = this.tl.cur;
     if (!s) return null;
+    if (this.viewDirty) this.readCamera();
     const id = pickDrone(screenRay(px, py, this.target, this.basis, this.frustum), this.picks);
     if (id !== null) return id;
     const c = this.cellAt(px, py);
@@ -368,11 +473,16 @@ export class SceneRenderer implements Renderer {
     const t0 = performance.now();
 
     if (s) {
-      if (fresh || resized) this.layoutWorld(s);
-      if (fresh) {
-        this.lastVersion = this.tl.version;
-        this.buildStatic(s);
+      const fieldKey = `${s.width}x${s.height}`;
+      if (fieldKey !== this.fieldKey) {
+        this.fieldKey = fieldKey;
+        this.resetView(); // another field: back to the default framing
       }
+      if (fresh || resized) this.fitView(s);
+      const viewed = fresh || resized || this.viewDirty;
+      if (viewed) this.layoutWorld(s);
+      if (fresh) this.lastVersion = this.tl.version;
+      if (viewed) this.buildStatic(s); // tile animals depend on the zoom
       this.buildDrones(s, now, crashT);
       this.solved.visible = solvedT !== null;
       if (solvedT !== null) this.solvedMat.uniforms.uAlpha!.value = Math.min(1, solvedT / 450) * (0.85 + 0.15 * Math.sin(solvedT / 260));
@@ -410,12 +520,14 @@ export class SceneRenderer implements Renderer {
     return true;
   }
 
-  /** Fit the camera to the field, place the horizon, ground, slab and rim. */
-  private layoutWorld(s: WorldSnapshot): void {
+  /**
+   * Fit the default view to the field: the base frustum the player's zoom scales.
+   * Always fitted at the home angle around the origin, so a reset gives the same framing.
+   */
+  private fitView(s: WorldSnapshot): void {
     const { w: W, h: H } = this.size;
     const fw = s.width;
     const fh = s.height;
-    const b = this.basis;
     const reserve = skyReserve(H);
     // Fit the field, its rim and slab, hovering drones, and any crash cell off the map.
     const ex = fw / 2 + RIM + 0.1;
@@ -428,42 +540,69 @@ export class SceneRenderer implements Renderer {
         pts.push([X - 0.6, DRONE_TOP, Z - 0.6], [X + 0.6, 0, Z + 0.6]);
       }
     }
-    const f = fitFrustum(pts, this.target, b, {
+    const f = fitFrustum(pts, [0, 0, 0], this.home, {
       width: W,
       height: H,
       insets: { top: this._insets.top + reserve, bottom: this._insets.bottom },
       margin: 14,
     });
-    this.frustum = f;
-    const span = Math.max(fw, fh);
-    const D = 100 + span * 2;
     const cam = this.camera;
-    cam.position.set(b.back[0] * D, b.back[1] * D, b.back[2] * D);
-    cam.lookAt(0, 0, 0);
     cam.left = f.left;
     cam.right = f.right;
     cam.top = f.top;
     cam.bottom = f.bottom;
-    cam.near = Math.max(0.1, D - span * 2 - 20);
-    cam.far = D + span * 2 + 20;
     cam.updateProjectionMatrix();
-    cam.updateMatrixWorld();
+    if (this.controls) {
+      this.controls.maxZoom = Math.max(3, 110 / f.k); // up to ~110 px cells
+      this.controls.maxTargetRadius = Math.hypot(fw, fh) / 2; // the field can't be panned away
+    }
+    this.viewDirty = true;
+  }
 
-    // Horizon: the ground line that projects to y = horizonY px.
+  /** Read the live camera's axes, orbit target and frustum back (what picking uses). */
+  private readCamera(): void {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    this.basis = basisFromMatrix(cam.matrixWorld.elements);
+    const T = this.controls?.target;
+    this.target = T ? [T.x, T.y, T.z] : [0, 0, 0];
+    const p = cam.position;
+    const c = { position: [p.x, p.y, p.z] as V3, left: cam.left, right: cam.right, top: cam.top, bottom: cam.bottom, zoom: cam.zoom };
+    this.frustum = frustumFromCamera(c, this.basis, this.target, this.size.w);
+  }
+
+  /** Read the live camera back; place the clip planes, horizon, ground, slab and rim for it. */
+  private layoutWorld(s: WorldSnapshot): void {
+    this.viewDirty = false;
+    const { w: W, h: H } = this.size;
+    const fw = s.width;
+    const fh = s.height;
+    const reserve = skyReserve(H);
+    const cam = this.camera;
+    this.readCamera();
+    const b = this.basis;
+    const f = this.frustum;
+    const T = this.controls?.target ?? new Vector3();
+    const span = Math.max(fw, fh);
+    this.orientBillboards();
+
+    // Horizon: the ground line that projects to y = horizonY px, whatever the angle, pan and zoom.
+    // hf is the floor direction that runs up the screen; the ground spans the view from below its
+    // bottom edge to the horizon, measured from the orbit target (on the floor plane).
     const horizonY = Math.max(24, this._insets.top + reserve * 0.92);
-    const vy = f.top - horizonY / f.k;
-    const dist = (vy - GROUND_Y * b.up[1]) / b.back[1]; // along the horizontal forward
-    const hf: V3 = [-b.back[0], 0, -b.back[2]];
-    const hl = Math.hypot(hf[0], hf[2]);
+    const hf: V3 = [b.up[0], 0, b.up[2]];
+    const hl = Math.hypot(hf[0], hf[2]); // = sin(elevation), and dot(hf, up)
     hf[0] /= hl;
     hf[2] /= hl;
-    const A = (W / f.k) * 1.5 + span; // half width along screen right
-    const near = -(span * 2 + H / f.k);
+    const along = (vy: number) => (vy - (GROUND_Y - this.target[1]) * b.up[1]) / hl;
+    const dist = Math.max(1, along(f.top - horizonY / f.k));
+    const near = along(f.bottom) - span - 2;
+    const A = Math.max(Math.abs(f.left), Math.abs(f.right)) * 1.2 + span; // half width along screen right
     const g = this.ground.geometry.getAttribute("position") as BufferAttribute;
     let i = 0;
     for (const bb of [near, dist]) {
       for (const a of [-A, A]) {
-        g.setXYZ(i++, b.right[0] * a + hf[0] * bb, GROUND_Y, b.right[2] * a + hf[2] * bb);
+        g.setXYZ(i++, T.x + b.right[0] * a + hf[0] * bb, GROUND_Y, T.z + b.right[2] * a + hf[2] * bb);
       }
     }
     g.needsUpdate = true;
@@ -471,7 +610,24 @@ export class SceneRenderer implements Renderer {
     this.ground.frustumCulled = false;
     this.groundMat.uniforms.uFwd!.value = [hf[0], hf[2]];
     this.groundMat.uniforms.uFar!.value = dist;
+    this.groundMat.uniforms.uOrigin!.value = [T.x, T.z];
     this.scenery.layout(W, H, horizonY, this.palette);
+
+    // Clip planes: tight around the ground and the field (with room for drones, crash cells off the map and halos).
+    let dMin = Infinity;
+    let dMax = -Infinity;
+    const depth = (x: number, y: number, z: number) => {
+      const d = (x - cam.position.x) * b.forward[0] + (y - cam.position.y) * b.forward[1] + (z - cam.position.z) * b.forward[2];
+      dMin = Math.min(dMin, d);
+      dMax = Math.max(dMax, d);
+    };
+    for (let k = 0; k < 4; k++) depth(g.getX(k), g.getY(k), g.getZ(k));
+    const ex = fw / 2 + 4;
+    const ez = fh / 2 + 4;
+    for (const x of [-ex, ex]) for (const z of [-ez, ez]) for (const y of [GROUND_Y - 0.1, DRONE_TOP + 2]) depth(x, y, z);
+    cam.near = Math.max(0.01, dMin - 2);
+    cam.far = dMax + 2;
+    cam.updateProjectionMatrix();
 
     // field, slab, rim
     this.field.scale.set(fw, 1, fh);
@@ -765,6 +921,8 @@ export class SceneRenderer implements Renderer {
   }
 
   dispose(): void {
+    this.controls?.dispose();
+    this.controls = null;
     this.gl.dispose();
   }
 }

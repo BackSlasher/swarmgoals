@@ -54,6 +54,12 @@ export class InstancePool {
     old.geometry.dispose();
   }
 
+  /** Change the shared geometry in place (and the mesh's copy), e.g. to turn billboards to the camera. */
+  editGeometry(f: (g: BufferGeometry) => void): void {
+    f(this.geometry);
+    f(this.mesh.geometry);
+  }
+
   begin(): void {
     this.count = 0;
   }

@@ -1,6 +1,7 @@
 // Pure maths of the 3D view (no Three.js, unit-tested): cell <-> world mapping,
-// the fixed orthographic camera, fitting the field into the viewport, and
-// hit-testing by casting the click ray onto drones and the field plane.
+// the default orthographic camera, fitting the field into the viewport, reading
+// back the frustum of the (orbited, panned, zoomed) camera, and hit-testing by
+// casting the click ray onto drones and the field plane.
 //
 // World axes are Three.js's: Y is up. The field lies on the Y = 0 plane,
 // centred on the origin. Grid x maps to world +X (right) and grid y (forward,
@@ -14,7 +15,7 @@ export const DRONE_HOVER = 0.18;
 /** Top of the drone including the rotor discs. */
 export const DRONE_TOP = DRONE_HOVER + DRONE_SIZE + 0.04;
 
-/** Camera: yaw turns the view so grid x runs slightly up to the right (we see the left and front faces);
+/** Default camera (the player can orbit away from it): yaw turns the view so grid x runs slightly up to the right (we see the left and front faces);
  *  elevation is the angle of the view ray above the field. */
 export const CAMERA_YAW_DEG = 20;
 export const CAMERA_ELEVATION_DEG = 55;
@@ -52,6 +53,39 @@ export function cameraBasis(yawDeg = CAMERA_YAW_DEG, elevDeg = CAMERA_ELEVATION_
   const ce = Math.cos(el);
   const back: V3 = [-s * ce, se, c * ce];
   return { back, forward: [-back[0], -back[1], -back[2]], right: [c, 0, s], up: [s * se, ce, -c * se] };
+}
+
+/** Lowest view elevation the player can orbit down to (degrees): the field stays a floor seen from above. */
+export const MIN_ELEVATION_DEG = 20;
+
+/** The axes of a camera from its world matrix (column-major, as Three's Matrix4.elements). */
+export function basisFromMatrix(e: ArrayLike<number>): CameraBasis {
+  const back: V3 = [e[8]!, e[9]!, e[10]!];
+  return { back, forward: [-back[0], -back[1], -back[2]], right: [e[0]!, e[1]!, e[2]!], up: [e[4]!, e[5]!, e[6]!] };
+}
+
+/** What frustumFromCamera needs of an orthographic camera. */
+export interface OrthoCam {
+  position: V3;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  zoom: number;
+}
+
+/**
+ * The frustum (in view units relative to `target`, as screenRay and project use)
+ * that an orthographic camera with basis `b` actually shows on a canvas `widthPx`
+ * CSS px wide. Three zooms about the middle of left..right, top..bottom.
+ */
+export function frustumFromCamera(c: OrthoCam, b: CameraBasis, target: V3, widthPx: number): Frustum {
+  const { vx: ox, vy: oy } = toView(c.position, target, b);
+  const cx = (c.left + c.right) / 2;
+  const cy = (c.top + c.bottom) / 2;
+  const dx = (c.right - c.left) / (2 * c.zoom);
+  const dy = (c.top - c.bottom) / (2 * c.zoom);
+  return { left: ox + cx - dx, right: ox + cx + dx, top: oy + cy + dy, bottom: oy + cy - dy, k: Math.max(1, widthPx) / (2 * dx) };
 }
 
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

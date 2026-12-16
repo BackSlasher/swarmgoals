@@ -335,6 +335,7 @@ export function groundMaterial(): ShaderMaterial {
       uHorizon: { value: new Vector3() },
       uFwd: { value: [0, -1] },
       uFar: { value: 10 },
+      uOrigin: { value: [0, 0] },
     },
     vertexShader: /* glsl */ `
       varying vec2 vXZ;
@@ -349,9 +350,10 @@ export function groundMaterial(): ShaderMaterial {
       uniform vec3 uHorizon;
       uniform vec2 uFwd;
       uniform float uFar;
+      uniform vec2 uOrigin;
       varying vec2 vXZ;
       void main() {
-        float d = dot(vXZ, uFwd) / uFar; // 1 at the horizon
+        float d = dot(vXZ - uOrigin, uFwd) / uFar; // 1 at the horizon
         float t = smoothstep(0.55, 1.0, d);
         gl_FragColor = vec4(mix(uGround, uHorizon, t * t * 0.55), 1.0);
       }

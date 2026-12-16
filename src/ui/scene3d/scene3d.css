@@ -14,3 +14,14 @@
 .view-toggle[data-mode="2d"] span[data-mode="2d"] { background: var(--accent2, var(--accent, #58a6ff)); color: var(--on-accent, #0d1117); }
 .view-toggle:focus-visible { outline: 2px solid var(--accent2, var(--accent, #58a6ff)); outline-offset: 2px; }
 .view-toggle:disabled { cursor: not-allowed; opacity: 0.6; }
+.view-reset {
+  position: absolute; top: 44px; right: 10px; z-index: 4;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  border-radius: 999px; border: 1px solid var(--line, #30363d);
+  background: var(--surface, rgba(22, 27, 34, 0.85));
+  color: var(--text, #e6edf3); cursor: pointer;
+}
+.view-reset[hidden] { display: none; }
+.view-reset:hover { color: var(--accent2, var(--accent, #58a6ff)); }
+.view-reset:focus-visible { outline: 2px solid var(--accent2, var(--accent, #58a6ff)); outline-offset: 2px; }

@@ -4,12 +4,14 @@
 import { OrthographicCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
+  basisFromMatrix,
   cameraBasis,
   cellToWorld,
   DRONE_HOVER,
   DRONE_SIZE,
   DRONE_TOP,
   fitFrustum,
+  frustumFromCamera,
   pickDrone,
   project,
   rayBox,
@@ -114,6 +116,46 @@ describe("camera", () => {
       expect(ours.py).toBeCloseTo(((1 - t.y) / 2) * vp.height, 6);
     }
   });
+});
+
+describe("orbited camera (read back from Three)", () => {
+  const vp = { width: 1000, height: 800, insets: { top: 100, bottom: 60 }, margin: 10 };
+  const f = fitFrustum(corners(), [0, 0, 0], cameraBasis(), vp);
+  // Orbited to another yaw and elevation, panned along the floor, zoomed, and shifted off-axis
+  // (zoom-to-cursor moves the camera sideways relative to its target).
+  const views = [
+    { yaw: 20, elev: 55, target: [0, 0, 0] as V3, zoom: 1, shift: [0, 0] as [number, number] },
+    { yaw: 135, elev: 30, target: [3, 0, -2] as V3, zoom: 2.5, shift: [0, 0] as [number, number] },
+    { yaw: -70, elev: 89, target: [-4, 0, 1] as V3, zoom: 0.6, shift: [1.5, -0.7] as [number, number] },
+  ];
+  for (const v of views) {
+    it(`projects and casts rays like Three at yaw ${v.yaw}, elevation ${v.elev}, zoom ${v.zoom}`, () => {
+      const hb = cameraBasis(v.yaw, v.elev);
+      const D = 300;
+      const cam = new OrthographicCamera(f.left, f.right, f.top, f.bottom, 0.1, 1000);
+      cam.up.set(0, 1, 0);
+      cam.position.set(v.target[0] + hb.back[0] * D, v.target[1] + hb.back[1] * D, v.target[2] + hb.back[2] * D);
+      cam.lookAt(...v.target);
+      cam.position.addScaledVector(new Vector3(...hb.right), v.shift[0]).addScaledVector(new Vector3(...hb.up), v.shift[1]);
+      cam.zoom = v.zoom;
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      const b = basisFromMatrix(cam.matrixWorld.elements);
+      for (let i = 0; i < 3; i++) expect(b.back[i]).toBeCloseTo(hb.back[i]!, 9);
+      const ff = frustumFromCamera({ position: cam.position.toArray(), left: cam.left, right: cam.right, top: cam.top, bottom: cam.bottom, zoom: cam.zoom }, b, v.target, vp.width);
+      expect(ff.k).toBeCloseTo(f.k * v.zoom, 9);
+      for (const p of [[1, 0, 2], [-7, 0.5, 4], [6, DRONE_TOP, -3]] as V3[]) {
+        const ours = project(p, v.target, b, ff);
+        const t = new Vector3(...p).project(cam);
+        expect(ours.px).toBeCloseTo(((t.x + 1) / 2) * vp.width, 6);
+        expect(ours.py).toBeCloseTo(((1 - t.y) / 2) * vp.height, 6);
+        if (p[1] === 0) {
+          const hit = rayPlaneY(screenRay(ours.px, ours.py, v.target, b, ff), 0)!;
+          for (let i = 0; i < 3; i++) expect(hit[i]).toBeCloseTo(p[i]!, 6);
+        }
+      }
+    });
+  }
 });
 
 describe("hit-testing", () => {
