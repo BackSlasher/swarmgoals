@@ -146,7 +146,7 @@ const helper = (name: string, signature: string, summary: string, returns: strin
 
 /** Math, Object, Array and conversions: deterministic, the same on every machine. */
 export const HELPER_API: readonly ApiDoc[] = [
-  helper("Math.floor", "Math.floor(x)", "x rounded down to a whole number.", "a number", ["Math has floor, ceil, round, trunc, abs, sign, sqrt, min, max and PI. They give exactly the same result on every machine."]),
+  helper("Math.floor", "Math.floor(x)", "x rounded down to a whole number.", "a number", ["Math has floor, ceil, round, trunc, abs, sign, sqrt, min, max, hypot, pow, PI and E. They give exactly the same result on every machine."]),
   helper("Math.ceil", "Math.ceil(x)", "x rounded up to a whole number.", "a number"),
   helper("Math.round", "Math.round(x)", "x rounded to the nearest whole number (halves round up).", "a number"),
   helper("Math.trunc", "Math.trunc(x)", "x with its fraction dropped (towards 0).", "a number"),
@@ -155,12 +155,23 @@ export const HELPER_API: readonly ApiDoc[] = [
   helper("Math.sqrt", "Math.sqrt(x)", "The square root of x.", "a number"),
   helper("Math.min", "Math.min(a, b, ...)", "The smallest of its arguments.", "a number"),
   helper("Math.max", "Math.max(a, b, ...)", "The largest of its arguments.", "a number"),
+  helper("Math.hypot", "Math.hypot(a, b, ...)", "The length of the vector (a, b, ...): Math.hypot(dx, dy) is the straight-line distance.", "a number"),
+  helper("Math.pow", "Math.pow(x, y)", "x to the power y, the same as `x ** y`.", "a number"),
   { name: "Math.PI", signature: "Math.PI", summary: "The constant π.", returns: "3.141592653589793" },
+  { name: "Math.E", signature: "Math.E", summary: "The constant e.", returns: "2.718281828459045" },
   helper("Object.keys", "Object.keys(obj)", "The object's keys, in insertion order.", "an array of strings"),
   helper("Object.values", "Object.values(obj)", "The object's values, in key order.", "an array"),
+  helper("Object.entries", "Object.entries(obj)", "The object's [key, value] pairs, in key order: `for (const [k, v] of Object.entries(obj))`.", "an array of [key, value] arrays"),
   helper("Array.isArray", "Array.isArray(v)", "Whether v is an array.", "true or false"),
   helper("String", "String(v)", "v as a string: String(42) is \"42\".", "a string"),
   helper("Number", "Number(v)", "v as a number: Number(\"42\") is 42.", "a number (NaN if it isn't one)"),
+  helper("Number.isInteger", "Number.isInteger(v)", "Whether v is a whole number.", "true or false"),
+  helper("Number.isFinite", "Number.isFinite(v)", "Whether v is a number other than Infinity, -Infinity or NaN.", "true or false"),
+  helper("Number.isNaN", "Number.isNaN(v)", "Whether v is NaN (\"not a number\").", "true or false"),
+  helper("parseInt", "parseInt(s, base?)", "The whole number at the start of string s: parseInt(\"42px\") is 42.", "a number (NaN if there is none)"),
+  helper("parseFloat", "parseFloat(s)", "The number at the start of string s: parseFloat(\"1.5m\") is 1.5.", "a number (NaN if there is none)"),
+  helper("JSON.stringify", "JSON.stringify(v)", "v written out as JSON text.", "a string"),
+  helper("JSON.parse", "JSON.parse(s)", "The value that JSON text s describes.", "a value"),
 ];
 
 /** Everything callable by name, for hover and completion. */
