@@ -3,7 +3,7 @@
 // main.ts owns the worker(s) and the editor; this panel only renders and calls back.
 // Styles: src/ui/style/app.css (.lp).
 
-import { SCORE_KEYS, SCORE_LABELS, type Scores } from "../engine/scoring";
+import type { Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
 import type { LevelProgress, ProgressMap } from "../levels/progress";
 import type { GoalPredicate } from "../engine/types";
@@ -45,6 +45,8 @@ export interface LevelPanelHooks {
   planOpen?: boolean;
   /** Where revealed nudges are remembered (default: the app store). */
   store?: JsonStore;
+  /** Whether a level's story ("The job") starts folded: after its first run. Default: open. */
+  storyFolded?(levelId: string): boolean;
 }
 
 /** Whether a goal predicate assigns picture cells to drones (anywhere in a sequence). */
@@ -169,18 +171,28 @@ export class LevelPanel {
   private renderBriefing(): void {
     const l = this.active;
     if (!l) return this.briefEl.replaceChildren();
-    const parts: Node[] = [el("div", { className: "lp-client" }, "Job for ", el("b", { textContent: l.client })), el("h3", { className: "lp-title", textContent: l.title })];
-    if (l.meta.draft) parts.push(el("div", { className: "lp-draft", textContent: `DRAFT: ${l.meta.note ?? "content awaiting review"}` }));
-    for (const para of l.briefing.split(/\n\s*\n/)) parts.push(el("p", { textContent: para }));
-    parts.push(el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal));
+    // Order: who the job is for, the goal, how to proceed, the plan, then the story (read once:
+    // folded after the level's first run), notes and limits. The title is in the top bar.
+    const client = el("div", { className: "lp-clientrow" }, el("span", { className: "lp-client" }, "Job for ", el("b", { textContent: l.client })));
+    if (l.meta.draft) {
+      const note = `Draft content: ${l.meta.note ?? "awaiting review"}`;
+      const pill = el("span", { className: "lp-draft", textContent: "DRAFT", title: note });
+      pill.setAttribute("aria-label", note);
+      client.append(pill);
+    }
+    const parts: Node[] = [client, el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal)];
     if (l.nudges?.length) parts.push(this.nudgeBox(l));
     if (l.config.plan !== undefined) parts.push(this.plan.el);
+    const story = el("details", { className: "lp-story", open: !this.hooks.storyFolded?.(l.id) }, el("summary", {}, el("span", { className: "sub-head", textContent: "The job" })));
+    story.dataset.role = "story";
+    for (const para of l.briefing.split(/\n\s*\n/)) story.append(el("p", { textContent: para }));
+    parts.push(story);
     this.plan.show({
       plan: l.config.plan,
       idIndexed: l.planIndex === "id",
       animals: showAnimals(l.config.droneCount, assignsCells(l.config.goal?.predicate), animalsOverride()),
     });
-    if (l.hints?.length) parts.push(el("div", { className: "lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
+    if (l.hints?.length) parts.push(el("div", { className: "sub-head lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
     parts.push(
       el("div", {
         className: "lp-hist",
@@ -210,6 +222,9 @@ export class LevelPanel {
         more.onclick = () => {
           this.nudges.setShown(l.id, n + 1);
           render();
+          // The new hint scrolls into view within its own scroll area only (never the page or the editor).
+          const li = box.querySelector<HTMLElement>(".lp-nudge-new");
+          if (li) scrollWithin(li, (box.querySelector<HTMLElement>(".lp-nudge-more") ?? li));
         };
         kids.push(more);
       }
@@ -220,17 +235,16 @@ export class LevelPanel {
   }
 }
 
-/** The solved toast's body: "<level>: every test passes." (+ a "new best" badge), then the score pills; new bests are marked in words too. */
-export function solvedBody(levelTitle: string, s: Scores | null, improved: readonly (keyof Scores)[] = []): HTMLElement {
-  const units: Record<keyof Scores, string> = { codeSize: "tok", ticks: "ticks", drones: "drones", energy: "energy" };
-  const sub = el("div", { className: "score-sub" }, `${levelTitle}: every test passes.`);
-  if (improved.length) sub.append(el("span", { className: "best-badge", title: `New best: ${improved.map((k) => SCORE_LABELS[k]).join(", ")}`, textContent: `new best ×${improved.length}` }));
-  if (!s) return el("div", {}, sub);
-  const pills = SCORE_KEYS.map((k) => {
-    const best = improved.includes(k);
-    return el("span", { className: `score-pill${best ? " best" : ""}`, title: `${SCORE_LABELS[k]}${best ? " (new best)" : ""}` }, el("b", { textContent: String(s[k]) }), units[k]);
-  });
-  return el("div", {}, sub, el("div", { className: "score-pills" }, ...pills));
+/** Scroll the nearest scrolling ancestor of `top` just enough to show `top` to `bottom`. */
+function scrollWithin(top: HTMLElement, bottom: HTMLElement): void {
+  let sc = top.parentElement;
+  while (sc && !(sc.scrollHeight > sc.clientHeight && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+  if (!sc) return;
+  const box = sc.getBoundingClientRect();
+  const t = top.getBoundingClientRect().top;
+  const b = bottom.getBoundingClientRect().bottom;
+  if (b > box.bottom - 8) sc.scrollTop += Math.min(b - box.bottom + 8, t - box.top - 8);
+  else if (t < box.top) sc.scrollTop -= box.top - t + 8;
 }
 
 export { scoreLine };

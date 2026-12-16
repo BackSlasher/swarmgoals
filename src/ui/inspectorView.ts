@@ -148,11 +148,14 @@ function neighbours(id: number, snap: WorldSnapshot | null): number[] {
   return out.sort((a, b) => a - b);
 }
 
+/** Render a drone into the Drone tab. Order: the head (LED, id, position, state, mascot); while
+ *  paused the call stack and locals come first, then neighbours and globals side by side, then
+ *  this tick (action, status, LED, instructions, memory) and the rest; otherwise this tick first. */
 export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: InspectorContext): void {
   const scroll = el.scrollTop;
   el.replaceChildren();
   if (!d) {
-    el.append(h("div", { class: "muted" }, "No drone selected. Click a drone, an error, or pause at a breakpoint."));
+    el.append(h("div", { class: "muted insp-empty" }, "No drone selected. Click a drone, an error, or pause at a breakpoint."));
     return;
   }
   const [r, g, b] = d.led;
@@ -163,40 +166,42 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       { class: "insp-head" },
       h("span", { class: "led", style: `background:rgb(${r},${g},${b})`, title: `LED rgb(${r}, ${g}, ${b})` }),
       h("b", null, `Drone #${d.id}`),
-      ` at (${d.x}, ${d.y}) `,
+      h("span", { class: "muted" }, `at (${d.x}, ${d.y})`),
       h("span", { class: `pill pill-${state.toLowerCase()}` }, state),
     ),
+    h("div", { class: "insp-mascot muted" }, describeMascot(d.id, d.x, d.y, ctx.snapshot)),
   );
-  el.append(
+
+  const thisTick = section(
+    "This tick",
     kv([
       ["action", describeAction(d)],
       ["status()", d.status ? JSON.stringify(d.status) : "—"],
-      ["mascot", describeMascot(d.id, d.x, d.y, ctx.snapshot)],
       ["LED", `rgb(${r}, ${g}, ${b})`],
       ["instructions", bar(d.paused ? d.paused.instructions : d.instructionsLastTick, ctx.limits?.instructionBudget, d.paused ? "so far" : "last tick")],
       ["memory", bar(d.memoryUsed, ctx.limits?.memoryCap, "B")],
     ]),
   );
 
+  const notes: Node[] = [];
   const le = d.paused ? null : describeLastEnd(d, ctx.sourceLine);
   if (le) {
     const row = h("div", { class: "insp-lastend", title: "Where this drone's step() last did something: its last API call, or the line it failed at" });
     row.append(le.line !== null ? lineLink(le.line, ctx, le.text) : le.text);
     if (le.code) row.append(": ", h("code", null, le.code.length > 60 ? `${le.code.slice(0, 59)}…` : le.code));
-    el.append(row);
+    notes.push(row);
   }
-
   const ov = ctx.snapshot?.drones.find((x) => x.id === d.id)?.lastOverride;
   if (ov) {
     const row = h("div", { class: `insp-override${isSilentStay(ov) ? " warn" : ""}`, title: "move() and stop() only set this tick's move; a later call in the same tick replaces an earlier one" });
     row.append(`Tick ${ov.tick}: `, ov.line !== null ? lineLink(ov.line, ctx, `line ${ov.line}`) : "a call", `'s ${moveText(ov.dx, ov.dy)} was replaced by `, ov.byLine !== null ? lineLink(ov.byLine, ctx, `line ${ov.byLine}`) : "a later call", `'s ${moveText(ov.byDx, ov.byDy, ov.byStop)}.`);
-    el.append(row);
+    notes.push(row);
   }
-
   if (d.lastError) {
-    el.append(h("div", { class: `insp-error ev-${d.lastError.kind}` }, `Last ${d.lastError.kind} (tick ${d.lastError.tick}) `, lineLink(d.lastError.line, ctx), d.lastError.line !== null ? ": " : "", d.lastError.message));
+    notes.push(h("div", { class: `insp-error ev-${d.lastError.kind}` }, `Last ${d.lastError.kind} (tick ${d.lastError.tick}) `, lineLink(d.lastError.line, ctx), d.lastError.line !== null ? ": " : "", d.lastError.message));
   }
 
+  let stackSec: HTMLElement | null = null;
   if (d.callStack && d.callStack.length) {
     const stack = h("div", { class: "stack" });
     for (const f of d.callStack) {
@@ -206,25 +211,25 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", { title: formatValue(v.value, 2000) }, formatValue(v.value))));
       stack.append(head, vars.length ? t : h("div", { class: "muted indent" }, "(no locals in scope)"));
     }
-    el.append(section(d.paused ? "Call stack and locals" : "Call stack (step() continues next tick)", stack));
+    stackSec = section(d.paused ? "Call stack and locals" : "Call stack (step() continues next tick)", stack);
   }
 
   const gk = Object.keys(d.globals).sort();
-  el.append(
-    section(
-      "Globals",
-      gk.length ? kv(gk.map((k) => [k, h("span", { title: formatValue(d.globals[k]!, 2000) }, formatValue(d.globals[k]!))])) : h("div", { class: "muted" }, "(none)"),
-    ),
+  const globals = section(
+    "Globals",
+    gk.length ? kv(gk.map((k) => [k, h("span", { title: formatValue(d.globals[k]!, 2000) }, formatValue(d.globals[k]!))])) : h("div", { class: "muted" }, "(none)"),
   );
-
-  const bk = Object.keys(d.broadcasts);
-  if (bk.length) el.append(section("Broadcasting (delivered next tick)", kv(bk.map((k) => [k, formatValue(d.broadcasts[k]!)]))));
-
   const nb = neighbours(d.id, ctx.snapshot);
   const nbEl = h("div", { class: "nb" });
   if (nb.length) nb.forEach((id, i) => nbEl.append(i ? " " : "", droneLink(id, ctx)));
   else nbEl.append(h("span", { class: "muted" }, "(none in comm range)"));
-  el.append(section(`Neighbours (${nb.length})`, nbEl));
+  const cols = h("div", { class: "insp-cols" }, section(`Neighbours (${nb.length})`, nbEl), globals);
+
+  if (d.paused && stackSec) el.append(stackSec, cols, thisTick, ...notes);
+  else el.append(thisTick, ...notes, ...(stackSec ? [stackSec] : []), cols);
+
+  const bk = Object.keys(d.broadcasts);
+  if (bk.length) el.append(section("Broadcasting (delivered next tick)", kv(bk.map((k) => [k, formatValue(d.broadcasts[k]!)]))));
 
   const evs = d.events.slice(-8).reverse();
   if (evs.length) el.append(section("Errors and events", ...evs.map((e) => eventRow(e, ctx))));

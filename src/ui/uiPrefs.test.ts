@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { MemoryStore } from "../storage";
+import { UI_PREFS_KEY, UiPrefsStore } from "./uiPrefs";
+
+describe("UI prefs", () => {
+  it("defaults when nothing is stored", () => {
+    const p = new UiPrefsStore(new MemoryStore()).get();
+    expect(p).toEqual({ sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [] });
+  });
+
+  it("reads prefs saved by the accordion layout: widths and routes kept, old panel keys harmless", () => {
+    const store = new MemoryStore();
+    store.set(UI_PREFS_KEY, { sideWidth: 420, collapsed: { list: true, level: false, inspector: true, plan: true }, lastCampaign: "#/count-off", lastSandbox: null, view: "2d" });
+    const prefs = new UiPrefsStore(store);
+    const p = prefs.get();
+    expect(p.sideWidth).toBe(420);
+    expect(p.dockHeight).toBeNull();
+    expect(p.collapsed.plan).toBe(true);
+    expect(p.collapsed.dock).toBeUndefined(); // the old per-panel flags don't collapse the dock
+    expect(p.view).toBe("2d");
+    expect(p.storyFolded).toEqual([]);
+    prefs.update({ dockHeight: 300, collapsed: { ...p.collapsed, dock: true } });
+    expect(prefs.get()).toMatchObject({ sideWidth: 420, dockHeight: 300, collapsed: { dock: true, plan: true }, lastCampaign: "#/count-off" });
+  });
+
+  it("drops malformed values", () => {
+    const store = new MemoryStore();
+    store.set(UI_PREFS_KEY, { sideWidth: "wide", dockHeight: Infinity, collapsed: 3, storyFolded: ["a", 2, null, "b"] });
+    const p = new UiPrefsStore(store).get();
+    expect(p).toMatchObject({ sideWidth: null, dockHeight: null, collapsed: {}, storyFolded: ["a", "b"] });
+  });
+});

@@ -58,6 +58,10 @@ export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: n
     check(u.accent2, "ui.accent2", composite(page, u.panel, hexA(u[tone], 0.08), hexA(u.accent2, 0.14)), `drone link on the ${tone} card`);
   }
   check(u.warning, "ui.warning", planBlock, "live outcome card");
+  // Score pills on the solved card are outlines only (a glass fill would take muted under AA there): muted
+  // units, text and accent3 (new best) numbers on the card's tinted corner.
+  const pill = composite(page, u.panel, hexA(u.success, 0.08));
+  for (const k of ["text", "muted", "accent3"] as const) check(u[k], `ui.${k}`, pill, "score pill on the solved card");
   // The debug strip under the editor (app.css #debugBar): the well, tinted with warning at 9% while paused.
   const strip = composite(u.well, hexA(u.warning, 0.09));
   for (const k of ["text", "warning"] as const) check(u[k], `ui.${k}`, strip, "debug strip (paused)");

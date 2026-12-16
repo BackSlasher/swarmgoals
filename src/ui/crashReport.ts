@@ -1,19 +1,10 @@
-// Actionable crash report: which robots crashed, what each was trying to do,
-// and buttons to rewind or to replay the crash tick stepping into a robot.
+// Crash wording: which robots crashed and what each was trying to do. The
+// actionable report (rewind, step into a robot) is the Results tab's crash
+// card (resultsPanel.ts); the toast shows crashSummary().
 
-import type { CrashReport, DroneSnapshot, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { CrashReport, DroneSnapshot, RunOutcome } from "../engine/types";
 import { stripLocation } from "./diagnostics";
-import { describeRequest, h } from "./inspectorView";
-
-export interface CrashActions {
-  /** Rewind to the start of `tick`. */
-  rewind(tick: number): void;
-  selectDrone(id: number): void;
-  /** Rewind to the start of `tick` and step into drone `id` there. */
-  stepIntoAt(tick: number, id: number): void;
-  /** Show a source line in the editor (errors and memory deaths). */
-  gotoLine?(line: number): void;
-}
+import { describeRequest } from "./inspectorView";
 
 /** True for deaths caused by a drone's own code failing (not a collision). */
 export function isCodeDeath(c: CrashReport): boolean {
@@ -23,26 +14,6 @@ export function isCodeDeath(c: CrashReport): boolean {
 /** " at line 12" or "". */
 function atLine(c: CrashReport): string {
   return c.line ? ` at line ${c.line}` : "";
-}
-
-function reasonText(c: CrashReport): string {
-  const cells = c.cells.map((p) => `(${p.x}, ${p.y})`).join(" / ");
-  switch (c.reason) {
-    case "contest":
-      return `${c.drones.length} robots moved into the same cell ${cells}`;
-    case "swap":
-      return `two robots swapped cells ${cells} (passed through each other)`;
-    case "blocked":
-      return `a robot moved into ${cells}, but the robot there stayed put`;
-    case "edge":
-      return `a robot flew off the map at ${cells}`;
-    case "obstacle":
-      return `a robot hit an obstacle at ${cells}`;
-    case "error":
-      return `a robot's code failed${atLine(c)}: ${stripLocation(c.message ?? "runtime error")}`;
-    case "memory":
-      return `a robot's code ran out of memory${atLine(c)}`;
-  }
 }
 
 function andList(ids: readonly number[]): string {
@@ -104,52 +75,4 @@ export function crashDoing(d: DroneSnapshot, c: CrashReport): string {
   if (!d.alive) return "fried: not moving";
   if (!d.idx && !d.idy) return "stayed put";
   return `tried to ${describeRequest(d.idx, d.idy)} into (${d.x + d.idx}, ${d.y + d.idy})`;
-}
-
-/** Render the crash report for `snap` into `el`, or hide `el` if the run did not crash. */
-export function renderCrashReport(el: HTMLElement, snap: WorldSnapshot | null, act: CrashActions): void {
-  const o = snap?.outcome;
-  if (!snap || !o || o.kind !== "crash") {
-    el.hidden = true;
-    el.replaceChildren();
-    return;
-  }
-  el.hidden = false;
-  const tick = o.tick;
-  const btn = (label: string, title: string, fn: () => void) => {
-    const b = h("button", { title }, label);
-    b.onclick = fn;
-    return b;
-  };
-  el.replaceChildren(
-    h("div", { class: "crash-title" }, `CRASH at tick ${tick}`),
-    h(
-      "div",
-      { class: "crash-buttons" },
-      btn("⏮ Rewind 5 ticks", `Go back to the start of tick ${Math.max(0, tick - 5)}`, () => act.rewind(Math.max(0, tick - 5))),
-      btn("Rewind 1 tick", `Go back to just before the crash tick (${tick - 1})`, () => act.rewind(Math.max(0, tick - 1))),
-    ),
-  );
-  for (const c of o.crashes) {
-    const list = h("ul", null);
-    for (const id of c.drones) {
-      const d = snap.drones.find((x) => x.id === id);
-      if (!d) continue;
-      const link = h("a", { href: "#", class: "drone-link" }, `#${id}`);
-      link.onclick = (e) => {
-        e.preventDefault();
-        act.selectDrone(id);
-      };
-      const into = btn("step into", `Replay tick ${tick} and pause at the first line of drone #${id}`, () => act.stepIntoAt(tick - 1, id));
-      into.className = "small";
-      const line = c.line;
-      let toLine: HTMLElement | null = null;
-      if (isCodeDeath(c) && line && act.gotoLine) {
-        toLine = btn(`line ${line}`, `Show line ${line} in the editor`, () => act.gotoLine!(line));
-        toLine.className = "small";
-      }
-      list.append(h("li", null, link, ` at (${d.x}, ${d.y}) ${crashDoing(d, c)}`, d.status ? ` — status "${d.status}"` : "", " ", toLine, toLine ? " " : "", into));
-    }
-    el.append(h("div", { class: "crash-item" }, h("div", null, reasonText(c)), list));
-  }
 }

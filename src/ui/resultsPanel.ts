@@ -290,7 +290,6 @@ export class ResultsPanel {
       "div",
       { class: "acts" },
       button("⏮ Rewind 5 ticks", `Go back to the start of tick ${Math.max(0, tick - 5)}`, () => this.hooks.rewind(Math.max(0, tick - 5)), "primary"),
-      button("Rewind 1 tick", `Go back to just before the crash tick (${tick - 1})`, () => this.hooks.rewind(Math.max(0, tick - 1))),
       first !== undefined
         ? button("Inspect", line !== null ? `Select drone #${first} and show line ${line}` : `Select drone #${first}`, () => {
             this.hooks.selectDrone(first);

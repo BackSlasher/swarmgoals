@@ -21,9 +21,11 @@ export interface UiPrefs {
   lastSandbox: string | null;
   /** Field view: the 3D scene (default) or the 2D schematic. */
   view: "3d" | "2d";
+  /** Levels the player has run at least once: their Brief folds the story ("The job"). */
+  storyFolded: string[];
 }
 
-const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d" };
+const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [] };
 
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -32,7 +34,7 @@ export class UiPrefsStore {
 
   get(): UiPrefs {
     const raw = this.store.get<Partial<UiPrefs>>(UI_PREFS_KEY);
-    if (!raw || typeof raw !== "object") return { ...DEFAULTS, collapsed: {} };
+    if (!raw || typeof raw !== "object") return { ...DEFAULTS, collapsed: {}, storyFolded: [] };
     return {
       sideWidth: finite(raw.sideWidth),
       dockHeight: finite(raw.dockHeight),
@@ -40,6 +42,7 @@ export class UiPrefsStore {
       lastCampaign: typeof raw.lastCampaign === "string" ? raw.lastCampaign : null,
       lastSandbox: typeof raw.lastSandbox === "string" ? raw.lastSandbox : null,
       view: raw.view === "2d" ? "2d" : "3d",
+      storyFolded: Array.isArray(raw.storyFolded) ? raw.storyFolded.filter((x): x is string => typeof x === "string") : [],
     };
   }
 

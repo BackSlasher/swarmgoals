@@ -18,11 +18,11 @@ import { ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
-import { crashSummary, isCodeDeath, primaryCrash, renderCrashReport } from "./ui/crashReport";
+import { crashSummary, isCodeDeath, primaryCrash } from "./ui/crashReport";
 import { type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
 import { h, renderInspector } from "./ui/inspectorView";
-import { firstUnsolved, LevelPanel, solvedBody } from "./ui/levelpanel";
+import { firstUnsolved, LevelPanel } from "./ui/levelpanel";
 import { ResultsPanel } from "./ui/resultsPanel";
 import { chipLabel, goalPill, goalProgress } from "./ui/resultsModel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
@@ -323,6 +323,7 @@ const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
     },
   },
   planOpen: !prefs.get().collapsed.plan,
+  storyFolded: (id) => prefs.get().storyFolded.includes(id),
 });
 levelPanel.setProgress(progress.all());
 
@@ -704,8 +705,9 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
   renderTests();
   showTab("results");
   if (report.passed) {
-    const s = report.scores;
-    const body = solvedBody(job.level.title, s, rec.improved);
+    // The toast announces; the scores and every test's result are in Results.
+    const best = rec.improved.length ? ` New best ×${rec.improved.length}.` : "";
+    const body = `${job.level.title}: every test passes.${best} Scores are in Results.`;
     const next = PUZZLES.find((l) => l !== job.level && !progress.get(l.id).solved && PUZZLES.indexOf(l) > PUZZLES.indexOf(job.level));
     toasts.show({
       id: "verdict",
@@ -721,7 +723,7 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
       id: "verdict",
       kind: "failure",
       title: job.auto ? `Goal reached on ${job.auto}, but not solved yet` : "Not solved",
-      body: `${failed.map((f) => f.t.name).join(", ")} failed. ${first.t.name}: ${first.t.reason}`,
+      body: `${failed.map((f) => f.t.name).join(", ")} failed. Details are in Results.`,
       actions: job.level === puzzle() ? [{ label: `Load ${first.t.name}`, onClick: () => selectTest(first.i) }] : [],
     });
   }
@@ -742,24 +744,11 @@ function clearCrash(): void {
   toasts.close("crash");
 }
 
-/** The crash toast (summary, Rewind 5 ticks, Inspect, details), or close it. */
+/** The crash toast (summary, Rewind 5 ticks, Inspect), or close it. It only announces: the Results tab's card has the details. */
 function renderCrash(snap: WorldSnapshot): void {
   const o = snap.outcome;
   const summary = crashSummary(o);
   if (!summary || o?.kind !== "crash") return toasts.close("crash");
-  const details = h("details", null, h("summary", { class: "muted" }, "Details"));
-  const report = h("div", { id: "crashReport" });
-  renderCrashReport(report, snap, {
-    rewind: (t) => rewind(t),
-    selectDrone,
-    gotoLine: (line) => editor.gotoLine(line),
-    stepIntoAt: (t, id) => {
-      rewind(t);
-      selectDrone(id);
-      send({ type: "debug", action: "stepInto", droneId: id });
-    },
-  });
-  details.append(report);
   const root = primaryCrash(o);
   const first = root?.drones[0];
   // An error or memory death: Inspect also shows the failing line in the editor.
@@ -768,7 +757,6 @@ function renderCrash(snap: WorldSnapshot): void {
     id: "crash",
     kind: "crash",
     title: summary,
-    body: details,
     actions: [
       { label: "⏮ Rewind 5 ticks", title: `Go back to the start of tick ${Math.max(0, o.tick - 5)}`, onClick: () => rewind(Math.max(0, o.tick - 5)) },
       ...(first !== undefined
@@ -837,6 +825,9 @@ function codeModified(): boolean {
 }
 
 function run(): void {
+  // After a level's first run its Brief folds the story (from the next time it is shown).
+  const l = puzzle();
+  if (l && !prefs.get().storyFolded.includes(l.id)) prefs.update({ storyFolded: [...prefs.get().storyFolded, l.id] });
   // Fresh code on a fresh or finished run: load it first (the worker handles messages in order).
   if (codeModified() && (state.runState === "idle" || state.runState === "ended" || state.snap?.tick === 0)) load();
   send({ type: "run" });
@@ -1079,7 +1070,9 @@ function setSideWidth(w: number): number {
   document.documentElement.style.setProperty("--side-w", `${v}px`);
   return v;
 }
-setSideWidth(prefs.get().sideWidth ?? Math.max(380, window.innerWidth * 0.27));
+/** Default column width: max(400px, 30% of the window). */
+const defaultSideWidth = () => Math.max(400, window.innerWidth * 0.3);
+setSideWidth(prefs.get().sideWidth ?? defaultSideWidth());
 {
   const split = $("splitter");
   split.onpointerdown = (e) => {
@@ -1094,7 +1087,7 @@ setSideWidth(prefs.get().sideWidth ?? Math.max(380, window.innerWidth * 0.27));
       if (w) prefs.update({ sideWidth: w });
     };
   };
-  split.ondblclick = () => prefs.update({ sideWidth: setSideWidth(window.innerWidth * 0.27) });
+  split.ondblclick = () => prefs.update({ sideWidth: setSideWidth(defaultSideWidth()) });
 }
 
 // ---------------------------------------------------------------- controls

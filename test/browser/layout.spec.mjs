@@ -26,7 +26,6 @@ for (const size of SIZES) {
 
     test("editing and paused", async ({ page, openApp, shot }) => {
       await openLevel(page, openApp, "crossing-paths");
-      await page.evaluate(() => window.swarm.editor.gotoLine(14));
       await settle(page);
       await shot(name("editing"));
       // breakpoint on `local x, y = pos()`, run, then step over once

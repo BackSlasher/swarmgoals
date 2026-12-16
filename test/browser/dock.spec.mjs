@@ -160,3 +160,31 @@ test("the ⋯ menu resets the code to the starter, after a confirm", async ({ pa
   await expect.poll(() => page.evaluate(() => window.swarm.editor.code)).toBe(starter);
   await expect(page.locator("#codeMenuList")).toBeHidden();
 });
+
+test("Brief: the goal and the first hint come first; the story folds after the level's first run", async ({ page, openApp }) => {
+  await openLevel(page, openApp, "crossing-paths");
+  const brief = page.locator("#levelPanel .lp-brief");
+  const order = await brief.evaluate((b) => [...b.children].map((c) => c.dataset.role ?? c.className));
+  expect(order.slice(0, 5)).toEqual(["lp-clientrow", "lp-goal", "nudges", "plan", "story"]);
+  await expect(page.locator(".lp-title")).toHaveCount(0); // the title is in the top bar
+  await expect(brief.locator(".lp-draft")).toHaveText("DRAFT");
+  const story = brief.locator('[data-role="story"]');
+  await expect(story).toHaveJSProperty("open", true);
+  // the goal is above the fold of the tab
+  const goal = await brief.locator(".lp-goal").boundingBox();
+  const panel = await page.locator("#panel-level").boundingBox();
+  expect(goal.y + goal.height).toBeLessThan(panel.y + panel.height);
+  // a hint revealed scrolls within the tab only: the editor does not move
+  const editorTop = () => page.locator("#editor .cm-scroller").evaluate((e) => e.scrollTop);
+  const before = await editorTop();
+  await page.locator('[data-role="nudge-more"]').click();
+  await expect(page.locator('[data-role="nudges"] li')).toHaveCount(2);
+  expect(await editorTop()).toBe(before);
+  await expect(page.locator('[data-role="nudges"] li').nth(1)).toBeInViewport();
+  // run once, come back: the story is folded
+  await page.locator("#run").click();
+  await page.waitForFunction(() => (window.swarm.state.snap?.tick ?? 0) >= 2);
+  await page.reload();
+  await page.waitForFunction(() => !!window.swarm?.editor);
+  await expect(page.locator('#levelPanel [data-role="story"]')).toHaveJSProperty("open", false);
+});

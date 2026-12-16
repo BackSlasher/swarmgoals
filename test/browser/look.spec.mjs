@@ -119,7 +119,9 @@ test("look: solved toast", async ({ page, openApp, shot }) => {
   const toast = page.locator('[data-toast="verdict"].success');
   await expect(toast).toBeVisible({ timeout: 30_000 });
   await expect(toast.locator(".toast-title")).toHaveText("Solved!");
-  await expect(toast.locator(".score-pill")).toHaveCount(4);
+  // the toast announces; the score pills are in the Results tab's verdict card
+  await expect(toast).toContainText("Scores are in Results");
+  await expect(page.locator('[data-role="results"] [data-role="verdict"] .score-pill')).toHaveCount(4);
   await page.waitForTimeout(300);
   await shot("look-solved-toast");
 });

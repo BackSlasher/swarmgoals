@@ -203,8 +203,7 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
 .toast.success .toast-actions button:first-child::after { content: " →"; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
 
-/* score pills (solved toast) */
-.score-sub { color: var(--muted); margin: 2px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+/* score pills (the solved card in Results) */
 .score-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .score-pill { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 11px; border-radius: 12px; background: var(--glass); border: 1.5px solid var(--line); font-size: 12px; color: var(--muted); }
 .score-pill b { font: 700 18px/1.2 var(--font-display); color: var(--text); }
@@ -212,17 +211,6 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
 .score-pill.best b { color: var(--accent3); }
 .best-badge { font: 600 12px/1.5 var(--font-display); color: var(--on-accent); background: var(--accent3); border-radius: 99px; padding: 0 10px; box-shadow: 0 0 12px color-mix(in srgb, var(--accent3) 55%, transparent); }
 
-/* crash details inside the crash toast */
-.toast details { margin-top: 4px; }
-.toast summary { cursor: pointer; color: var(--muted); width: fit-content; }
-.toast summary:hover { color: var(--text); }
-#crashReport { color: var(--text); margin-top: 4px; }
-#crashReport ul { margin: 4px 0; padding-left: 18px; }
-#crashReport li { margin: 2px 0; }
-.crash-title { color: var(--danger); font: 600 12px var(--font-display); letter-spacing: 1px; text-transform: uppercase; }
-.crash-buttons { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
-.crash-buttons button { padding: 1px 10px; font-size: 12px; }
-.crash-item { margin-top: 4px; }
 
 /* ---------------------------------------------------------- right column */
 #side { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0 12px 0 0; }
@@ -339,13 +327,23 @@ legend { color: var(--muted); }
 .lp .lp-brief p { margin: 0 0 8px; color: color-mix(in srgb, var(--text) 90%, var(--muted)); }
 .lp .lp-brief ul { margin: 4px 0 8px; padding-left: 18px; color: var(--muted); }
 .lp .lp-brief li { margin: 2px 0; }
+.lp .lp-brief { display: flex; flex-direction: column; gap: 8px; }
+.lp .lp-brief > p { margin: 0; }
+.lp .lp-clientrow { display: flex; align-items: baseline; gap: 8px; }
 .lp .lp-client { color: var(--muted); font-size: 12px; } .lp .lp-client b { color: var(--accent); font-weight: 600; }
-.lp .lp-title { margin: 1px 0 6px; font: 700 23px/1.15 var(--font-display); color: var(--accent3); text-shadow: 0 0 14px color-mix(in srgb, var(--accent3) 45%, transparent); }
-.lp .lp-draft { color: var(--warning); font-size: 11px; margin-bottom: 6px; }
+.lp .lp-draft { margin-left: auto; flex: none; font: 600 10.5px/1.6 var(--font-ui); padding: 0 8px; border-radius: 99px; color: var(--warning); border: 1.5px solid color-mix(in srgb, var(--warning) 55%, transparent); cursor: help; }
+/* "The job": the story, open until the level's first run */
+.lp .lp-story > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding: 2px 0; }
+.lp .lp-story > summary::-webkit-details-marker { display: none; }
+.lp .lp-story > summary .sub-head { margin: 0; }
+.lp .lp-story > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
+.lp .lp-story[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+.lp .lp-story > summary:hover .sub-head { color: var(--text); }
+.lp .lp-story > p:first-of-type { margin-top: 4px; }
 .lp .lp-goal { color: var(--text); background: color-mix(in srgb, var(--success) 8%, transparent); border: 1.5px dashed color-mix(in srgb, var(--success) 60%, transparent); border-radius: 14px; padding: 6px 10px; }
 .lp .lp-goal b { font: 600 12px var(--font-display); color: var(--on-accent); background: var(--success); border-radius: 99px; padding: 1px 9px; margin-right: 6px; }
 /* "How to proceed" (levelpanel.ts nudgeBox): the first hint shown, the rest one click at a time */
-.lp .lp-nudge { margin: 8px 0; padding: 6px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--accent2) 9%, transparent); border: 1.5px solid color-mix(in srgb, var(--accent2) 45%, transparent); }
+.lp .lp-nudge { margin: 0; padding: 6px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--accent2) 9%, transparent); border: 1.5px solid color-mix(in srgb, var(--accent2) 45%, transparent); }
 .lp .lp-nudge-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
 .lp .lp-nudge-head b { font: 600 12px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--accent2); }
 .lp .lp-nudge-head span { margin-left: auto; font-size: 11px; color: var(--muted); }
@@ -355,7 +353,7 @@ legend { color: var(--muted); }
 @keyframes lp-nudge-in { from { opacity: 0; transform: translateY(-3px); } }
 .lp .lp-nudge-more { font-size: 12px; }
 .lp .lp-brief code { font: 11.5px var(--font-mono); color: var(--text); background: var(--glass); border-radius: 4px; padding: 0 3px; }
-.lp .lp-notes-head { font: 600 11px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+.lp .lp-notes-head { margin: 4px 0 -4px; }
 .lp table { border-collapse: collapse; font: 12px var(--font-mono); width: 100%; }
 .lp td, .lp th { padding: 2px 8px 2px 0; text-align: left; vertical-align: top; }
 .lp th { color: var(--muted); font: 500 11px var(--font-ui); }
@@ -363,7 +361,7 @@ legend { color: var(--muted); }
 .lp .lp-actions, .lp .sb-actions, .lp .sb-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .lp .sb-actions { padding: 2px 0 4px 8px; } .lp .sb-form { padding: 2px 0 4px 0; } .lp .sb-form input { flex: 1; min-width: 80px; }
 /* plan() data under the goal (.lp-plan, src/ui/planPanel.ts): a collapsible block, a compact mono table, hover linked to the field */
-.lp .lp-plan { margin: 0 0 8px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--glass); }
+.lp .lp-plan { margin: 0; border: 1.5px solid var(--line); border-radius: 14px; background: var(--glass); }
 .lp .lp-plan > summary { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; list-style: none; font: 600 12px var(--font-display); color: var(--accent3); }
 .lp .lp-plan > summary::-webkit-details-marker { display: none; }
 .lp .lp-plan > summary::after { content: ""; order: 10; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
@@ -424,6 +422,7 @@ legend { color: var(--muted); }
 .outcome button.primary { background: var(--tone); border-color: var(--tone); color: var(--on-accent); font-weight: 600; }
 .outcome button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 85%, white); }
 .outcome .score-pills { margin-top: 8px; }
+.outcome .score-pill { background: transparent; } /* contrast.test.ts: muted on the tinted card */
 .res-line { margin-top: 4px; font-size: 12.5px; }
 .res-line .mark { font-weight: 700; } .res-line.pass .mark { color: var(--success); } .res-line.fail .mark { color: var(--danger); }
 .crash-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; margin-top: 6px; font-size: 12.5px; }
@@ -447,7 +446,10 @@ legend { color: var(--muted); }
 /* ---------------------------------------------------------- inspector */
 #inspector { font-size: 12.5px; }
 #inspector .muted:only-child { padding: 2px 2px 4px; }
-.insp-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.insp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.insp-mascot { font-size: 12px; margin: 1px 0 0 22px; }
+.insp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 16px; }
+.insp-cols > .insp-sec { min-width: 0; }
 .insp-head b { font: 600 15px var(--font-display); }
 .led { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid color-mix(in srgb, var(--text) 30%, transparent); box-shadow: 0 0 8px color-mix(in srgb, currentColor 0%, transparent); }
 .pill { font: 600 10.5px/1.6 var(--font-ui); padding: 0 8px; border-radius: 99px; background: var(--glass-hi); color: var(--text); }
@@ -456,6 +458,7 @@ legend { color: var(--muted); }
 .pill-fried, .pill-dead { background: var(--danger); color: var(--on-accent); }
 .pill-thinking { background: color-mix(in srgb, var(--accent2) 18%, transparent); color: var(--accent2); }
 .insp-sec { margin-top: 10px; }
+/* one sub-heading style in every tab (Brief, Drone, Results): .sub-head and these */
 .insp-sec h4 { margin: 0 0 4px; font: 600 11px var(--font-display); color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .insp-lastend { margin: 6px 0; padding: 4px 10px; border-radius: 10px; border-left: 3px solid var(--code-last-bar); background: var(--code-last-line); }
 .insp-lastend code { color: var(--text); font-size: 12px; }
