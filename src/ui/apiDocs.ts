@@ -59,6 +59,7 @@ export const DRONE_API: readonly ApiDoc[] = [
       "The last move() or stop() in a tick wins. A drone that calls neither stays put.",
       "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash, and ends the run.",
       "An error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",
+      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
     ],
     apply: "move(",
   },
@@ -67,6 +68,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "stop()",
     summary: "Cancel this tick's move: the drone stays in its cell.",
     returns: "nothing",
+    notes: ["Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
     apply: "stop()",
   },
   {
@@ -92,6 +94,7 @@ export const DRONE_API: readonly ApiDoc[] = [
       "Delivered next tick, never in the same tick.",
       "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions).",
       "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Broadcasting a key again in the same tick replaces it.",
+      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
     ],
     apply: "broadcast(",
   },
@@ -100,7 +103,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "light(r, g, b)",
     summary: "Set the drone's LED colour. It stays until changed.",
     returns: "nothing",
-    notes: ["Each channel is clamped to 0-255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score."],
+    notes: ["Each channel is clamped to 0-255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
     apply: "light(",
   },
   {
@@ -108,7 +111,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "status(label)",
     summary: 'Set a short label shown in the inspector and crash reports, e.g. status("heading out").',
     returns: "nothing",
-    notes: ["Kept until changed; at most 40 characters are shown. status() clears it."],
+    notes: ["Kept until changed; at most 40 characters are shown. status() clears it.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
     apply: "status(",
   },
   {
@@ -116,7 +119,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "log(...values)",
     summary: "Write a line to this drone's log in the inspector. Values are joined with spaces; arrays and objects are written out, as [1, 2] and {x: 3}.",
     returns: "nothing",
-    notes: ["Lines are cut at 200 characters; the inspector keeps the last 64.", "There is no console: log() is the drone's console.log."],
+    notes: ["Lines are cut at 200 characters; the inspector keeps the last 64.", "There is no console: log() is the drone's console.log.", "Works in top-level code too (it runs once per drone, before tick 1)."],
     apply: "log(",
   },
   {
@@ -224,6 +227,7 @@ export const LANGUAGE = {
     "Ids and plan() rows start at 0.",
     "Strings have only `.length` and `s[i]`.",
     "plan() data and neighbours' broadcasts are read-only.",
+    "Top-level code runs once per drone, before tick 1: it can read (id(), pos(), neighbors(), plan(), random()) and log(), but actions (move, stop, broadcast, light, status) only work inside step().",
   ],
 } as const;
 

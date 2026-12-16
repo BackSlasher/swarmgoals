@@ -174,6 +174,13 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       if (state.loadError && !openingContext) showTab("results");
       openingContext = false;
       break;
+    case "setupErrors":
+      // The top-level code failed when the setup phase ran it (first step or run).
+      state.message = { text: `Script failed to load: ${describeLoadError(m.loadErrors[0]!.message)}`, cls: "crash" };
+      state.loadError = m.loadErrors[0]!.message;
+      renderResultsLive();
+      showTab("results");
+      break;
     case "snapshot":
       onSnapshot(m);
       break;
@@ -242,6 +249,7 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
 
 function onDebugPaused(p: PauseInfo): void {
   showTab("inspector");
+  if (state.selected !== p.droneId) send({ type: "inspect", droneId: p.droneId }); // e.g. a Reset's inspect request is still on its way
   state.pause = p;
   renderer.pausedDrone = p.droneId;
   state.selected = p.droneId;
@@ -271,6 +279,29 @@ function flushSave(): void {
 }
 
 let settingCode = false;
+let lastBreakpoints: number[] = [];
+
+/** A breakpoint just set on a top-level line can't hit until the next Reset (setup has run): say so. */
+async function hintSetupBreakpoint(added: number[]): Promise<void> {
+  if (runtimeKind() !== "js" || codeModified() || inSetup()) return;
+  const { compileProgram } = await import("./jsvm/compile");
+  let top: Set<number>;
+  try {
+    top = new Set(compileProgram(state.loaded.source).main.lines);
+  } catch {
+    return; // doesn't compile: nothing ran
+  }
+  const line = added.find((l) => top.has(l));
+  if (line === undefined) return;
+  toasts.show({
+    id: "setup-breakpoint",
+    kind: "info",
+    title: "Top-level code already ran",
+    body: `Line ${line} runs once per drone, at setup before tick 1. Reset to run it again and pause there.`,
+    actions: [{ label: "Reset", title: "Reload the world: setup runs again and pauses at the breakpoint", onClick: () => load() }],
+    timeoutMs: 8000,
+  });
+}
 const editor = new CodeEditor({
   parent: $("editor"),
   doc: "",
@@ -284,7 +315,12 @@ const editor = new CodeEditor({
     updateLastLine();
   },
   onBreakpointsChange: (lines) => {
-    if (!settingCode) codes.saveBreakpoints(codeTarget().bpKey, lines);
+    if (!settingCode) {
+      codes.saveBreakpoints(codeTarget().bpKey, lines);
+      const added = lines.filter((l) => !lastBreakpoints.includes(l));
+      if (added.length) void hintSetupBreakpoint(added);
+    }
+    lastBreakpoints = lines;
     send({ type: "setBreakpoints", lines });
     queueMicrotask(renderDebugUi); // the debug strip counts them (after `editor` exists)
   },
@@ -831,6 +867,7 @@ function load(): void {
   state.loadError = null;
   resultsPanel.loaded(source);
   clearCrash();
+  toasts.close("setup-breakpoint"); // this load runs the top-level code again
   editor.setCurrentLine(null);
   editor.setLastLine(null);
   renderer.pausedDrone = null;
@@ -901,7 +938,8 @@ function renderStatus(): void {
   const s = state.snap;
   if (s) {
     const l = puzzle();
-    parts.push(span(`tick ${s.tick}${l ? `/${l.config.maxTicks}` : ""}`, "", l ? "Simulation ticks so far / the level's time limit. Every drone runs step() once per tick." : "Simulation ticks so far. Every drone runs step() once per tick."));
+    if (inSetup()) parts.push(span("tick 0 (setup)", "", "Setup, before tick 1: every drone runs the top-level code once, in id order."));
+    else parts.push(span(`tick ${s.tick}${l ? `/${l.config.maxTicks}` : ""}`, "", l ? "Simulation ticks so far / the level's time limit. Every drone runs step() once per tick." : "Simulation ticks so far. Every drone runs step() once per tick."));
     const o = s.outcome;
     const goal = goalPill(s.goal);
     if (state.loadError) parts.push(span("code error", "crash", "The code failed to load: see Results"));
@@ -909,7 +947,7 @@ function renderStatus(): void {
     else if (o?.kind === "timeout") parts.push(span("time limit", "warn", `Time limit reached at tick ${o.tick}`));
     else if (!(o?.kind === "goal" && goal?.done)) {
       const st = state.runState === "break" ? "paused" : state.runState;
-      parts.push(span(st, `state-${state.runState}`, state.runState === "break" && state.pause ? `Paused at line ${state.pause.line}, drone #${state.pause.droneId}` : ""));
+      parts.push(span(st, `state-${state.runState}`, state.runState === "break" && state.pause ? `Paused at line ${state.pause.line}, drone #${state.pause.droneId}${inSetup() ? ", in setup (the top-level code)" : ""}` : ""));
     }
     if (goal) {
       const assigned = s.goal.targets?.some((c) => c.drone !== undefined);
@@ -933,6 +971,11 @@ function renderStatus(): void {
   statusEl.replaceChildren(...parts);
 }
 
+/** Paused in the setup phase (the top-level code, before tick 1). */
+function inSetup(): boolean {
+  return state.runState === "break" && state.pause?.tick === 0;
+}
+
 const PAUSE_ICON = '<svg class="pz" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1" width="2.6" height="8" rx=".8" fill="currentColor"/><rect x="5.9" y="1" width="2.6" height="8" rx=".8" fill="currentColor"/></svg>';
 
 /** The debug strip under the editor (the one "where am I paused" readout) and the run buttons' enabled state. */
@@ -941,8 +984,11 @@ function renderDebugUi(): void {
   const bar = $("debugBar");
   bar.classList.toggle("debugging", !!p);
   if (p) {
-    debugLocation.innerHTML = `${PAUSE_ICON}<b>line ${p.line}</b> · drone #${p.droneId}`;
-    debugLocation.title = `Paused in tick ${p.tick}, drone #${p.droneId}, at line ${p.line} (${p.reason})`;
+    const setup = p.tick === 0;
+    debugLocation.innerHTML = `${PAUSE_ICON}${setup ? "setup · " : ""}<b>line ${p.line}</b> · drone #${p.droneId}`;
+    debugLocation.title = setup
+      ? `Paused in setup (the top-level code, before tick 1), drone #${p.droneId}, at line ${p.line} (${p.reason})`
+      : `Paused in tick ${p.tick}, drone #${p.droneId}, at line ${p.line} (${p.reason})`;
   } else {
     const n = editor.breakpoints.length;
     debugLocation.textContent = n ? `${n} breakpoint${n === 1 ? "" : "s"} · F9 or gutter click toggles` : "F9 or gutter click: breakpoint";

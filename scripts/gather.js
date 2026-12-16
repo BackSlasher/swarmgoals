@@ -24,7 +24,7 @@ function sign(v) {
 
 function init() {
   lead = id();
-  light(90, 90, 220);
+  // Actions (light, move, broadcast, ...) only work in step(), which sets the LED every tick.
 }
 
 function step() {

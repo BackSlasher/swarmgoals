@@ -76,6 +76,10 @@ export interface WorldOptions {
   eventLines?: number;
   /** Cap on comm links in a snapshot (default 4000). */
   maxLinks?: number;
+  /** Leave the setup phase (every drone's top-level code and init()) to runSetup()
+   *  or the first advance()/step(), so the debugger can pause in it. Default false:
+   *  setup runs in the constructor and loadErrors() is complete at once. */
+  deferSetup?: boolean;
 }
 
 const MAX_LOG_TEXT = 200;
@@ -243,24 +247,54 @@ export class World implements HostBridge {
     for (const d of this.drones) {
       // plan(): handed to the VM before (not prepended to) the player's code; see plan.ts.
       if (config.plan !== undefined) d.vm.loadPlan(config.plan);
-      const r = d.vm.load(opts.source, chunk);
-      if (!r.ok) {
-        this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
-        this.stats.errors++;
-        d.state = "fried"; // a drone without a program can never act
-        this.stats.fried++;
-      }
-      d.ix = 0; // intents declared during init() do not carry into tick 1
-      d.moveCall = null;
-      d.iy = 0;
+      // A VM without compile()/setup() (the mock) loads in one go, here.
+      const r = d.vm.compile && d.vm.setup ? d.vm.compile(opts.source, chunk) : d.vm.load(opts.source, chunk);
+      if (!r.ok) this.loadFailed(d, r.error?.message ?? "load failed", r.error?.line ?? null);
+      this.clearSetupIntent(d);
     }
+    if (!opts.deferSetup) this.finishSetup();
+  }
+
+  /** Run (or resume) the setup phase up to its end, without starting tick 1.
+   *  Returns the pause if a drone stopped at a breakpoint (or a step command),
+   *  null once setup has finished (or had already). */
+  runSetup(): PauseInfo | null {
+    if (this.setupNext === null || this.outcome) return null;
+    const r = this.advanceSetup(true);
+    return r?.kind === "paused" ? r.pause : null;
+  }
+
+  /** Run the rest of the setup phase, never stopping at breakpoints (no-op once done). */
+  finishSetup(): void {
+    if (this.setupNext === null) return;
+    this.setStepping(null, "none", false);
+    this.follow = null;
+    this.advanceSetup(false);
+  }
+
+  /** A drone whose program failed to compile or set up: it can never act. */
+  private loadFailed(d: Drone, message: string, line: number | null): void {
+    this.record(d, "load", message, line);
+    this.stats.errors++;
+    d.state = "fried";
+    this.stats.fried++;
+  }
+
+  /** Intents never carry from setup into tick 1 (actions throw in setup anyway: noActionInSetup). */
+  private clearSetupIntent(d: Drone): void {
+    d.ix = 0;
+    d.iy = 0;
+    d.moveCall = null;
   }
 
   get droneCount(): number {
     return this.drones.length;
   }
 
-  /** Load errors (one per drone that failed to load), for surfacing a script error. */
+  /** Load errors (one per drone that failed to load), for surfacing a script error.
+   *  Compile errors are known from construction. Errors that the top-level code or
+   *  init() raise when they run are known once setup has run: at once by default,
+   *  with `deferSetup` only once runSetup()/advance()/step() has finished it (see setupDone). */
   loadErrors(): { id: number; message: string }[] {
     return this.drones.flatMap((d) => (d.lastError?.kind === "load" ? [{ id: d.id, message: d.lastError.message }] : []));
   }
@@ -364,6 +398,10 @@ export class World implements HostBridge {
   // the VM's instruction budget does not depend on time, so a run with pauses
   // ends in exactly the same state as one without (see world.debug.test.ts).
 
+  /** The setup phase (top-level code and init() of every drone, before tick 1):
+   *  index of the next drone to set up, or null once setup has finished. A pause
+   *  in setup reports tick 0. */
+  private setupNext: number | null = 0;
   /** The tick in progress (phase 2 not finished): next drone index to run and intended cells. */
   private inTick: { next: number; toX: Int32Array; toY: Int32Array } | null = null;
   private pausedAt: (PauseInfo & { index: number }) | null = null;
@@ -376,7 +414,8 @@ export class World implements HostBridge {
    *  ran off the end of its step(), so stepping continues in its next tick. */
   private follow: number | null = null;
 
-  /** Called after every completed tick, at the tick boundary (SimHost takes rewind checkpoints here). */
+  /** Called after every completed tick, and after the setup phase, at the tick
+   *  boundary (SimHost takes rewind checkpoints here). */
   onTickEnd: (() => void) | null = null;
 
   /** Where the simulation is paused mid-tick, or null. */
@@ -391,9 +430,20 @@ export class World implements HostBridge {
     return this.follow !== null;
   }
 
-  /** True between the start of a tick and its end (i.e. paused mid-tick). */
+  /** True between the start of a tick and its end (i.e. paused mid-tick), or
+   *  between the start and the end of the setup phase (paused in setup). */
   get midTick(): boolean {
-    return this.inTick !== null;
+    return this.inTick !== null || (this.setupNext !== null && (this.setupNext > 0 || this.pausedAt !== null));
+  }
+
+  /** True once every drone's top-level code and init() have run (see WorldOptions.deferSetup). */
+  get setupDone(): boolean {
+    return this.setupNext === null;
+  }
+
+  /** True while paused in the setup phase. */
+  get inSetup(): boolean {
+    return this.setupNext !== null && this.pausedAt !== null;
   }
 
   /** Set the breakpoint lines for every drone. They pause advance(), never step(). */
@@ -449,7 +499,7 @@ export class World implements HostBridge {
    *  (every own field), so fields added later are included automatically as
    *  long as they hold plain data. */
   checkpoint(): WorldCheckpoint | null {
-    if (this.inTick) throw new Error("World.checkpoint: only at a tick boundary");
+    if (this.midTick) throw new Error("World.checkpoint: only at a tick boundary");
     if (!this.runtime.snapshot || !this.runtime.restore) return null;
     const vm = this.runtime.snapshot();
     const keep = this.keepByReference();
@@ -484,6 +534,10 @@ export class World implements HostBridge {
     if (!breaks) {
       this.setStepping(null, "none", false);
       this.follow = null;
+    }
+    if (this.setupNext !== null) {
+      const r = this.advanceSetup(breaks);
+      if (r) return r;
     }
     if (!this.inTick) {
       this.beginTick();
@@ -544,6 +598,52 @@ export class World implements HostBridge {
     const outcome = this.finishTick(t.toX, t.toY);
     this.onTickEnd?.();
     return { kind: "tick", outcome };
+  }
+
+  /** The setup phase, resumable like a tick: every live drone runs its top level
+   *  and init() in id order. Returns the pause, or null once setup has finished. */
+  private advanceSetup(breaks: boolean): AdvanceResult | null {
+    this.cur = 0;
+    const n = this.drones.length;
+    for (; this.setupNext !== null && this.setupNext < n; this.setupNext++) {
+      const i = this.setupNext;
+      const d = this.drones[i]!;
+      const vm = d.vm;
+      if (!vm.setup) continue; // loaded in the constructor
+      if (this.pausedAt?.index === i) this.pausedAt = null;
+      else {
+        if (d.state !== "idle") {
+          if (this.follow === i) this.follow = null;
+          continue;
+        }
+        if (this.follow === i) {
+          this.follow = null;
+          this.setStepping(i, "into", true);
+        }
+      }
+      let res = vm.setup();
+      if (res.status === "paused") {
+        if (breaks) {
+          if (res.reason === "breakpoint") this.follow = null;
+          this.pausedAt = { index: i, tick: 0, droneId: d.id, line: res.line, depth: res.depth, reason: res.reason, instructions: res.instructions };
+          return { kind: "paused", pause: this.paused! };
+        }
+        for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = vm.setup();
+      }
+      if (this.stepping === i) {
+        // The stepped drone finished setup: keep stepping in its tick 1.
+        if (!this.steppingFromFollow) this.follow = i;
+        this.setStepping(null, "none", false);
+      }
+      if (res.status !== "ok") {
+        const err = res.status === "error" || res.status === "memory" ? res.error : { message: res.status === "paused" ? "paused too long" : "drone VM is dead", line: null };
+        this.loadFailed(d, err.message, err.line);
+      }
+      this.clearSetupIntent(d);
+    }
+    this.setupNext = null;
+    this.onTickEnd?.(); // the boundary before tick 1 (SimHost's tick-0 checkpoint)
+    return null;
   }
 
   /** Returns true when the drone's intent should be applied this tick. */
@@ -685,8 +785,16 @@ export class World implements HostBridge {
     return [this.xs[drone]!, this.ys[drone]!];
   }
 
+  /** Actions (move, stop, broadcast, light, status) act on the world, so they only
+   *  work in step(). In setup (top-level code, init() and anything they call) they
+   *  throw: a load error. Reads (id, pos, neighbors, plan, random) and log() work. */
+  private noActionInSetup(fn: string): void {
+    if (this.setupNext !== null) throw new HostError(`${fn}() only works inside step(): top-level code runs once, before tick 1. Call it from step() instead.`);
+  }
+
   move(drone: number, dx: number, dy: number): void {
     const d = this.drone(drone);
+    this.noActionInSetup("move");
     if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) {
       throw new HostError("move(dx, dy) expects two finite numbers");
     }
@@ -700,6 +808,7 @@ export class World implements HostBridge {
 
   stop(drone: number): void {
     const d = this.drone(drone);
+    this.noActionInSetup("stop");
     this.noteMoveCall(d, 0, 0, true);
     d.ix = 0;
     d.iy = 0;
@@ -733,6 +842,7 @@ export class World implements HostBridge {
 
   broadcast(drone: number, key: string, value: DroneValue): void {
     const d = this.drone(drone);
+    this.noActionInSetup("broadcast");
     const { maxKeyLength, maxValueBytes, maxKeys } = this.level;
     if (typeof key !== "string" || key.length < 1 || key.length > maxKeyLength) {
       throw new HostError(`broadcast key must be a string of 1-${maxKeyLength} characters`);
@@ -752,6 +862,7 @@ export class World implements HostBridge {
 
   light(drone: number, r: number, g: number, b: number): void {
     const d = this.drone(drone);
+    this.noActionInSetup("light");
     // Out-of-range numbers are clamped; anything else (a missing colour, e.g. a
     // plan row without r, g, b, reads undefined in JS) is an error at the call.
     for (const [name, v] of [["r", r], ["g", g], ["b", b]] as const) {
@@ -761,6 +872,7 @@ export class World implements HostBridge {
   }
 
   status(drone: number, label: string): void {
+    this.noActionInSetup("status");
     this.drone(drone).status = String(label ?? "").slice(0, MAX_STATUS);
   }
 

@@ -115,8 +115,18 @@ export interface LoadResult {
 }
 
 export interface DroneVM {
-  /** Compile and run the script's top level, then call init() if it is defined. */
+  /** Compile and run the script's top level, then call init() if it is defined.
+   *  The engine uses it only for VMs without compile()/setup(). */
   load(source: string, chunkName: string): LoadResult;
+  /** Optional (debuggable setup): compile the script without running any of it.
+   *  The engine then calls setup() before the first step(). */
+  compile?(source: string, chunkName: string): LoadResult;
+  /** Run (or resume) the setup phase: the top level, then init(). Each gets a
+   *  full instruction budget, as with load(). Pauses for breakpoints and step
+   *  commands exactly like step() ("paused"; call setup() again to go on); "ok"
+   *  once setup has finished. Anything that would make load() fail (running out
+   *  of budget, no step() function) is an "error" with load()'s message. */
+  setup?(): StepResult;
   /** Run (or resume) step() for one tick. */
   step(): StepResult;
   /** Debugger: when true, step() returns "paused" before each new source line;
@@ -133,7 +143,7 @@ export interface DroneVM {
   setStepMode?(mode: StepMode): void;
   /** Replace the breakpoint set (source line numbers of the loaded chunk).
    *  step() returns "paused" (reason "breakpoint") before running such a
-   *  line, whatever the step mode. [] clears. Not active during load()/init().
+   *  line, whatever the step mode. [] clears. Active in step() and setup(), never in load().
    *  The JS VM supports lines 1-8191. Setting breakpoints never allocates in
    *  the VM, so it cannot perturb the simulation. */
   setBreakpoints?(lines: readonly number[]): void;

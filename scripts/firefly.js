@@ -22,7 +22,7 @@ function show() {
 
 function init() {
   phase = Math.floor(random() * PERIOD); // 0 to PERIOD - 1
-  show();
+  // The LED: show() in step(). Actions such as light() only work in step().
 }
 
 function step() {

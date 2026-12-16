@@ -259,6 +259,8 @@ export interface DroneSnapshot {
   result: SnapValue;
   vm: {
     midStep: "no" | "paused" | "suspended";
+    /** Setup progress (absent in older snapshots: "done"). */
+    setup?: "none" | "top" | "init" | "done";
     left: number;
     stopDepth: number;
     allocated: number;
@@ -293,6 +295,10 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   /** step() is in progress across calls: paused by the debugger, or suspended on budget (yield mode). */
   private midStep: "no" | "paused" | "suspended" = "no";
   private inStep = false;
+  /** setup() is running (its budget never yields). */
+  private inSetup = false;
+  /** Setup progress: "none" before compile(), then the top level, init(), done. */
+  private setupPhase: "none" | "top" | "init" | "done" = "none";
   private left = 0;
   private extra = 0;
   private result: unknown = undefined;
@@ -465,7 +471,18 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     this.planData = this.frozenHostData(plan);
   }
 
+  /** Compile, then run the setup phase to the end (no debugger). */
   load(source: string, chunkName: string): LoadResult {
+    const c = this.compile(source, chunkName);
+    if (!c.ok) return c;
+    const r = this.setup();
+    if (r.status === "ok") return { ok: true };
+    if (r.status === "error" || r.status === "memory") return { ok: false, error: r.error };
+    return { ok: false, error: { message: "drone VM is dead", line: null } };
+  }
+
+  /** Compile the script; no drone code runs. setup() then runs the top level and init(). */
+  compile(source: string, chunkName: string): LoadResult {
     if (this.disposed || this.dead) return { ok: false, error: { message: "drone VM is not usable", line: null } };
     this.chunk = chunkName;
     let prog = this.shared.programs.get(source);
@@ -483,32 +500,59 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     }
     this.program = prog;
     this.globals = new Array<unknown>(prog.globals.length).fill(TDZ);
-    // top level, then init()
-    const r = this.callToEnd(new Closure(prog.main, []));
-    if (r) return { ok: false, error: r };
-    const gi = prog.globals.indexOf("step");
-    const step = gi >= 0 ? this.globals[gi] : undefined;
-    if (!(step instanceof Closure)) return { ok: false, error: { message: `${chunkName}: define \`function step() { ... }\`: every drone runs it once per tick`, line: null } };
-    this.stepFn = step;
-    const ii = prog.globals.indexOf("init");
-    const init = ii >= 0 ? this.globals[ii] : undefined;
-    if (init instanceof Closure) {
-      const r2 = this.callToEnd(init);
-      if (r2) return { ok: false, error: r2 };
-    }
+    this.stepFn = null;
+    this.setupPhase = "top";
     return { ok: true };
   }
 
-  /** Run a function to completion during load (no debugger); returns an error or null. */
-  private callToEnd(fn: Closure): DroneErrorInfo | null {
+  /** Run (or resume) the setup phase: the top level, then init() if defined, each
+   *  with a full instruction budget. Pauses at breakpoints and step commands like
+   *  step(). Running out of budget, or a script without step(), is an "error". */
+  setup(): StepResult {
+    if (this.disposed || this.dead) return { status: "dead" };
+    const prog = this.program;
+    if (!prog || this.setupPhase === "done") return { status: "ok", instructions: 0 };
+    const budget = Math.max(1, Math.floor(this.opts.limits.instructionBudget));
+    if (this.midStep === "paused") this.skipLine = true;
+    else this.beginSetupPhase(budget);
+    this.inStep = true;
+    this.inSetup = true;
+    this.updateDbg();
+    let r = this.exec();
+    while (r.status === "ok") {
+      if (this.setupPhase === "top") {
+        const gi = prog.globals.indexOf("step");
+        const step = gi >= 0 ? this.globals[gi] : undefined;
+        if (!(step instanceof Closure)) {
+          r = { status: "error", instructions: r.instructions, error: { message: `${this.chunk}: define \`function step() { ... }\`: every drone runs it once per tick`, line: null } };
+          break;
+        }
+        this.stepFn = step;
+        const ii = prog.globals.indexOf("init");
+        if (this.globals[ii] instanceof Closure) {
+          this.setupPhase = "init";
+          this.beginSetupPhase(budget);
+          r = this.exec();
+          continue;
+        }
+      }
+      this.setupPhase = "done";
+      break;
+    }
+    this.inStep = false;
+    this.inSetup = false;
+    this.updateDbg();
+    if (r.status === "budget" || r.status === "suspended") {
+      return { status: "error", instructions: r.instructions, error: { message: `${this.chunk}:${r.line ?? "?"}: the top level used up the whole instruction budget`, line: r.line } };
+    }
+    return r;
+  }
+
+  private beginSetupPhase(budget: number): void {
+    const prog = this.program!;
+    const fn = this.setupPhase === "init" ? (this.globals[prog.globals.indexOf("init")] as Closure) : new Closure(prog.main, []);
     this.begin(fn);
-    this.left = Math.max(1, Math.floor(this.opts.limits.instructionBudget));
-    const r = this.exec();
-    if (r.status === "ok") return null;
-    this.reset();
-    if (r.status === "budget" || r.status === "suspended") return { message: `${this.chunk}:${r.line ?? "?"}: the top level used up the whole instruction budget`, line: r.line };
-    if (r.status === "error" || r.status === "memory") return r.error;
-    return { message: "drone VM is dead", line: null };
+    this.left = budget;
   }
 
   private begin(fn: Closure): void {
@@ -516,6 +560,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     this.sp = 1;
     this.frames = [];
     this.stopDepth = 0;
+    this.skipLine = false; // a fresh call: a resume flag left from a pause that ran on without the debugger is stale
     this.sp = this.enter(fn, 0, 0);
   }
 
@@ -591,7 +636,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     }
     // budget
     const line = this.currentLine();
-    if (this.opts.limits.budgetMode === "yield" && this.inStep) {
+    if (this.opts.limits.budgetMode === "yield" && this.inStep && !this.inSetup) {
       this.midStep = "suspended";
       return { status: "suspended", instructions: used, line };
     }
@@ -779,6 +824,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
       result,
       vm: {
         midStep: this.midStep,
+        setup: this.setupPhase,
         left: this.left,
         stopDepth: this.stopDepth,
         allocated: this.allocated,
@@ -848,7 +894,9 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     this.result = val(snap.result);
     const m = snap.vm;
     this.midStep = m.midStep;
+    this.setupPhase = m.setup ?? "done";
     this.inStep = false;
+    this.inSetup = false;
     this.left = m.left;
     this.extra = 0;
     this.stopDepth = m.stopDepth;

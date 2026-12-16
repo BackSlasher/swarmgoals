@@ -42,7 +42,6 @@ export const gather: MockProgram = {
     g.want = null;
     g.lead = api.id();
     g.hop = 0;
-    api.light(90, 90, 220);
   },
   step(api, g) {
     const t = num(g.t) + 1;
@@ -155,8 +154,6 @@ export const firefly: MockProgram = {
   init(api, g) {
     g.phase = api.random(0, FIREFLY_PERIOD - 1);
     g.lit = 0;
-    api.light(20, 20, 50);
-    api.status("dark");
   },
   step(api, g) {
     const P = FIREFLY_PERIOD;

@@ -88,7 +88,7 @@ export function describeAction(d: DroneInspect): string {
   if (!d.alive) return d.vmState === "dead" ? "dead (memory cap exceeded)" : "fried: no longer runs; stays as an obstacle";
   if (d.paused) {
     const sofar = d.tickIntent && (d.tickIntent.dx || d.tickIntent.dy) ? `; so far this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)}` : "";
-    return `paused at line ${d.paused.line} (${d.paused.reason})${sofar}`;
+    return `paused at line ${d.paused.line} (${d.paused.reason})${d.paused.tick === 0 ? " in setup: the top-level code, before tick 1" : sofar}`;
   }
   if (d.tickIntent !== undefined) {
     if (d.tickIntent === null) return `not run yet this tick (last tick: ${describeRequest(d.intent.dx, d.intent.dy)})`;
@@ -184,7 +184,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   );
 
   const thisTick = section(
-    "This tick",
+    d.paused?.tick === 0 ? "Setup (before tick 1)" : "This tick",
     kv([
       ["action", describeAction(d)],
       ["status()", d.status ? JSON.stringify(d.status) : "—"],
@@ -217,7 +217,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     const stack = h("div", { class: "stack" });
     for (const f of d.callStack) {
       const vars = (d.locals ?? []).filter((v) => v.frame === f.frame);
-      const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name}() `, f.line > 0 ? lineLink(f.line, ctx) : f.what === "C" ? "[built-in]" : `[${f.what}]`);
+      const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name.startsWith("(") ? f.name : `${f.name}()`} `, f.line > 0 ? lineLink(f.line, ctx) : f.what === "C" ? "[built-in]" : `[${f.what}]`);
       const t = h("table", { class: "kv vars" });
       for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", { title: formatValue(v.value, 2000) }, formatValue(v.value))));
       stack.append(head, vars.length ? t : h("div", { class: "muted indent" }, "(no locals in scope)"));

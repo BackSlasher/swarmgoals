@@ -49,6 +49,8 @@ export class SimHost {
   private dirty = false;
   private loadSeq = 0;
   private breakpoints: number[] = [];
+  /** Load errors the UI has been told about ("ready", then "setupErrors"). */
+  private loadErrorsSent = 0;
   /** Rewind checkpoints of the current world, ascending by tick (runtimes with snapshot() only). */
   private checkpoints: WorldCheckpoint[] = [];
   private checkpointInterval = CHECKPOINT_INTERVAL;
@@ -133,10 +135,16 @@ export class SimHost {
     this.world = null;
     this.lastLoad = msg;
     this.runtimeKind = msg.runtime;
-    this.world = new World({ ...applyTestCase(msg.level, msg.test), runtime, source: msg.source });
-    this.world.setBreakpoints(this.breakpoints);
-    this.resetCheckpoints();
-    this.send({ type: "ready", runtime: this.runtimeKind, droneCount: this.world.droneCount, test: msg.test.name, loadErrors: this.world.loadErrors() });
+    // Setup (every drone's top-level code) runs now, through the debugger: a
+    // breakpoint in it leaves the reset paused there.
+    const world = (this.world = new World({ ...applyTestCase(msg.level, msg.test), runtime, source: msg.source, deferSetup: true }));
+    world.setBreakpoints(this.breakpoints);
+    const pause = world.runSetup();
+    this.resetCheckpoints(); // the tick-0 checkpoint: now, or when setup finishes
+    const loadErrors = world.loadErrors();
+    this.loadErrorsSent = loadErrors.length;
+    this.send({ type: "ready", runtime: this.runtimeKind, droneCount: world.droneCount, test: msg.test.name, loadErrors });
+    if (pause) return this.onBreak(pause);
     this.sendSnapshot();
     this.sendInspect();
   }
@@ -315,6 +323,8 @@ export class SimHost {
     }
     // Re-simulate without breakpoints: they would only pause and resume.
     world.setBreakpoints([]);
+    // The state after `target` ticks is after setup, even for target 0.
+    world.finishSetup();
     const ticksBefore = world.tick;
     while (world.tick < target && !world.outcome) world.step();
     const resimulated = world.tick - ticksBefore;
@@ -360,6 +370,13 @@ export class SimHost {
   private sendSnapshot(): void {
     const world = this.world;
     if (!world) return;
+    if (world.setupDone) {
+      const errs = world.loadErrors();
+      if (errs.length > this.loadErrorsSent) {
+        this.loadErrorsSent = errs.length;
+        this.send({ type: "setupErrors", loadErrors: errs });
+      }
+    }
     this.dirty = false;
     this.lastSnapshotAt = this.env.now();
     this.send({ type: "snapshot", snapshot: world.snapshot(), state: this.state, ticksPerSecond: this.tps, hash: hex32(world.hashState()) });

@@ -313,11 +313,12 @@ export interface StepEnd {
 
 /** Where the simulation is paused mid-tick (M2 debugger). */
 export interface PauseInfo {
-  /** The tick being simulated (completed ticks + 1). */
+  /** The tick being simulated (completed ticks + 1); 0 = the setup phase before
+   *  tick 1, where every drone runs its top-level code (and init()). */
   tick: number;
   droneId: number;
   line: number;
-  /** Call depth of the paused frame; 1 = step(). */
+  /** Call depth of the paused frame; 1 = step() (or the top level, in setup). */
   depth: number;
   reason: PauseReason;
   /** Instructions this drone has used so far this tick. */

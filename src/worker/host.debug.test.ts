@@ -110,6 +110,71 @@ describe("SimHost debugger", () => {
     expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 1, droneId: 7, line: 31 });
     await host.handle(toWorker({ type: "step" })); // Step 1 tick finishes the paused tick
     expect(lastSnap(out)).toMatchObject({ state: "paused", snapshot: { tick: 1 } });
+    // the same again in tick 2 (a stale resume flag must not skip the first line)
+    await host.handle(toWorker({ type: "debug", action: "stepInto", droneId: 7 }));
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 2, droneId: 7, line: 31 });
+    await host.handle(toWorker({ type: "step" }));
+    expect(lastSnap(out)).toMatchObject({ state: "paused", snapshot: { tick: 2 } });
+    expect(lastSnap(out).hash).toBe(await freshHash("js", gather, 2));
+  });
+});
+
+describe("SimHost setup phase (top-level code)", () => {
+  const gatherLine = (text: string) => gather.split("\n").findIndex((l) => l.includes(text)) + 1;
+
+  it("load runs setup at once: top-level variables are set, nothing pauses", async () => {
+    const { env: e, out } = env("js");
+    const host = new SimHost(e);
+    await host.handle(toWorker({ type: "inspect", droneId: 3 }));
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "js" }));
+    expect(lastSnap(out)).toMatchObject({ state: "idle", snapshot: { tick: 0 } });
+    expect(lastSnap(out).hash).toBe(await freshHash("js", gather, 0));
+    expect(last(out, "inspectResult")!.drone!.globals).toMatchObject({ t: 0, lead: 3, hop: 0 });
+    expect(last(out, "debugPaused")).toBeUndefined();
+  });
+
+  it("a top-level breakpoint leaves the reset paused in setup, drone by drone; continue then runs on", async () => {
+    const { env: e, out, advance } = env("js");
+    const host = new SimHost(e);
+    const line = gatherLine("lead = id();"); // in init(), part of setup
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [line] }));
+    await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "js" }));
+    expect(last(out, "ready")).toMatchObject({ loadErrors: [] });
+    expect(lastSnap(out)).toMatchObject({ state: "break", snapshot: { tick: 0 } });
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 0, droneId: 0, line, depth: 1, reason: "breakpoint" });
+    const ins = last(out, "inspectResult")!.drone!;
+    expect(ins.callStack).toEqual([{ frame: 0, name: "init", what: "JS", line }]); // the VM calls init() after the top level
+    await host.handle(toWorker({ type: "debug", action: "continue" }));
+    expect(last(out, "debugPaused")!.pause).toMatchObject({ tick: 0, droneId: 1, line });
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [] }));
+    await host.handle(toWorker({ type: "setSpeed", ticksPerSecond: 1000 }));
+    await host.handle(toWorker({ type: "debug", action: "continue" }));
+    expect(lastSnap(out).state).toBe("running");
+    advance(30);
+    await host.handle(toWorker({ type: "pause" }));
+    const s = lastSnap(out);
+    expect(s.snapshot.tick).toBeGreaterThan(0);
+    expect(s.hash).toBe(await freshHash("js", gather, s.snapshot.tick));
+    // rewinding to 0 lands after setup, as a straight run's tick 0
+    await host.handle(toWorker({ type: "rewind", tick: 0 }));
+    expect(lastSnap(out).hash).toBe(await freshHash("js", gather, 0));
+  });
+
+  it("a top-level runtime error found after a setup pause is reported as setupErrors", async () => {
+    const { env: e, out } = env("js");
+    const host = new SimHost(e);
+    const source = "const a = 1;\nconst b = null.x;\nfunction step() {}\n";
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [1] }));
+    await host.handle(toWorker({ type: "load", level: level(), source, test: { name: "Test 1", seed: 4 }, runtime: "js" }));
+    expect(last(out, "ready")).toMatchObject({ loadErrors: [] });
+    await host.handle(toWorker({ type: "setBreakpoints", lines: [] }));
+    await host.handle(toWorker({ type: "step" }));
+    const errs = last(out, "setupErrors")!.loadErrors;
+    expect(errs).toHaveLength(20);
+    expect(errs[0]!.message).toMatch(/^drone:2: /);
+    // without the breakpoint, "ready" carries them as before
+    await host.handle(toWorker({ type: "load", level: level(), source, test: { name: "Test 1", seed: 4 }, runtime: "js" }));
+    expect(last(out, "ready")!.loadErrors).toEqual(errs);
   });
 });
 

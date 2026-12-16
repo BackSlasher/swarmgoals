@@ -9,7 +9,7 @@ import type { TestResult, VerifyReport } from "../verify/verify";
  *  v4: errors and memory deaths end the run: crash outcomes may carry reasons
  *  "error" and "memory" (with message and line); picture goal states carry
  *  assigned cells (`drone`), `filled` and `wrongDrone`. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** "js": the drone JS subset interpreter (src/jsvm/), the only real runtime;
  *  "mock": scripted TypeScript programs for engine tests and ?dev. */
@@ -65,9 +65,13 @@ export type FromWorker =
       droneCount: number;
       /** Name of the test case that was loaded. */
       test: string;
-      /** Script errors at load time (one entry per drone that failed; usually all share one message). */
+      /** Script errors at load time (one entry per drone that failed; usually all share one message).
+       *  If setup (the top-level code) paused at a breakpoint, only those found so far: the rest come as "setupErrors". */
       loadErrors: { id: number; message: string }[];
     }
+  /** The setup phase (every drone's top-level code and init()), resumed after a pause,
+   *  finished with new load errors: the full list. Precedes the snapshot. */
+  | { v: number; type: "setupErrors"; loadErrors: { id: number; message: string }[] }
   | {
       v: number;
       type: "snapshot";
