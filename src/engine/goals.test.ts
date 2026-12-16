@@ -178,3 +178,50 @@ describe("assigned picture cells (binding assignment)", () => {
     expect(() => normalizeLevel(lvl)).toThrow(/assigned to drone 3, but there are only 2 drones/);
   });
 });
+
+describe("colourless picture cells (no color)", () => {
+  const colourless: GoalPredicate = {
+    type: "picture",
+    cells: [
+      { x: 1, y: 1, drone: 1 },
+      { x: 2, y: 1, drone: 2 },
+    ],
+  };
+
+  it("are met by the right drone with any LED, dark included", () => {
+    expect(evalPredicate(colourless, view([{ x: 1, y: 1, led: OFF }, { x: 2, y: 1, led: OFF }]))).toBe(true);
+    expect(evalPredicate(colourless, view([{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: [12, 200, 77] }]))).toBe(true);
+    const free: GoalPredicate = { type: "picture", cells: [{ x: 1, y: 1 }] };
+    expect(evalPredicate(free, view([{ x: 1, y: 1, led: BLUE }]))).toBe(true);
+    expect(evalPredicate(free, view([{ x: 1, y: 2, led: BLUE }]))).toBe(false); // empty cell
+  });
+
+  it("still require every other drone to be dark", () => {
+    const base: FakeDrone[] = [{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: BLUE }];
+    expect(evalPredicate(colourless, view([...base, { x: 5, y: 5, led: OFF }]))).toBe(true);
+    expect(evalPredicate(colourless, view([...base, { x: 5, y: 5, led: RED }]))).toBe(false);
+  });
+
+  it("an assigned colourless cell held by the wrong drone is not met", () => {
+    const swapped: FakeDrone[] = [{ x: 2, y: 1, led: OFF }, { x: 1, y: 1, led: OFF }];
+    expect(evalPredicate(colourless, view(swapped))).toBe(false);
+    const t = new GoalTracker({ predicate: colourless, holdTicks: 1 });
+    t.update(view(swapped), 1);
+    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 1, have: 2 }, { x: 2, y: 1, want: 2, have: 1 }] });
+  });
+
+  it("mix with coloured cells, which still check the LED", () => {
+    const mixed: GoalPredicate = { type: "picture", cells: [{ x: 1, y: 1 }, { x: 2, y: 1, color: BLUE }] };
+    expect(evalPredicate(mixed, view([{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: BLUE }]))).toBe(true);
+    expect(evalPredicate(mixed, view([{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: RED }]))).toBe(false);
+  });
+
+  it("validation accepts a missing colour but still rejects a bad one", () => {
+    const check = (cells: unknown) => validateGoal({ predicate: { type: "picture", cells } as GoalPredicate, holdTicks: 1 }, 10, 10);
+    expect(() => check([{ x: 1, y: 1 }, { x: 2, y: 1, drone: 1 }])).not.toThrow();
+    expect(() => check([{ x: 1, y: 1, color: [256, 0, 0] }])).toThrow(/colour/);
+    expect(() => check([{ x: 1, y: 1, color: [255, 0] }])).toThrow(/colour/);
+    expect(() => check([{ x: 1, y: 1, color: "red" }])).toThrow(/colour/);
+    expect(() => check([{ x: 1, y: 1, color: null }])).toThrow(/colour/);
+  });
+});

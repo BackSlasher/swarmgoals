@@ -67,7 +67,10 @@ export type RGB = [r: number, g: number, b: number];
 export interface PictureCell {
   x: number;
   y: number;
-  color: RGB;
+  /** Colour the occupying drone's LED must show (within the picture's
+   *  tolerance). Omitted: a colourless cell, filled by any LED (even dark);
+   *  only the occupant matters. */
+  color?: RGB;
   /** Assigned drone id: the cell counts only when this drone fills it (binding
    *  assignment). Omitted: any drone may fill the cell. */
   drone?: number;
@@ -93,7 +96,8 @@ export type GoalPredicate =
   /** Every non-fried drone is inside the zone. */
   | { type: "inZone"; zone: Rect }
   /** Every target cell holds a live drone whose LED is within `tolerance` (per
-   *  channel, default 40) of the cell's colour. A cell with a `drone` id counts
+   *  channel, default 40) of the cell's colour; a colourless cell (no `color`)
+   *  takes any LED. A cell with a `drone` id counts
    *  only when that drone fills it; other cells may be filled by any drone.
    *  Every other live drone inside `frame` (default: the whole map) must be
    *  dark: every channel <= `darkMax` (default 16). */
@@ -204,7 +208,7 @@ export interface GoalState {
   targets: PictureCell[] | null;
   frame: Rect | null;
   /** Picture keyframes, as of the last evaluation: target cells filled correctly
-   *  (right drone, right colour) out of targets.length. */
+   *  (right drone, right colour where the cell has one) out of targets.length. */
   filled?: number;
   /** Assigned cells held by the wrong drone, as of the last evaluation (at most 16). */
   wrongDrone?: WrongDrone[];

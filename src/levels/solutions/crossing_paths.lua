@@ -16,7 +16,6 @@ function step()
   if t <= (id() - 1) * GAP then return end -- wait for my turn
   local me = plan()[id()]
   local x, y = pos()
-  light(me.r, me.g, me.b)
   if x ~= me.x and y < LANE then
     move(0, 1)
   elseif x < me.x then

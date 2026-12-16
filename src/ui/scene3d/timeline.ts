@@ -88,7 +88,8 @@ export function padCells(drones: readonly { x: number; y: number }[]): Pos[] {
   return out;
 }
 
-/** Cells of a picture target held by a live drone showing its colour (per-channel tolerance, default 40). */
+/** Cells of a picture target held by a live drone (the assigned one, if any) showing its colour
+ *  (per-channel tolerance, default 40); a colourless cell takes any LED. */
 export function heldTargets(s: WorldSnapshot, tolerance = 40): Set<number> {
   const held = new Set<number>();
   const t = s.goal.targets;
@@ -97,7 +98,7 @@ export function heldTargets(s: WorldSnapshot, tolerance = 40): Set<number> {
   for (const d of s.drones) if (d.alive) at.set(d.y * s.width + d.x, d);
   t.forEach((c, i) => {
     const d = at.get(c.y * s.width + c.x);
-    if (d && (c.drone === undefined || d.id === c.drone) && d.led.every((v, k) => Math.abs(v - c.color[k]!) <= tolerance)) held.add(i);
+    if (d && (c.drone === undefined || d.id === c.drone) && (!c.color || d.led.every((v, k) => Math.abs(v - c.color![k]!) <= tolerance))) held.add(i);
   });
   return held;
 }

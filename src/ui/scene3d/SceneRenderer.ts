@@ -678,7 +678,8 @@ export class SceneRenderer implements Renderer {
     };
     for (const c of this.pad) tile(c.x, c.y, rgb01(p.pad), -1, 0.08);
     const held = heldTargets(s);
-    (s.goal.targets ?? []).forEach((c, i) => tile(c.x, c.y, [c.color[0] / 255, c.color[1] / 255, c.color[2] / 255], held.has(i) ? 1 : 0));
+    const neutral = rgb01(p.labelOnDark); // colourless target cells
+    (s.goal.targets ?? []).forEach((c, i) => tile(c.x, c.y, c.color ? [c.color[0] / 255, c.color[1] / 255, c.color[2] / 255] : neutral, held.has(i) ? 1 : 0));
     for (const c of s.crash ?? []) for (const q of c.cells) tile(q.x, q.y, rgb01(p.crash), 0.8, 0.04);
     t.end();
 

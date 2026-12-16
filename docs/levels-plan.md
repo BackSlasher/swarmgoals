@@ -157,6 +157,7 @@ Summary:
 ### 1-2 Crossing paths (existing, revised)
 
 - **Status (2026-12-15):** revised as below, with the designer's mascots in place of the lanterns: each drone carries a toy animal a child picked (drone 1 the duck, 2 the frog, 3 the cat, ...), each mascot has its own spot, and the tile shows it. Pixel *k* is assigned to drone *k*; picture, plan, pad and reference are unchanged. The decoy `reassign-by-pad-order` (the old loophole: non-crossing reassignment, solved in 17 ticks without turn-taking) now fails. Still marked draft.
+- **Colourless (2026-12-16):** the heart's cells carry no colour (picture cells may omit `color`; such a cell counts when its drone is on it, whatever the LED shows), the plan rows are just x and y, and the starter no longer calls `light()`. The lesson is taking turns and using a free lane; colour was noise. 1-1 already teaches `light()`.
 - **Client:** Lumen & Daughters.
 - **Briefing draft:** The sunrise went down well. Lumen & Daughters now want a heart for a wedding, twelve drones over the marquee. Each drone carries a paper lantern painted by a guest, and the seating plan says exactly where each lantern hangs: lantern 1 at pixel 1, and so on. The ground crew loaded the pad from both ends at once. Last season a rival flew a file like this straight out and across. The groom still talks about it.
 - **Lesson:** take turns. Every drone starts on the same tick, so a counter of your own is a clock everyone shares, and `id()` gives everyone a different turn.

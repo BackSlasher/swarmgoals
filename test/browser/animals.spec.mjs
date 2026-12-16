@@ -20,7 +20,6 @@ function step()
     end)
     target = pixels[x - 1]
   end
-  light(target.r, target.g, target.b)
   if y < target.y then move(0, 1)
   elseif x < target.x then move(1, 0)
   elseif x > target.x then move(-1, 0) end
@@ -44,12 +43,13 @@ async function setCode(page, code) {
   await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
 }
 
-async function fast(page) {
-  await page.evaluate(() => {
+// Slider 70 is about 126 ticks/s, 50 about 32 (log scale).
+async function fast(page, value = "70") {
+  await page.evaluate((v) => {
     const s = document.querySelector("#speed");
-    s.value = "70";
+    s.value = v;
     s.dispatchEvent(new Event("input"));
-  });
+  }, value);
 }
 
 async function runUntil(page, tick) {
@@ -69,8 +69,10 @@ test.describe("animals and assigned cells", () => {
     await shot("animals-3d-crossing-start");
     const solution = await readFile("/harness/solutions/crossing_paths.lua", "utf8");
     await setCode(page, solution);
-    await fast(page);
+    // Slower than fast(): the solution finishes at tick 99, and at full speed it can get there before Pause is clicked.
+    await fast(page, "50");
     await runUntil(page, 70);
+    expect(await page.evaluate(() => window.swarm.state.snap.outcome)).toBeNull(); // still mid-run
     const mid = await page.evaluate(() => window.swarm.state.snap.goal);
     test.info().annotations.push({ type: "mid-run goal", description: JSON.stringify({ filled: mid.filled, wrong: mid.wrongDrone }) });
     expect(mid.wrongDrone).toEqual([]);

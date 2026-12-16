@@ -16,7 +16,6 @@ function step()
     end)
     target = pixels[x - 1] -- the pad starts at x = 2
   end
-  light(target.r, target.g, target.b)
   if y < target.y then
     move(0, 1)
   elseif x < target.x then

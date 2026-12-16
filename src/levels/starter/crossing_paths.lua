@@ -5,7 +5,7 @@
 -- Code up here runs once per drone, when it loads.
 -- step() runs every tick.
 
-local me <const> = plan()[id()] -- my pixel: {x=, y=, r=, g=, b=}
+local me <const> = plan()[id()] -- my pixel: {x=, y=}
 local GAP <const> = 8           -- ticks between one drone's launch and the next
 local t = 0                     -- ticks so far: the same on every drone
 
@@ -14,7 +14,6 @@ function step()
   -- TODO: wait for your turn. Drone 1 goes first, then drone 2, ...
 
   local x, y = pos()
-  light(me.r, me.g, me.b)
   if y < me.y then
     move(0, 1)
   elseif x < me.x then

@@ -575,7 +575,7 @@ export class GridRenderer implements Renderer {
     }
   }
 
-  /** Target cells of the current keyframe as tiles in their colours (dashed while waiting, solid once held), plus the frame. */
+  /** Target cells of the current keyframe as tiles in their colours (colourless ones in a neutral; dashed while waiting, solid once held), plus the frame. */
   private drawGoal(s: WorldSnapshot, top: (y: number) => number, pal: ScenePalette): void {
     const g = s.goal;
     const { ctx, cell, ox } = this;
@@ -588,16 +588,19 @@ export class GridRenderer implements Renderer {
       ctx.setLineDash([]);
     }
     if (!g.targets) return;
-    // A tile is "held" when a live drone sits on it showing (about) its colour (and,
-    // on an assigned tile, it is the right drone).
-    const close = (t: { x: number; y: number; color: readonly number[]; drone?: number }) => {
+    // A tile is "held" when a live drone sits on it showing (about) its colour, or any
+    // LED on a colourless tile (and, on an assigned tile, it is the right drone).
+    const close = (t: { x: number; y: number; color?: readonly number[]; drone?: number }) => {
       for (const d of s.drones) {
         if (!d.alive || d.x !== t.x || d.y !== t.y) continue;
         if (t.drone !== undefined && d.id !== t.drone) return false;
-        if (Math.abs(d.led[0] - t.color[0]!) + Math.abs(d.led[1] - t.color[1]!) + Math.abs(d.led[2] - t.color[2]!) < 48) return true;
+        const c = t.color;
+        if (!c || Math.abs(d.led[0] - c[0]!) + Math.abs(d.led[1] - c[1]!) + Math.abs(d.led[2] - c[2]!) < 48) return true;
       }
       return false;
     };
+    // Colourless tiles take the neutral of the drone labels on dark bodies.
+    const tint = (c: readonly number[] | undefined, a: number) => (c ? rgb(c, a) : withAlpha(pal.labelOnDark, a));
     const gh = pal.ghost;
     const inset = Math.max(1.5, cell * 0.1);
     const lw = Math.max(1.25, cell * gh.lineWidth);
@@ -609,9 +612,9 @@ export class GridRenderer implements Renderer {
       const w = cell - 2 * inset;
       const solid = close(t);
       this.rr(x, y, w, w, cell * 0.14);
-      ctx.fillStyle = rgb(t.color, solid ? 0.4 : gh.fillAlpha);
+      ctx.fillStyle = tint(t.color, solid ? 0.4 : gh.fillAlpha);
       ctx.fill();
-      ctx.strokeStyle = rgb(t.color, gh.strokeAlpha);
+      ctx.strokeStyle = tint(t.color, gh.strokeAlpha);
       ctx.lineWidth = lw;
       ctx.setLineDash(solid || cell < 8 ? [] : [Math.max(2, cell * gh.dash[0]), Math.max(2, cell * gh.dash[1])]);
       ctx.stroke();

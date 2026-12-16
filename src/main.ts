@@ -889,12 +889,14 @@ function renderStatus(): void {
     }
     if (goal) {
       const assigned = s.goal.targets?.some((c) => c.drone !== undefined);
+      // Colourless pictures (every cell without a colour) count the drone, not its LED.
+      const colour = s.goal.targets?.some((c) => c.color !== undefined) ? " showing the right colour" : "";
       const tip = goal.done
         ? o?.kind === "goal" ? `Goal reached at tick ${o.tick}` : "Goal reached"
         : goal.text.startsWith("pixels")
           ? assigned
-            ? "Pixels of the picture filled by their own drone (its mascot is on the tile) showing the right colour. A drone on someone else's pixel doesn't count."
-            : "Pixels of the picture filled by a drone showing the right colour."
+            ? `Pixels of the picture filled by their own drone (its mascot is on the tile)${colour}. A drone on someone else's pixel doesn't count.`
+            : `Pixels of the picture filled by a drone${colour}.`
           : s.goal.checkpoints > 1
             ? `Checkpoints: this goal is a sequence of ${s.goal.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
             : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";

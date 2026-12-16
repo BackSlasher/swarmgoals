@@ -40,7 +40,7 @@ test("auto-switch: selecting a drone and hitting a breakpoint bring the Drone ta
   await tab(page, /Brief/).click();
   await page.evaluate(() => {
     const ed = window.swarm.editor;
-    const line = ed.code.split("\n").findIndex((l) => /^\s*light\(/.test(l)) + 1;
+    const line = ed.code.split("\n").findIndex((l) => /^\s*local x, y = pos\(\)/.test(l)) + 1;
     ed.setCode(ed.code, [line]);
     window.swarm.load();
   });

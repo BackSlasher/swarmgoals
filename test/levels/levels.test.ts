@@ -81,9 +81,11 @@ describe("level registry", () => {
 
   it("plan data agrees with the goal pictures", () => {
     const cellsOf = (p: GoalPredicate): PictureCell[] => (p.type === "picture" ? p.cells : []);
-    const key = (c: { x: number; y: number }, rgb: number[]) => `${c.x},${c.y}:${rgb.join(",")}`;
-    type Slot = { x: number; y: number; r: number; g: number; b: number };
-    const slotKeys = (slots: Slot[]) => slots.filter((s) => s.r || s.g || s.b).map((s) => key(s, [s.r, s.g, s.b])).sort();
+    // A colourless cell (no colour) matches a plan row with just x and y.
+    const key = (c: { x: number; y: number }, rgb?: number[]) => `${c.x},${c.y}${rgb ? `:${rgb.join(",")}` : ""}`;
+    type Slot = { x: number; y: number; r?: number; g?: number; b?: number };
+    const slotKeys = (slots: Slot[]) =>
+      slots.filter((s) => s.r === undefined || s.r || s.g || s.b).map((s) => key(s, s.r === undefined ? undefined : [s.r, s.g!, s.b!])).sort();
     for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
@@ -104,6 +106,15 @@ describe("level registry", () => {
     expect(cells.map((c) => c.drone)).toEqual(plan.map((_, i) => i + 1));
     cells.forEach((c) => expect({ x: c.x, y: c.y }).toEqual({ x: plan[c.drone! - 1]!.x, y: plan[c.drone! - 1]!.y }));
     expect(l.hints!.join(" ")).not.toMatch(/any drone may fill/i);
+  });
+
+  it("Crossing paths is colourless: no cell colours, plan rows are just x and y, no light() in the starter", () => {
+    const l = levelById("crossing-paths")!;
+    const cells = (l.config.goal!.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
+    expect(cells.every((c) => c.color === undefined)).toBe(true);
+    for (const row of l.config.plan as unknown as object[]) expect(Object.keys(row).sort()).toEqual(["x", "y"]);
+    expect(l.starterCode).not.toMatch(/light\(|\br=/);
+    expect([l.goal, ...(l.hints ?? []), ...(l.nudges ?? [])].join(" ")).not.toMatch(/colou?r/i);
   });
 
   it("planIndex \"id\" marks the levels where plan()[id()] is each drone's own row", () => {
@@ -145,7 +156,7 @@ describe("Act 1 with real Lua", () => {
     const scores = Object.fromEntries(LEVELS.map((l) => [l.id, verify(l, solutionFor(l)).scores]));
     expect(scores).toEqual({
       "first-light": { codeSize: 79, ticks: 18, drones: 8, energy: 204 },
-      "crossing-paths": { codeSize: 127, ticks: 99, drones: 12, energy: 755 },
+      "crossing-paths": { codeSize: 113, ticks: 99, drones: 12, energy: 95 },
       "out-of-the-van": { codeSize: 80, ticks: 18, drones: 10, energy: 234 },
       "head-count": { codeSize: 111, ticks: 22, drones: 8, energy: 251 },
       "count-off": { codeSize: 169, ticks: 33, drones: 12, energy: 353 },
@@ -169,7 +180,13 @@ describe("Act 1 with real Lua", () => {
 
   it("Crossing paths: the climb-then-slide solution from level 1 crashes", () => {
     const l = levelById("crossing-paths")!;
-    const r = verify(l, solution("first_light"));
+    // 1-2's plan is colourless (no r, g, b), so 1-1's code pasted as is fails on light(nil, ...) at once.
+    const verbatim = verify(l, solution("first_light"));
+    const o = verbatim.tests[0]!.outcome;
+    expect(o).toMatchObject({ kind: "crash", tick: 1 });
+    expect(o?.kind === "crash" && o.crashes[0]).toMatchObject({ reason: "error", message: expect.stringMatching(/bad argument #1 to 'light'/) });
+    // Without its light() call, it flies out and the two ends meet in the middle.
+    const r = verify(l, solution("first_light").replace(/^\s*light\(me\.r, me\.g, me\.b\)\n/m, ""));
     for (const s of r.tests) {
       expect(s.outcome?.kind).toBe("crash");
       expect(s.outcome).toMatchObject({ kind: "crash", tick: 4, crashes: [{ reason: "contest", drones: [10, 11], cells: [{ x: 8, y: 3 }] }] });

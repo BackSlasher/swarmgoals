@@ -4,7 +4,6 @@
 function step()
   local me = plan()[id()]
   local x, y = pos()
-  light(me.r, me.g, me.b)
   if y < me.y then
     move(0, 1)
   elseif x < me.x then

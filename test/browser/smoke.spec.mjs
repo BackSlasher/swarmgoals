@@ -22,7 +22,6 @@ const FLY_OUT_THEN_SLIDE = `-- Crossing paths
 function step()
   local me = plan()[id()]
   local x, y = pos()
-  light(me.r, me.g, me.b)
   if y < me.y then
     move(0, 1)
   elseif x < me.x then
@@ -61,7 +60,7 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
     const pause = await page.evaluate(() => window.swarm.state.pause);
     test.info().annotations.push({ type: "pause", description: JSON.stringify(pause) });
 
-    // Inspector: "Call stack and locals" lists `me` with numeric x, y, r, g, b.
+    // Inspector: "Call stack and locals" lists `me` with numeric x and y (1-2's plan is colourless).
     const inspector = page.locator("#inspector");
     const checkMe = async (label) => {
       await expect(inspector).toContainText("Call stack and locals");
@@ -70,10 +69,10 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
       const meText = await meCell.textContent();
       test.info().annotations.push({ type: `me (${label})`, description: meText });
       expect(meText).not.toBe("{}");
-      for (const k of ["x", "y", "r", "g", "b"]) expect(meText).toMatch(new RegExp(`\\b${k} = -?\\d+`));
+      for (const k of ["x", "y"]) expect(meText).toMatch(new RegExp(`\\b${k} = -?\\d+`));
       // The structured locals agree.
       const me = await page.evaluate(() => window.swarm.state.inspect?.locals?.find((v) => v.name === "me")?.value);
-      for (const k of ["x", "y", "r", "g", "b"]) expect(typeof me?.[k], `me.${k}`).toBe("number");
+      for (const k of ["x", "y"]) expect(typeof me?.[k], `me.${k}`).toBe("number");
     };
     await checkMe(`drone ${pause.droneId}, tick ${pause.tick}`);
 

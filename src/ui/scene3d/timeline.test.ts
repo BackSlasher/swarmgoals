@@ -108,6 +108,13 @@ describe("targets and neighbours", () => {
     expect([...heldTargets(s)]).toEqual([0]);
   });
 
+  it("a colourless target is held by its drone whatever the LED, but not by another drone", () => {
+    const targets = [{ x: 1, y: 1, drone: 1 }, { x: 2, y: 1, drone: 3 }, { x: 4, y: 4 }];
+    const s = snap(3, [drone(1, 1, 1, [0, 0, 0]), drone(2, 2, 1, [255, 0, 0]), drone(3, 4, 4, [9, 99, 199])]);
+    s.goal = { ...s.goal, targets };
+    expect([...heldTargets(s)]).toEqual([0, 2]);
+  });
+
   it("lists the selected drone's comm neighbours", () => {
     expect(neighboursOf([1, 2, 2, 3, 4, 5, 2, 9], 2)).toEqual([1, 3, 9]);
     expect(neighboursOf([1, 2], 7)).toEqual([]);

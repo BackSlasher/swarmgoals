@@ -8,6 +8,8 @@
 //   keyframe is a checkpoint. A plain goal is a sequence of one.
 // - Fried and memory-dead drones are ignored by every predicate (they are
 //   obstacles, not performers); a target cell occupied by one is not filled.
+// - A picture cell without a `color` (colourless cell) is filled by its
+//   occupant whatever the LED shows.
 // - A picture cell with a `drone` id (assigned cell) is filled only by that
 //   drone; a wrong drone there does not count (and must be dark, like any
 //   drone that fills no cell).
@@ -76,7 +78,7 @@ function validatePredicate(p: GoalPredicate, width: number, height: number, wher
         const k = c.y * width + c.x;
         if (seen.has(k)) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}) is listed twice`);
         seen.add(k);
-        checkColor(c.color, `${where} cell (${c.x}, ${c.y})`);
+        if (c.color !== undefined) checkColor(c.color, `${where} cell (${c.x}, ${c.y})`);
         if (c.drone !== undefined) {
           if (!isInt(c.drone) || c.drone < 1) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}): drone must be a drone id (a positive integer)`);
           if (assigned.has(c.drone)) throw new GoalError(`${where}: drone ${c.drone} is assigned to two picture cells`);
@@ -143,7 +145,8 @@ function inRect(x: number, y: number, r: Rect): boolean {
 /** How far a picture is from being met. */
 export interface PictureProgress {
   met: boolean;
-  /** Target cells holding the right drone (if assigned) showing (about) the right colour. */
+  /** Target cells holding the right drone (if assigned) showing (about) the
+   *  right colour (if the cell has one). */
   filled: number;
   /** Assigned cells held by another live drone (capped at MAX_WRONG_REPORTED). */
   wrongDrone: WrongDrone[];
@@ -151,8 +154,9 @@ export interface PictureProgress {
 
 export const MAX_WRONG_REPORTED = 16;
 
-/** Picture: every target cell holds a live drone showing (about) its colour, and
- *  the assigned drone where the cell names one; every other live drone inside the
+/** Picture: every target cell holds a live drone, showing (about) the cell's
+ *  colour where the cell has one (a colourless cell takes any LED), and the
+ *  assigned drone where the cell names one; every other live drone inside the
  *  frame (default: the whole map) is dark. A drone on someone else's cell is
  *  "other": it must be dark too. */
 export function pictureProgress(p: Extract<GoalPredicate, { type: "picture" }>, v: GoalView, live: number[]): PictureProgress {
@@ -169,7 +173,7 @@ export function pictureProgress(p: Extract<GoalPredicate, { type: "picture" }>, 
       if (wrongDrone.length < MAX_WRONG_REPORTED) wrongDrone.push({ x: c.x, y: c.y, want: c.drone, have: i + 1 });
       continue;
     }
-    if (!colorMatches(v.led(i), c.color, tol)) continue;
+    if (c.color !== undefined && !colorMatches(v.led(i), c.color, tol)) continue;
     used.add(i);
     filled++;
   }
