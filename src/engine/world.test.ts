@@ -252,7 +252,7 @@ describe("movement API", () => {
     w.step();
     expect(w.pos(0)).toEqual([6, 4]);
   });
-  it("a diagonal attempt is a Lua error: skip mode leaves the drone in place", () => {
+  it("a diagonal attempt is a runtime error: skip mode leaves the drone in place", () => {
     const w = world([{ x: 5, y: 5 }], (api) => api.move(1, 1));
     w.step();
     expect(w.pos(0)).toEqual([5, 5]);

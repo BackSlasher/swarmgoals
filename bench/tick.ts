@@ -7,7 +7,7 @@
 //             resolve, spatial hash rebuild).
 //   api     - each drone makes the host calls gather makes (one neighbors(),
 //             three broadcasts, light, status) and no logic: engine + host-API
-//             cost, i.e. what the engine charges a real Lua VM per tick.
+//             cost, i.e. what the engine charges a real VM per tick.
 //   gather  - the full mock gather program; gather minus api ~ the program's
 //             own (TypeScript) cost, standing in for VM cost.
 // Plus the cost of one snapshot() (sent to the UI at most once per frame).

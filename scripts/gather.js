@@ -1,5 +1,5 @@
 // Gather: scattered drones gather into one compact cluster without colliding.
-// (A line-for-line port of the old gather.lua.)
+// (The JS twin of the mock "gather" program in src/engine/mockprograms.ts.)
 //
 // Direction: every drone floods the smallest id it has heard of ("lead") and
 // its hop count to it. A drone whose upstream neighbour (hop - 1) is more than

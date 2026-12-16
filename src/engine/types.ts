@@ -30,7 +30,7 @@ export type SpawnConfig =
 
 export type MoveMode = "4way" | "8way";
 
-/** What a Lua runtime error in a drone's step() does. Memory deaths follow the
+/** What a runtime error in a drone's step() does. Memory deaths follow the
  *  same setting ("end": the run ends; otherwise the drone dies and the run goes on). */
 export type OnError =
   /** Default, and what every campaign level uses (docs/design.md, "Robot deaths"):
@@ -137,7 +137,7 @@ export type CrashReason =
   | "edge" // moved off the map
   | "swap" // two drones swapped cells
   | "blocked" // moved into a cell whose occupant stayed put (possibly via a chain)
-  | "error" // the drone's code raised a Lua runtime error (onError "end")
+  | "error" // the drone's code raised a runtime error (onError "end")
   | "memory"; // the drone's code hit the memory cap (onError "end")
 
 /** Collisions, errors and memory deaths caused by the player's code all end the
@@ -150,7 +150,7 @@ export interface CrashReport {
    *  for "error" and "memory" the drone's cell. */
   cells: Cell[];
   reason: CrashReason;
-  /** "error" and "memory": the Lua message (with its "chunk:line:" prefix) and the source line. */
+  /** "error" and "memory": the VM's message (with its "chunk:line:" prefix) and the source line. */
   message?: string;
   line?: number | null;
 }
@@ -302,7 +302,7 @@ export interface DroneInspect {
 
 /** Where a drone's step() ended its work in a tick: the line of its last
  *  host-API call ("call"; line null = it made none), or the line it errored
- *  or ran out of budget at. Reported only for the Lua runtime. */
+ *  or ran out of budget at. */
 export interface StepEnd {
   tick: number;
   kind: "call" | "error" | "budget";

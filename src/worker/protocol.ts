@@ -102,5 +102,5 @@ export function fromWorker(body: FromWorkerBody): FromWorker {
   return { v: PROTOCOL_VERSION, ...body } as FromWorker;
 }
 
-/** Runtime the UI selects on startup. Lives here (not in runtime.ts) so the main thread doesn't bundle the wasm. */
+/** Runtime the UI selects on startup. Lives here (not in runtime.ts) so the main thread doesn't bundle the VM. */
 export const DEFAULT_RUNTIME: RuntimeKind = "js";

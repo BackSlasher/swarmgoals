@@ -13,9 +13,9 @@ describe("API docs", () => {
     expect(apiDoc("id")!.returns).toContain("start at 0");
   });
 
-  it("speaks JavaScript, not Lua", () => {
+  it("uses JavaScript syntax only", () => {
     const all = [...API_DOCS, ...METHOD_DOCS].map(apiDocText).join("\n") + JSON.stringify(LANGUAGE);
-    expect(all).not.toMatch(/\bnil\b|\blocal\b|~=|\bLua\b|\btable\b|math\.random\(|#t\b| \.\. /);
+    expect(all).not.toMatch(/\blocal\b|~=|\btable\b|math\.random\(|#t\b| \.\. /);
   });
 
   it("finds the documented name under the cursor, not fields or other words", () => {

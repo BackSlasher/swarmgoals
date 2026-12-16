@@ -39,7 +39,7 @@ describe("JS token count (code size)", () => {
     expect(codeSize("")).toBe(0);
   });
 
-  it("reference: the First light starter's code is 57 tokens (Lua: 52)", () => {
+  it("reference: the First light starter's code is 57 tokens", () => {
     const src = `function step() {
   const me = plan()[id()];
   const [x, y] = pos();

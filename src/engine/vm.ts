@@ -1,13 +1,14 @@
-// Contract between the simulation engine and the Lua VM layer.
+// Contract between the simulation engine and the drone VM layer.
 //
 // The engine owns the world and calls into one DroneVM per robot.
-// The VM layer owns Lua (wasm build, sandbox, budgets, marshalling) and calls
-// back into the engine through HostBridge while a drone's step() runs.
+// The VM layer (src/jsvm/) owns the drone language (compiler, sandbox, budgets,
+// memory accounting) and calls back into the engine through HostBridge while a
+// drone's step() runs.
 //
 // Both sides must keep this deterministic: no Math.random, no wall-clock time,
 // stable iteration order (e.g. neighbours sorted by id).
 
-/** Values that can cross between Lua and the host. Tables are plain objects
+/** Values that can cross between drone code and the host. Objects are plain
  *  (string keys) or arrays; nesting is allowed but the VM may cap depth/size. */
 export type DroneValue =
   | undefined // the inspector shows it; broadcasts and plan data never carry it
@@ -27,7 +28,7 @@ export interface Neighbor {
   data: { [key: string]: DroneValue };
 }
 
-/** Thrown by a HostBridge method to raise a Lua error at the call site
+/** Thrown by a HostBridge method to raise a drone runtime error at the call site
  *  (e.g. "diagonal moves are not allowed in this level"). */
 export class HostError extends Error {}
 
@@ -56,15 +57,15 @@ export type BudgetMode =
   | "yield";
 
 export interface VMLimits {
-  /** Lua VM instructions per tick (approximate granularity: the count hook interval). */
+  /** VM instructions per tick (the cost model in docs/jsvm.md). */
   instructionBudget: number;
   budgetMode: BudgetMode;
-  /** Bytes of Lua heap allowed for this drone's state. */
+  /** Bytes of VM heap allowed for this drone's state (as the VM accounts it). */
   memoryCap: number;
 }
 
 export interface DroneErrorInfo {
-  message: string; // includes "chunkname:line:" prefix where Lua provides it
+  message: string; // includes a "chunkname:line:" prefix where the VM knows the line
   line: number | null;
   traceback?: string;
 }
@@ -92,9 +93,9 @@ export type StepMode = "none" | "into" | "over" | "out";
 /** One frame of a paused drone's call stack. frame 0 is the innermost (the paused function). */
 export interface StackFrame {
   frame: number;
-  /** Function name as Lua knows it ("step", "helper", "?" if unknown, "(top level)"). */
+  /** Function name as the VM knows it ("step", "helper", "(anonymous)", "(top level)"). */
   name: string;
-  /** "Lua", "C" or "main" (lua_Debug.what). */
+  /** "JS" for the player's code, "C" for a builtin implemented in the VM's prelude. */
   what: string;
   /** Current line in that frame, or -1 (C functions). */
   line: number;
@@ -133,7 +134,7 @@ export interface DroneVM {
   /** Replace the breakpoint set (source line numbers of the loaded chunk).
    *  step() returns "paused" (reason "breakpoint") before running such a
    *  line, whatever the step mode. [] clears. Not active during load()/init().
-   *  The Lua VM supports lines 1-8191. Setting breakpoints never allocates in
+   *  The JS VM supports lines 1-8191. Setting breakpoints never allocates in
    *  the VM, so it cannot perturb the simulation. */
   setBreakpoints?(lines: readonly number[]): void;
   /** While step() is suspended (paused, or yielded on budget): the call stack, innermost first. [] otherwise. */
@@ -162,7 +163,7 @@ export interface RuntimeSnapshot {
   readonly byteLength: number;
 }
 
-/** One DroneRuntime per worker: owns the wasm module; creates many DroneVMs. */
+/** One DroneRuntime per world: owns what its drones share (compiled programs); creates many DroneVMs. */
 export interface DroneRuntime {
   createDroneVM(opts: DroneVMOptions): DroneVM;
   /** Optional (M2 rewind): capture the state of every DroneVM this runtime hosts.

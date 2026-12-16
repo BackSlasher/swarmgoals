@@ -1,5 +1,5 @@
-// A DroneRuntime whose "scripts" are TypeScript functions. Used for tests,
-// benchmarks and the browser demo until the real Lua runtime lands.
+// A DroneRuntime whose "scripts" are TypeScript functions. Used for tests and
+// benchmarks that need drone behaviour without a VM.
 //
 // Source strings select a program: "mock:<name>" (see MOCK_PROGRAMS).
 
@@ -16,7 +16,7 @@ import type {
 import { HostError } from "./vm";
 import { Xoshiro128ss } from "./prng";
 
-/** Mirror of the Lua drone API, bound to one drone. */
+/** Mirror of the drone API, bound to one drone. */
 export interface MockApi {
   id(): number;
   pos(): [number, number];
@@ -27,7 +27,7 @@ export interface MockApi {
   light(r: number, g: number, b: number): void;
   status(label: string): void;
   log(...args: unknown[]): void;
-  /** Lua math.random semantics: () -> [0,1); (m) -> [1,m]; (m, n) -> [m,n]. */
+  /** () -> [0,1); (m) -> [1,m]; (m, n) -> [m,n]. */
   random(m?: number, n?: number): number;
 }
 

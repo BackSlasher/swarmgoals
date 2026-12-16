@@ -1,7 +1,6 @@
 // Runtime factory. The worker never constructs a runtime directly.
 //
-// Drone code is JavaScript (the strict subset in src/jsvm/). The Lua runtime
-// (src/vm/) is no longer used and will be deleted.
+// Drone code is JavaScript (the strict subset in src/jsvm/).
 
 import { MockRuntime } from "../engine/mockvm";
 import { MOCK_PROGRAMS } from "../engine/mockprograms";

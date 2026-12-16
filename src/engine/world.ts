@@ -439,7 +439,7 @@ export class World implements HostBridge {
 
   // ---------------------------------------------------------------- checkpoints (M2 rewind)
 
-  /** True if checkpoint() works: the runtime can snapshot its VMs (the Lua runtime can, the mock cannot). */
+  /** True if checkpoint() works: the runtime can snapshot its VMs (the JS runtime can, the mock cannot). */
   get canCheckpoint(): boolean {
     return !!(this.runtime.snapshot && this.runtime.restore);
   }

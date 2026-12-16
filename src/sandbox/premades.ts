@@ -2,7 +2,7 @@
 // stable: they appear in URLs (#/sandbox/<id>) and as a user sandbox's
 // baseWorld. `codeKey` is the CodeStore key the demo's edits are saved under
 // (shared by the sizes of one demo, as before). Keys end in ":js": code saved
-// when drone code was Lua stays under the old keys, unused.
+// by older versions stays under the old keys, unused.
 
 import fireflyJs from "../../scripts/firefly.js?raw";
 import gatherJs from "../../scripts/gather.js?raw";

@@ -1,4 +1,4 @@
-// Demo drone programs written in TypeScript against the mock runtime. The Lua
+// Demo drone programs written in TypeScript against the mock runtime. The JS
 // equivalents of gather and firefly live in scripts/.
 
 import type { DroneValue } from "./vm";

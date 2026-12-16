@@ -51,7 +51,7 @@ import {
 
 /** Developer controls (runtime picker, mock programs, examples, state hash) only with ?dev. */
 const DEV = new URLSearchParams(location.search).has("dev");
-/** Saved level code is JS, under `<level>:js` keys: code saved when drone code was Lua stays under the bare level id, unused. */
+/** Saved level code is JS, under `<level>:js` keys: code saved by older versions stays under the bare level id, unused. */
 const codeKey = (id: string): string => `${id}:js`;
 document.body.classList.toggle("dev", DEV);
 
