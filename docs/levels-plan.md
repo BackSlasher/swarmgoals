@@ -32,6 +32,7 @@ Act 1 goals are static pictures, so the player can always see what "right" looks
 6. **Every histogram has a story.** Each level description says what a player chasing code size, ticks or energy would try. Where a histogram is flat by construction (ticks in 1-1), that is said, and it is acceptable only in the first levels.
 7. **Each level ships three scripts for the content tests:** the reference solution (passes every test), and at least one named *decoy* (the naive solution, which must fail at least one test). A level whose decoy passes is broken. This is a cheap content-pipeline check, built: see roadmap item 1 and the rule at the top of `test/levels/decoys.test.ts`.
 8. **A job, a client, a joke.** Briefings are two short paragraphs: what the client wants, and what is different this time. New rules (a randomness step, a limit) are announced in the briefing in plain words.
+9. **Spoonfeed early (designer review, 2026-12-16).** The audience knows some code but not swarm programming. In the first levels the starter and the first "How to proceed" hint state the intended approach outright, and the player implements it. Without that, players invent mechanisms far more complex than the lesson (a play-tester read 1-2 as "drones must negotiate swapping places"). Each later hint goes one step further, ending with nearly the code. Hints get less explicit as the act goes on. Starters also model good Lua for players to copy (`local NAME <const> = ...`, state declared once at the top).
 
 ### 1.3 Difficulty curve
 
