@@ -1,5 +1,10 @@
-// Layout preferences (column width, open panels, last place in each mode),
-// stored through the JsonStore interface.
+// Layout preferences (column width, dock height and collapsed state, last place
+// in each mode), stored through the JsonStore interface.
+//
+// Older versions saved one collapsed flag per accordion panel
+// (collapsed.list / level / inspector). Those keys are still read and kept, but
+// nothing uses them any more: the dock has a single flag, collapsed.dock.
+// collapsed.plan (the Plan block in the Brief) is unchanged.
 
 import { appStore, type JsonStore } from "../storage";
 
@@ -7,7 +12,9 @@ export const UI_PREFS_KEY = "swarmgoals.ui.v1";
 
 export interface UiPrefs {
   sideWidth: number | null;
-  /** Panel id -> collapsed. */
+  /** Height of the dock under the editor in px, once the player has dragged it; null: the default. */
+  dockHeight: number | null;
+  /** Collapsible id -> collapsed: "dock" (the tabbed panel under the editor), "plan". */
   collapsed: Record<string, boolean>;
   /** Last route hash in each mode, for the mode switch. */
   lastCampaign: string | null;
@@ -16,7 +23,9 @@ export interface UiPrefs {
   view: "3d" | "2d";
 }
 
-const DEFAULTS: UiPrefs = { sideWidth: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d" };
+const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d" };
+
+const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 export class UiPrefsStore {
   constructor(private readonly store: JsonStore = appStore()) {}
@@ -25,7 +34,8 @@ export class UiPrefsStore {
     const raw = this.store.get<Partial<UiPrefs>>(UI_PREFS_KEY);
     if (!raw || typeof raw !== "object") return { ...DEFAULTS, collapsed: {} };
     return {
-      sideWidth: typeof raw.sideWidth === "number" && Number.isFinite(raw.sideWidth) ? raw.sideWidth : null,
+      sideWidth: finite(raw.sideWidth),
+      dockHeight: finite(raw.dockHeight),
       collapsed: raw.collapsed && typeof raw.collapsed === "object" ? { ...raw.collapsed } : {},
       lastCampaign: typeof raw.lastCampaign === "string" ? raw.lastCampaign : null,
       lastSandbox: typeof raw.lastSandbox === "string" ? raw.lastSandbox : null,

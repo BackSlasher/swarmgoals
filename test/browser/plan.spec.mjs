@@ -15,9 +15,9 @@ async function open(page, openApp, route, mode) {
   const now = await page.evaluate(() => window.swarm.renderer.mode);
   if (now !== mode) await page.locator("#viewToggle").click();
   await expect.poll(() => page.evaluate(() => window.swarm.renderer.mode)).toBe(mode);
-  // the Levels list folded away, as a player reading the briefing would
-  const list = page.locator("#panel-list");
-  if (!(await list.evaluate((e) => e.classList.contains("collapsed")))) await list.locator(".panel-head").click();
+  // the Brief tab, as a player reading the briefing would have it
+  await page.getByRole("tab", { name: /Brief/ }).click();
+  await expect(page.locator("#panel-level")).toBeVisible();
   const plan = page.locator('[data-role="plan"]');
   await plan.scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);

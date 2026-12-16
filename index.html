@@ -83,10 +83,20 @@
           <div id="editor"></div>
           <div id="problems"></div>
         </section>
-        <div id="panels">
-          <section class="panel" id="panel-list" data-panel="list">
+        <div id="rowSplit" role="separator" aria-orientation="horizontal" aria-label="Resize the editor and the panel under it" title="Drag to resize; double-click to reset"></div>
+        <!-- The dock: one panel, one tab shown at a time (main.ts showTab). -->
+        <section id="dock" class="panel">
+          <div class="dock-tabs" role="tablist" aria-label="Panels">
+            <button class="dock-tab" role="tab" id="tab-level" data-tab="level" aria-controls="panel-level">Brief</button>
+            <button class="dock-tab" role="tab" id="tab-inspector" data-tab="inspector" aria-controls="panel-inspector">Drone<span class="count" id="inspectorHint"></span></button>
+            <button class="dock-tab" role="tab" id="tab-list" data-tab="list" aria-controls="panel-list">Levels</button>
+            <button id="dockCollapse" class="icon dock-collapse" aria-expanded="true" title="Collapse the panel (more room for the code)" aria-label="Collapse the panel"><span class="chev"></span></button>
+          </div>
+          <section class="dock-panel" id="panel-level" data-panel="level" role="tabpanel" aria-labelledby="tab-level"><div id="levelPanel"></div></section>
+          <section class="dock-panel" id="panel-inspector" data-panel="inspector" role="tabpanel" aria-labelledby="tab-inspector"><div id="inspector"></div></section>
+          <section class="dock-panel" id="panel-list" data-panel="list" role="tabpanel" aria-labelledby="tab-list">
             <div class="panel-head-row">
-              <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Levels</span></button>
+              <span class="panel-title">Levels</span>
               <button id="modeSwitch" class="mode-switch" role="switch" aria-checked="false" title="Campaign / Sandbox (switch mode)">
                 <span class="knob"></span>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><title>Campaign</title><path fill="#fff" d="M4 1h8v2h2.5v2.2A3.3 3.3 0 0 1 11.6 8.5 4 4 0 0 1 9 10.4V12h2.5v2.5h-7V12H7v-1.6A4 4 0 0 1 4.4 8.5 3.3 3.3 0 0 1 1.5 5.2V3H4zM2.8 4.2v1a2 2 0 0 0 1.4 1.9 6 6 0 0 1-.2-1.6V4.2zm10.4 0H12v1.3a6 6 0 0 1-.2 1.6 2 2 0 0 0 1.4-1.9z"/></svg>
@@ -94,17 +104,9 @@
                 <span class="sr-only" id="modeLabel">Campaign mode</span>
               </button>
             </div>
-            <div class="panel-body"><div id="levelList"></div><div id="sandboxList"></div></div>
+            <div id="levelList"></div><div id="sandboxList"></div>
           </section>
-          <section class="panel" id="panel-level" data-panel="level">
-            <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Briefing</span></button>
-            <div class="panel-body"><div id="levelPanel"></div></div>
-          </section>
-          <section class="panel" id="panel-inspector" data-panel="inspector">
-            <button class="panel-head" aria-expanded="true"><span class="chev">▼</span><span class="panel-title">Inspector</span><span class="count" id="inspectorHint"></span></button>
-            <div class="panel-body"><div id="inspector"></div></div>
-          </section>
-        </div>
+        </section>
       </aside>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -1,10 +1,10 @@
 // UI entry: wires the simulation worker to the canvas, the code editor, the
 // debugger controls, the timeline, the panels and the hash routes.
 //
-// Layout (index.html): a slim top bar (mode switch, where, status), the
-// viewport (canvas, toasts, the control bar overlaid along its bottom), and a
-// resizable right column with the editor on top and collapsible panels under
-// it (Levels or Sandboxes, Briefing, Inspector).
+// Layout (index.html): a slim top bar (where, status), the viewport (canvas,
+// toasts, the control bar overlaid along its bottom), and a resizable right
+// column with the editor on top and the tabbed dock under it (Brief, Drone,
+// Levels), which brings the relevant tab forward by itself (showTab).
 //
 // Sections: setup / state / worker / editor / context and routing / Submit /
 // crash and goal / actions / rendering / layout / keyboard / start-up.
@@ -193,6 +193,8 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
   const glide = m.state === "running" ? Math.max(16, 1000 / m.ticksPerSecond) : 120;
   renderer.push(m.snapshot, performance.now(), glide);
   state.snap = m.snapshot;
+  // Pausing (or stepping a tick) with a drone selected brings its tab forward.
+  if (m.state === "paused" && state.runState !== "paused" && state.selected !== null) showTab("inspector");
   state.runState = m.state;
   state.tps = m.ticksPerSecond;
   state.hash = m.hash;
@@ -218,7 +220,7 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
 }
 
 function onDebugPaused(p: PauseInfo): void {
-  openPanel("inspector");
+  showTab("inspector");
   state.pause = p;
   renderer.pausedDrone = p.droneId;
   state.selected = p.droneId;
@@ -365,6 +367,7 @@ function setContext(next: Context, ti: number): void {
     (next.kind === "premade" && ctx.kind === "premade" && next.premade === ctx.premade) ||
     (next.kind === "mine" && ctx.kind === "mine" && next.sandbox.id === ctx.sandbox.id));
   if (same && ti === testIndex) return;
+  const startUp = !contextShown;
   contextShown = true;
   flushSave();
   if (!same) {
@@ -376,6 +379,8 @@ function setContext(next: Context, ti: number): void {
     showContextCode();
   } else testIndex = ti;
   renderMode();
+  // A new level opens on its Brief; at start-up a collapsed dock stays collapsed.
+  if (!same) showTab(defaultTab(), { top: true, expand: !startUp });
   renderTests();
   load();
 }
@@ -438,7 +443,7 @@ function renderMode(): void {
   $("levelList").hidden = sandbox;
   $("sandboxList").hidden = !sandbox;
   $("panel-list").querySelector(".panel-title")!.textContent = sandbox ? "Sandboxes" : "Levels";
-  $("panel-level").hidden = sandbox;
+  renderTabs();
   $("exampleRow").style.display = sandbox ? "" : "none";
   $("programRow").style.display = sandbox && runtimeKind() === "mock" ? "" : "none";
   runtimeSel.closest("label")!.style.display = sandbox ? "" : "none";
@@ -501,7 +506,7 @@ function submit(l: Level, source: string, auto: string | null): void {
   }
   verifyJob = { level: l, auto };
   if (source === editor.code) codes.saveCode(l.id, source);
-  openPanel("level");
+  showTab("level");
   levelPanel.verifying(l.tests.length, auto ? `Goal reached on ${auto}.` : undefined);
   toasts.show({
     id: "verdict",
@@ -695,7 +700,7 @@ function stepBack(): void {
 }
 
 function selectDrone(id: number | null): void {
-  if (id !== null) openPanel("inspector");
+  if (id !== null) showTab("inspector");
   state.selected = id;
   renderer.selected = id;
   state.inspect = null; // never show another drone's data (or its last line) meanwhile
@@ -804,28 +809,109 @@ function renderInspectorPanel(): void {
     onSelectDrone: selectDrone,
     sourceLine: runtimeKind() === "lua" ? sourceLine : undefined,
   });
-  $("inspectorHint").textContent = state.selected !== null ? `drone #${state.selected}` : "";
+  $("inspectorHint").textContent = state.selected !== null ? `#${state.selected}` : "";
 }
 
-// ---------------------------------------------------------------- layout: panels and the column splitter
+// ---------------------------------------------------------------- layout: the dock, the row splitter and the column splitter
 
-function setCollapsed(panel: HTMLElement, collapsed: boolean, save = true): void {
-  panel.classList.toggle("collapsed", collapsed);
-  panel.querySelector(".panel-head")!.setAttribute("aria-expanded", String(!collapsed));
-  if (save) prefs.update({ collapsed: { ...prefs.get().collapsed, [panel.dataset.panel!]: collapsed } });
+// The dock under the editor shows one tab at a time. It switches itself only in
+// response to something the player did or a run ending (showTab's callers),
+// never takes keyboard focus and never scrolls the editor. Each tab keeps its
+// own scroll position.
+
+type Tab = "level" | "inspector" | "list";
+const dockEl = $("dock");
+const dockCollapse = $<HTMLButtonElement>("dockCollapse");
+const tabButtons = [...dockEl.querySelectorAll<HTMLButtonElement>(".dock-tab")];
+const tabPanel = (t: Tab) => $(`panel-${t}`);
+const tabScroll: Partial<Record<Tab, number>> = {};
+let dockTab: Tab = "level";
+
+const tabAvailable = (t: Tab) => !(t === "level" && isSandbox());
+/** The tab a fresh level (or sandbox) opens on. */
+const defaultTab = (): Tab => (isSandbox() ? "inspector" : "level");
+
+function setDockCollapsed(collapsed: boolean, save = true): void {
+  dockEl.classList.toggle("collapsed", collapsed);
+  dockCollapse.setAttribute("aria-expanded", String(!collapsed));
+  const what = collapsed ? "Expand the panel" : "Collapse the panel (more room for the code)";
+  dockCollapse.title = what;
+  dockCollapse.setAttribute("aria-label", collapsed ? "Expand the panel" : "Collapse the panel");
+  if (save) prefs.update({ collapsed: { ...prefs.get().collapsed, dock: collapsed } });
+  renderTabs();
 }
 
-function openPanel(name: "list" | "level" | "inspector"): void {
-  const p = $(`panel-${name}`);
-  if (p.classList.contains("collapsed")) setCollapsed(p, false);
-}
-
-{
-  const saved = prefs.get().collapsed;
-  for (const p of document.querySelectorAll<HTMLElement>(".panel")) {
-    setCollapsed(p, saved[p.dataset.panel!] ?? false, false);
-    (p.querySelector(".panel-head") as HTMLButtonElement).onclick = () => setCollapsed(p, !p.classList.contains("collapsed"));
+function renderTabs(): void {
+  for (const b of tabButtons) {
+    const t = b.dataset.tab as Tab;
+    const on = t === dockTab;
+    b.hidden = !tabAvailable(t);
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    tabPanel(t).hidden = !on || dockEl.classList.contains("collapsed");
   }
+}
+
+/** Bring a tab forward and expand the dock (unless `expand` is false). `top`: start it scrolled to the top. */
+function showTab(t: Tab, opts: { top?: boolean; expand?: boolean } = {}): void {
+  if (!tabAvailable(t)) t = defaultTab();
+  if (t !== dockTab) {
+    tabScroll[dockTab] = tabPanel(dockTab).scrollTop;
+    dockTab = t;
+  }
+  if (opts.top) tabScroll[t] = 0;
+  if (dockEl.classList.contains("collapsed") && opts.expand !== false) setDockCollapsed(false);
+  else renderTabs();
+  tabPanel(t).scrollTop = tabScroll[t] ?? 0;
+}
+
+for (const b of tabButtons) {
+  b.onclick = () => showTab(b.dataset.tab as Tab);
+  // Arrow keys move between the tabs (one tab stop for the strip).
+  b.onkeydown = (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    const shown = tabButtons.filter((x) => !x.hidden);
+    const i = shown.indexOf(b);
+    const next = e.key === "Home" ? shown[0] : e.key === "End" ? shown[shown.length - 1] : shown[(i + (e.key === "ArrowLeft" ? -1 : 1) + shown.length) % shown.length];
+    if (!next) return;
+    e.preventDefault();
+    showTab(next.dataset.tab as Tab);
+    next.focus();
+  };
+}
+dockCollapse.onclick = () => setDockCollapsed(!dockEl.classList.contains("collapsed"));
+setDockCollapsed(prefs.get().collapsed.dock ?? false, false);
+
+// The row splitter: drag to share the column's height between the editor and the dock.
+const DOCK_MIN = 120;
+const EDITOR_MIN = 160;
+function setDockHeight(px: number | null): number | null {
+  if (px === null) {
+    dockEl.style.removeProperty("--dock-h");
+    return null;
+  }
+  const side = $("side").getBoundingClientRect().height;
+  const v = Math.round(Math.max(DOCK_MIN, Math.min(side - EDITOR_MIN - 10, px)));
+  dockEl.style.setProperty("--dock-h", `${v}px`);
+  return v;
+}
+setDockHeight(prefs.get().dockHeight);
+{
+  const split = $("rowSplit");
+  split.onpointerdown = (e) => {
+    split.setPointerCapture(e.pointerId);
+    split.classList.add("dragging");
+    if (dockEl.classList.contains("collapsed")) setDockCollapsed(false);
+    let h: number | null = null;
+    split.onpointermove = (ev) => (h = setDockHeight(dockEl.getBoundingClientRect().bottom - ev.clientY - 5));
+    split.onpointerup = () => {
+      split.onpointermove = null;
+      split.onpointerup = null;
+      split.classList.remove("dragging");
+      if (h !== null) prefs.update({ dockHeight: h });
+    };
+  };
+  split.ondblclick = () => prefs.update({ dockHeight: setDockHeight(null) });
 }
 
 const SIDE_MIN = 300;
@@ -1038,6 +1124,10 @@ $("debugReport").onclick = () => void debugReport();
   puzzles: PUZZLES,
   selectTest,
   debugReport,
+  showTab,
+  get dockTab() {
+    return dockTab;
+  },
   get ctx() {
     return ctx;
   },

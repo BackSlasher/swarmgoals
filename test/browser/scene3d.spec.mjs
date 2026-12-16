@@ -84,7 +84,7 @@ test.describe("3D view", () => {
     const far = drones.reduce((a, b) => (b.y > a.y ? b : a));
     await clickCanvas(page, far.px, far.py);
     await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(far.id);
-    await expect(page.locator("#inspectorHint")).toHaveText(`drone #${far.id}`);
+    await expect(page.locator("#inspectorHint")).toHaveText(`#${far.id}`);
     // The cell picked under a ground point agrees with cellAt.
     const cell = await page.evaluate(() => window.swarm.renderer.cellAt(10, 10));
     expect(cell).toBeNull();
