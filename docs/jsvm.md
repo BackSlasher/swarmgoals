@@ -2,7 +2,7 @@
 
 Drone code is a strict subset of JavaScript, compiled to bytecode and run by our own interpreter in TypeScript. Every accepted program is valid JS and means what it means in V8. The few deliberate deviations are listed in section 8. A differential fuzzer checks this against V8 (section 9).
 
-This document is the reference: the language, the cost model and instruction set (frozen), memory accounting, the sandbox, snapshots, and debugger line events. The spike that chose this design, with its Lua comparison and browser numbers, is in [jsvm-spike.md](jsvm-spike.md).
+This document is the reference: the language, the cost model and instruction set (frozen), memory accounting, the sandbox, snapshots, and debugger line events. The spike that chose this design, with its comparison against the previous runtime and browser numbers, is in [jsvm-spike.md](jsvm-spike.md).
 
 | Piece | File |
 |---|---|
