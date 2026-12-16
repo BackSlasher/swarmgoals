@@ -132,7 +132,12 @@ function docDom(d: ApiDoc): HTMLElement {
   add("cm-apidoc-ret", `Returns: ${d.returns}`);
   if (d.notes?.length) {
     const ul = document.createElement("ul");
-    for (const n of d.notes) ul.appendChild(Object.assign(document.createElement("li"), { textContent: n }));
+    for (const n of d.notes) {
+      // `code` spans as <code>
+      const li = document.createElement("li");
+      li.append(...n.split("`").map((part, i) => (i % 2 ? Object.assign(document.createElement("code"), { textContent: part }) : part)));
+      ul.appendChild(li);
+    }
     root.appendChild(ul);
   }
   return root;
@@ -330,6 +335,7 @@ const pageTheme = EditorView.theme(
     ".cm-apidoc": { maxWidth: "420px", padding: "8px 12px", fontFamily: v("font-ui"), fontSize: "12.5px", lineHeight: "1.45", color: v("text") },
     ".cm-apidoc-sig": { fontFamily: v("font-mono"), fontWeight: "700", color: v("code-function"), marginBottom: "4px" },
     ".cm-apidoc-ret": { color: v("success"), marginTop: "4px" },
+    ".cm-apidoc code": { fontFamily: v("font-mono"), fontSize: "12px", color: v("text") },
     ".cm-apidoc ul": { margin: "4px 0 0", paddingLeft: "16px", color: v("muted") },
     ".cm-panels": { backgroundColor: v("surface"), color: v("text"), borderColor: v("line") },
     ".cm-panels input, .cm-panels button": { fontSize: "12px" },
