@@ -91,11 +91,7 @@ describe("hint stages", () => {
   it("1-6 On the beat: a shared clock, 20 ticks per frame, solves it", () => {
     expect(run("on-the-beat", (s) => s).passed).toBe(false);
     const r = run("on-the-beat", (s) =>
-      patch(
-        patch(s, "let frame = 0;\n", "let frame = 0;\nlet t = 0;\n"),
-        "function step() {\n",
-        "function step() {\n  t += 1;\n  if (t > 20 && frame < plan().frames.length - 1) { frame += 1; t = 0; }\n",
-      ),
+      patch(s, "function step() {\n", "function step() {\n  t += 1;\n  if (t > 20 && frame < plan().frames.length - 1) { frame += 1; t = 0; }\n"),
     );
     expect(r.passed).toBe(true);
   });

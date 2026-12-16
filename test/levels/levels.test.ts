@@ -155,7 +155,7 @@ describe("Act 1 on the JS runtime", () => {
       "out-of-the-van": { codeSize: 100, ticks: 18, drones: 10, energy: 234 },
       "head-count": { codeSize: 116, ticks: 22, drones: 8, energy: 251 },
       "count-off": { codeSize: 203, ticks: 33, drones: 12, energy: 353 },
-      "on-the-beat": { codeSize: 296, ticks: 67, drones: 10, energy: 626 },
+      "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
     });
   });
 

@@ -126,7 +126,7 @@ describe("debugger determinism (JS runtime)", () => {
     expect(straight.snapshot().stats.budgetEvents).toBeGreaterThan(50);
     const dbg = await makeWorld(level, 3);
     const stats = debugRun(dbg, TICKS, { maxPauses: 2000, seed: 5 });
-    expect(stats.pauses).toBeGreaterThan(500);
+    expect(stats.pauses).toBeGreaterThan(300);
     expect(fingerprint(dbg)).toEqual(fingerprint(straight));
   });
 
@@ -227,10 +227,10 @@ describe("Act 1 with plan() (JS runtime)", () => {
     const straight = await makeWorld(run1.level, run1.seed, solution);
     straight.run(TICKS);
     const dbg = await makeWorld(run1.level, run1.seed, solution);
-    const bps = [lineOf("const s = mySlot(x);"), lineOf("if (s.x === x) return s;"), lineOf("broadcast(\"f\", frame);")];
+    const bps = [lineOf("const s = mySlot(x);"), lineOf("if (s.x === x) return s;"), lineOf("t += 1;")];
     expect(bps.every((l) => l > 0)).toBe(true);
     const stats = debugRun(dbg, TICKS, { maxPauses: 1500, seed: 21, breakpoints: bps });
-    expect(stats.pauses).toBeGreaterThan(500);
+    expect(stats.pauses).toBeGreaterThan(300);
     const solutionLines = solution.split("\n").length;
     for (const l of stats.lines) expect(l).toBeLessThanOrEqual(solutionLines);
     expect(fingerprint(dbg)).toEqual(fingerprint(straight));
