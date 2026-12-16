@@ -129,7 +129,7 @@ describe("drone API", () => {
     const host = mockHost();
     host.neighborList = [{ id: 1, dx: 1, dy: 0, dist: 1, data: { k: 5 } }];
     const rt = new JsRuntime();
-    const vm = rt.createDroneVM({ drone: 0, seed: 1, limits: LIMITS, host: { ...host, id: () => 1 } }) as JsDroneVM;
+    const vm = rt.createDroneVM({ drone: 0, seed: 1, limits: LIMITS, host: { ...host, id: () => 0 } }) as JsDroneVM;
     vm.loadPlan([{ x: 2, y: 4 }, { x: 9, y: 9 }]);
     const load = vm.load(
       `let me; let n; let p;
@@ -146,7 +146,7 @@ describe("drone API", () => {
     expect(vm.step().status).toBe("ok");
     const g = vm.inspectGlobals();
     expect(g.me).toEqual({ x: 2, y: 4 });
-    expect(g.n).toEqual({ id: 0, dx: 1, dy: 0, dist: 1, data: { k: 5 } });
+    expect(g.n).toEqual({ id: 1, dx: 1, dy: 0, dist: 1, data: { k: 5 } });
     expect(g.p).toEqual([3, 4]);
     expect(host.moves).toEqual([[1, 0]]);
     expect(host.broadcasts).toEqual([["hi", { a: [1] }]]);
@@ -164,9 +164,9 @@ describe("drone API", () => {
 
   it("init() runs after the top level, and top-level code can call the API", () => {
     const { vm, host } = makeVM(`const me = id(); let t = 0; function init() { t = 10; log("init", me); } function step() { t++; }`);
-    expect(host.logs).toEqual(["init 99"]);
+    expect(host.logs).toEqual(["init 100"]);
     vm.step();
-    expect(vm.inspectGlobals()).toEqual({ me: 99, t: 11 });
+    expect(vm.inspectGlobals()).toEqual({ me: 100, t: 11 });
   });
 });
 

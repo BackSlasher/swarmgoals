@@ -133,10 +133,9 @@ describe("SimHost rewind", () => {
       expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 20));
       // fast-forward without rebuilding: runs on from 20.
       await host.handle(toWorker({ type: "rewind", tick: 30 }));
-      // TODO(jsvm rewind): once JsRuntime has snapshot()/restore(), the JS case
-      // restores the checkpoint at 25 (taken on the way to 40) instead:
-      // { tick: 30, fromTick: 20, resimulated: 5, checkpointTick: 25 }, as Lua did.
-      expect(last(out, "rewound")).toMatchObject({ tick: 30, fromTick: 20, resimulated: 10, checkpointTick: null });
+      // JS restores the checkpoint at 25 (taken on the way to 40) and re-simulates 5 ticks;
+      // the mock runtime has no checkpoints and runs on from 20
+      expect(last(out, "rewound")).toMatchObject(kind === "js" ? { tick: 30, fromTick: 20, resimulated: 5, checkpointTick: 25 } : { tick: 30, fromTick: 20, resimulated: 10, checkpointTick: null });
       expect(lastSnap(out).hash).toBe(await freshHash(kind, source, 30));
     });
   }

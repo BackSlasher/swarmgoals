@@ -1,7 +1,5 @@
 // Ids are 0-based from the engine to the player's code: id(), neighbour ids
-// and plan rows agree. Guards the 1-based shim in jsRuntime.ts (see its TODO):
-// if src/jsvm drops its own `- 1` without the shim going too, or the other
-// way round, this fails.
+// and plan rows agree (the VM passes host ids through unchanged).
 
 import { describe, expect, it } from "vitest";
 import { World } from "../engine/world";

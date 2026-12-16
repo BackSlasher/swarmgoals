@@ -15,8 +15,7 @@ import { createJsRuntime } from "../../src/worker/jsRuntime";
 
 const gather = readFileSync(new URL("../../scripts/gather.js", import.meta.url), "utf8");
 
-/** Rewind checkpoints need runtime snapshots. TODO(jsvm rewind): JsRuntime has no
- *  snapshot()/restore() yet; the checkpoint tests below run once it does. */
+/** Rewind checkpoints need runtime snapshots (JsRuntime has them). */
 const canCheckpoint = !!createJsRuntime().snapshot;
 
 async function makeWorld(level: LevelConfig, seed: number, source = gather) {

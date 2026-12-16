@@ -286,16 +286,10 @@ export class SimHost {
   }
 
   /** Rewind (or fast-forward) to the state after `target` ticks. With checkpoints
-   *  (a runtime with snapshot()/restore()): restore the latest one at or before
-   *  `target` and re-simulate the rest. Without (the mock runtime, and the JS
-   *  runtime for now): rebuild the world and re-simulate from tick 0.
-   *  Forward targets reachable from the current state just run on.
-   *
-   *  TODO(jsvm rewind): JsRuntime has no snapshot()/restore() yet, so every
-   *  backward rewind re-simulates from tick 0. Once src/jsvm adds them,
-   *  World.canCheckpoint turns true and resetCheckpoints() starts taking
-   *  checkpoints here with no other change; then re-enable the checkpoint
-   *  assertions in host.debug.test.ts (search for "TODO(jsvm rewind)"). */
+   *  (a runtime with snapshot()/restore(), as JsRuntime has): restore the latest
+   *  one at or before `target` and re-simulate the rest. Without (the mock
+   *  runtime): rebuild the world and re-simulate from tick 0.
+   *  Forward targets reachable from the current state just run on. */
   private async rewind(target: number): Promise<void> {
     const load = this.lastLoad;
     let world = this.world;

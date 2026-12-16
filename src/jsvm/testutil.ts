@@ -18,7 +18,7 @@ export interface TestHost extends HostBridge {
   position: [number, number];
 }
 
-/** A host with fixed answers (id() is 100 + drone, 1-based like the engine). */
+/** A host with fixed answers (id() is 100 + drone). */
 export function testHost(overrides: Partial<HostBridge> = {}): TestHost {
   const h: TestHost = {
     logs: [],

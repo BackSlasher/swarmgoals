@@ -109,8 +109,6 @@ interface Frame {
 
 class MemoryErr extends Error {}
 
-/** Engine ids are 1-based; drone code sees 0-based ids. Set to 0 once the engine counts from 0. */
-export const HOST_ID_BASE = 1;
 /** Nested calls (frames) a drone may have: deeper recursion is a friendly error, never a host stack overflow. */
 export const MAX_FRAMES = 1000;
 /** Arguments a spread call may pass. */
@@ -159,9 +157,11 @@ function frozenCopy(v: unknown, depth = 0): unknown {
   return Object.freeze(out);
 }
 
-/** Inspector view of a value (LuaValue: undefined reads as null). At most `budget` nodes, so shared sub-arrays can't blow it up. */
+/** Inspector view of a value. `undefined` stays undefined (the UI shows it; it survives postMessage),
+ *  though LuaValue has no such member. At most `budget` nodes, so shared sub-arrays can't blow it up. */
 function toView(v: unknown, depth = 0, budget = { n: 2000 }): LuaValue {
-  if (v === undefined || v === null || v === TDZ) return null;
+  if (v === undefined || v === TDZ) return undefined as unknown as LuaValue;
+  if (v === null) return null;
   if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") return v;
   if (v instanceof Fn) return `function ${v.name}()`;
   if (v instanceof Box) return toView(v.v, depth, budget);
@@ -311,7 +311,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     const h = this.host,
       d = this.drone;
     this.api = {
-      id: () => h.id(d) - HOST_ID_BASE,
+      id: () => h.id(d),
       pos: () => {
         const [x, y] = h.pos(d);
         return [x, y];
@@ -324,7 +324,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         // fresh script objects per call; `data` is the engine's deep-frozen inbox, shared read-only
         return ns.map((n) => {
           const o = newObject();
-          o.id = n.id - HOST_ID_BASE;
+          o.id = n.id;
           o.dx = n.dx;
           o.dy = n.dy;
           o.dist = n.dist;

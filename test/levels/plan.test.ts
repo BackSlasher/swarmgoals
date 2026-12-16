@@ -70,9 +70,7 @@ function step() {
     const w2 = world(PLAN, "function step() {\n  plan().push(5);\n}");
     w2.step();
     expect(w2.inspect(0)!.lastError).toMatchObject({ line: 2 });
-    // TODO(jsvm): push() on frozen data reports "internal engine error: Cannot add
-    // property 2, object is not extensible"; it should give the read-only message.
-    // expect(w2.inspect(0)!.lastError!.message).toMatch(/read-only/);
+    expect(w2.inspect(0)!.lastError!.message).toMatch(/read-only/);
     for (const x of [w, w2]) x.dispose();
   });
 
