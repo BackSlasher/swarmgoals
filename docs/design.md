@@ -4,7 +4,7 @@ This is a working summary of where the design stands. It mixes decisions that ar
 
 ## 1. Concept
 
-SwarmGoals is a browser-based programming puzzle game. Each stage provides an environment, a goal and a set of robots: flying drones, and other chassis in later acts. The player writes **Lua** that the robots run. Every robot runs its own copy of the program and senses and talks only locally, so the solution has to come from **emergent behaviour under local rules**. There is no central brain.
+SwarmGoals is a browser-based programming puzzle game. Each stage provides an environment, a goal and a set of robots: flying drones, and other chassis in later acts. The player writes **JavaScript** (a strict subset, run by our own interpreter) that the robots run. Every robot runs its own copy of the program and senses and talks only locally, so the solution has to come from **emergent behaviour under local rules**. There is no central brain.
 
 The board "wins" when it reaches and holds a preconfigured correct state, as in *The Incredible Machine*. Solutions are scored the way Zachtronics games score them.
 
@@ -20,7 +20,7 @@ Influences: Zachtronics (TIS-100, Exapunks, Opus Magnum), *The Incredible Machin
 1. **Local rules only.** Robots sense neighbours within range and communicate only with them. Global state exists only where a level explicitly allows it.
 2. **The limits are the puzzle.** Sensor range, comms bandwidth and latency, packet loss, battery, robot failures and the CPU budget are introduced one at a time.
 3. **Deterministic and replayable.** The simulation is seeded with a fixed timestep, so the same code and seed always give the same result. This makes solutions shareable and verifiable, and makes replays and rewinds cheap.
-4. **Robust solutions.** Each level ships a fixed list of named **test cases** ("Test 1", "Test 2: shuffled", ...), and verification always runs the same set, so results never vary between checks. Players never see or type a seed; a test may carry one internally for `math.random` and generated spawns. Randomness arrives gradually, as a puzzle limit announced in the briefing where it first appears:
+4. **Robust solutions.** Each level ships a fixed list of named **test cases** ("Test 1", "Test 2: shuffled", ...), and verification always runs the same set, so results never vary between checks. Players never see or type a seed; a test may carry one internally for `random()` and generated spawns. Randomness arrives gradually, as a puzzle limit announced in the briefing where it first appears:
    1. One fixed test. Hard-coding is allowed; code size and ticks are the deterrent.
    2. The same pad with a shuffled id-to-cell order between tests.
    3. Positions randomised within zones (always `connected`).
@@ -52,7 +52,7 @@ A possible framing is a swarm-robotics contractor taking jobs from different cli
 ### Act 3: Capture the flag (endgame)
 - Steal the enemy's flag while staying hidden, and defend your own.
 - Needs a vision model: sensor cones and line of sight.
-- The opponent AI is written in the **same Lua API**, which dogfoods the API and keeps matches deterministic.
+- The opponent AI is written in the **same JS API**, which dogfoods the API and keeps matches deterministic.
 - Possible long tail after launch: async PvP between player solutions, Screeps-style, where every match is a replay.
 
 These are candidates. Any of them may be cut, merged or reordered. The draft level-by-level progression for all three acts, with the engine backlog it implies, is in [levels-plan.md](levels-plan.md).
@@ -60,7 +60,7 @@ These are candidates. Any of them may be cut, merged or reordered. The draft lev
 ## 4. Robots, programs and groups
 
 - **Chassis**: a robot type (quadcopter, wheeled lifter and so on) that defines physics and actuation. Identity, sensing, comms and stigmergy are common to all chassis.
-- **Programs** (also called roles): static. Each group of robots is assigned its own Lua script *before* the run. Early levels have a single program; multiple programs unlock later.
+- **Programs** (also called roles): static. Each group of robots is assigned its own script *before* the run. Early levels have a single program; multiple programs unlock later.
 - **Swarms**: dynamic, Buzz-style (`swarm.join/leave/in_group`). Robots join and leave groups at runtime, inside one program. This gives single-program levels depth before multiple programs are allowed.
 
 ## 5. Deployment
@@ -86,10 +86,10 @@ Each level sets a spawn mode:
   - the player's own variables and state
   - an optional label the player sets with `status("searching")`
   - the robot's log and its errors, with line numbers
-- **Line-level stepping** (step into, over and out) and breakpoints, as in Visual Studio. This is implemented with Lua's line hook yielding from a suspended coroutine, with `lua_getinfo`/`lua_getlocal` for the stack and locals.
+- **Line-level stepping** (step into, over and out) and breakpoints, as in Visual Studio. Our JS VM keeps every drone's call stack as data, so pausing is returning from the interpreter loop and resuming is calling it again; the stack and locals are read straight from the frames.
   - Pausing one robot mid-tick is safe: movement is applied only after every robot has stepped, and messages arrive next tick, so nothing it does mid-tick is visible to others until the tick ends.
   - The CPU budget counts instructions, not wall-clock time, so a debug session produces exactly the same results as a normal run.
-- **Rewind and timeline scrubbing.** This follows from determinism: re-simulate from tick 0, or restore a snapshot of the wasm linear memory taken every N ticks (about 25 MB at 500 robots).
+- **Rewind and timeline scrubbing.** This follows from determinism: re-simulate from tick 0, or restore a snapshot of the VM state taken every N ticks.
 - Comm links between robots are drawn faintly.
 
 ### Layout and flow (after the first play test)
@@ -103,7 +103,7 @@ Each level sets a spawn mode:
 - **Verification is automatic; there is no Submit button** (removed 2026-12-15 at the designer's request: letting a run reach its goal is how a solution is validated). When a live run of a puzzle reaches its goal, the code that ran is checked on every test case at once; the Results tab shows the progress and then **Solved!** with the scores, or which tests failed with a button to load the first one; a toast announces it (with a link to the next level). The level list updates immediately. (Play-test finding: when only a Submit button marked a level solved, winning a live run without pressing it left the level unsolved. A verdict toast closes when the player changes level; progress from a check that finishes later is still recorded.)
 - **Crashes:** a burst at the crash cells, the crashed drones pulsing red until the crash is gone, a toast naming the root cause ("Crash at tick 42: drones 3 and 7 both moved into (5, 4)") with **Rewind 5 ticks** and **Inspect**, and the detailed report as the outcome card in the Results tab. Reset, a load, a test or level switch and a rewind to before the crash clear it.
 - **Editor help:** hovering an API name shows its signature, description and return values; the same entries feed autocompletion. They live in one data file, `src/ui/apiDocs.ts`, for a later in-game manual.
-- **Where step() ended:** between ticks (paused or idle), the selected drone's last `step()` is shown as a faint line highlight and in the inspector ("last tick ended at line 14: `move(1, 0)`"): the line of its last API call, or where it errored or ran out of budget. The VM glue reports the caller's line on every host call (`lua_getstack`/`lua_getinfo("Sl")`, no allocation; no measurable cost on gather at 30 and 500 drones), and the World keeps it per drone (`DroneInspect.lastEnd`).
+- **Where step() ended:** between ticks (paused or idle), the selected drone's last `step()` is shown as a faint line highlight and in the inspector ("last tick ended at line 14: `move(1, 0)`"): the line of its last API call, or where it errored or ran out of budget. The VM reports the caller's line on every host call (`HostBridge.callSite`), and the World keeps it per drone (`DroneInspect.lastEnd`).
 - **Orientation:** the 2D view draws every level, campaign and sandbox alike, as the flat grid seen from above: x to the right, y forward (away from the viewer), so y grows upwards on screen and row 0 is the bottom row. There is no per-level view setting.
 - **Release views (design note):** the release has **two toggleable views** that read the same snapshots: the 3D isometric view as the default, and a polished top-down 2D **schematic view** for hard puzzles (exact cells, no occlusion, clearer links and labels). Today's Canvas renderer is the seed of the schematic view.
 - **3D camera:** the 3D view opens at a fixed angle (yaw 20°, elevation 55°, orthographic) fitted to the field, and the player can move it (`OrbitControls` in `src/ui/scene3d/SceneRenderer.ts`): left drag orbits around the field's centre, right or shift drag pans along the floor (the orbit centre stays within the field), the wheel zooms towards the pointer (0.5x to about 110 px cells). The elevation stays between 20° and just short of straight down, so the floor is always below. A drag is not a click (more than 4 px of movement and the click does not select). Home or 0 (outside the editor), the round button under the 3D/2D toggle (shown only while the view is moved) and a level change reset the view; a resize keeps it. Picking and `droneScreenPos` read the live camera back (`basisFromMatrix`, `frustumFromCamera` in `geometry.ts`), billboards turn to it and the ground and clip planes are re-laid on each move; frames are still drawn only on change. The camera is not saved.
@@ -118,9 +118,9 @@ Each level sets a spawn mode:
 - **Fonts are self-hosted** (`public/fonts/<family>/`, variable woff2, Latin subset, each with its `OFL.txt`); the game makes no requests to Google.
 
 ### Debugger implementation (M2)
-- **VM:** breakpoints are a fixed bitmap per drone (lines 1-8191) and step modes (into, over, out) compare the paused frame's call depth; the line hook is installed only while one of them is active. `"paused"` results carry `depth` and `reason`. `getLocals()` and `getCallStack()` read a suspended drone's frames with `lua_getlocal`/`lua_getupvalue`/`lua_getinfo`. Nothing the debugger does allocates in wasm memory, because a moved Lua object could change `pairs()` order over table keys.
+- **VM** (`src/jsvm/`, see [jsvm-spike.md](jsvm-spike.md)): a `LINE` instruction at each statement start (free in the instruction count) checks a per-drone breakpoint bitmap (lines 1-8191) and the step mode; step modes (into, over, out) compare the paused frame's call depth. `"paused"` results carry `depth` and `reason`. `getLocals()` and `getCallStack()` read a suspended drone's frames, which are plain data. Inspecting never changes a drone's memory counters, so it cannot change a run. Debugger granularity is the statement, not every line of a multi-line expression.
 - **Engine:** `World.advance()` runs a tick until it ends or a drone pauses; `resume(mode)` continues. `step()` keeps its old meaning and never stops. When a step leaves `step()`, the debugger follows that drone to its first line in the next tick. A breakpoint hit in another drone cancels the pending step, as in Visual Studio. A test drives thousands of pauses and step commands and checks that the result matches a straight run exactly.
-- **Rewind:** every 25 ticks the host keeps a checkpoint: a copy of wasm linear memory up to the program break, plus a generic deep copy of `World`'s fields. A rewind restores the nearest checkpoint and re-simulates the rest. The worker uses a fresh Lua module per load, which keeps checkpoints small (about 3 MB at 20 drones and 23 MB at 500) and makes reloads byte-identical. The mock runtime re-simulates from tick 0.
+- **Rewind:** every 25 ticks the host keeps a checkpoint: the runtime's `snapshot()` of every VM plus a generic deep copy of `World`'s fields. A rewind restores the nearest checkpoint and re-simulates the rest. **Status (2026-12-16):** the JS runtime has no `snapshot()`/`restore()` yet, so for now a backward rewind rebuilds the world and re-simulates from tick 0, like the mock runtime (TODO in `src/worker/host.ts`; the checkpoint tests are skipped until it lands). The Lua runtime had checkpoints (a copy of wasm linear memory up to the program break).
 
 ## 8. Tech architecture
 
@@ -128,50 +128,53 @@ Each level sets a spawn mode:
 |---|---|
 | Platform | Browser |
 | Game code | TypeScript |
-| Player language | Lua 5.4 (5.4.9): the stock C source built to wasm with Emscripten **by us**. Stay on 5.4 for now and evaluate 5.5 before a public release; switching mostly touches `native/`. Idea for beginners: a sandbox mode that rejects reads and writes of undeclared globals after `init()`, which catches typos. |
-| Isolation | One `lua_State` per robot |
+| Player language | **A strict subset of JavaScript** (decided 2026-12-16, after the spike in [jsvm-spike.md](jsvm-spike.md)), run by our own bytecode interpreter in TypeScript (`src/jsvm/`): acorn parses, a validator rejects everything outside the subset with a friendly message, and a stack VM runs it. Every accepted program is valid JS that means the same thing in a browser. Ids, `plan()` rows and frames count from 0, so `plan()[id()]` is a drone's own row. Lua 5.4 in wasm was the language until then; `src/vm/` and `native/` are unused and will be deleted. |
+| Isolation | One VM (value stack, frames, globals, RNG) per robot; host data such as `plan()` and broadcasts is deep-frozen and shared |
 | Simulation | Web Worker with a fixed timestep (for example 20 ticks/s), separate from the render frame rate. A clear message protocol connects the worker and the UI. |
 | World model | **Integer grid** for every chassis, lying flat: drones move on a **horizontal plane** (x right, y forward), never up and down in y. Altitude, if it comes, is a separate extension of a few discrete z layers (see *Robot deaths*), not y. |
 | Orientation (decided) | The grid is a horizontal plane. The release camera is an **isometric view looking down** at it; the 2D schematic view looks straight down, with y upwards on screen. Act 1 was first drafted as a vertical side-on plane (y as altitude); that was dropped so that every act, and the later z layers, share one plane. |
 | Grid positions | Positions read like `6, 54`, not `6.4342, 54.4556`. This is less realistic, but much easier to play, and integer maths removes floating-point determinism problems. The renderer interpolates between cells so motion still looks smooth. |
 | Rendering | **The simulation is 2D; the release renderer is 3D** (proposed). Spikes and the MVP use Canvas 2D. The release uses Three.js: instanced, flat- or cel-shaded low-poly meshes under a fixed isometric (or slightly tilted orthographic) camera looking down at the flat grid, with shadows, and glow on the light-show LEDs. Debug overlays (comm links, labels, crash markers) are drawn in a flat layer on top. The renderer only reads world snapshots, so swapping it touches nothing else. Two toggleable views: 3D isometric (default) and a top-down 2D schematic view for hard puzzles, grown from today's Canvas renderer (see section 7). |
-| Build tooling | The Lua-to-wasm build runs Emscripten in a **podman** container (`emscripten/emsdk`), since nothing is installed on the host. Any other missing tool also goes in podman. Node, npm and bun are on the host. |
+| Build tooling | Missing tools (the old Lua-to-wasm build used Emscripten) run in a **podman** container, since nothing is installed on the host. Node, npm and bun are on the host. |
 | Web tooling | Vite, TypeScript and Vitest |
 
-Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its interrupts aren't exactly deterministic), raw JS with `new Function` (no real sandbox), Godot and Unity (not needed for this scope).
+Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its interrupts aren't exactly deterministic), raw JS with `new Function` (no real sandbox), Godot and Unity (not needed for this scope). Lua in wasm was used until 2026-12-16 and replaced by our own JS interpreter: engine ticks are faster (no marshalling into wasm), and players already know JavaScript.
 
-### Lua runtime
-- **Sandbox:** only `base` (without `load`, `loadfile`, `dofile`, `require` or `collectgarbage`), `string`, `table` and `math`. No `io`, `os`, `package` or `debug`.
-- **`math.random`** is replaced with a seeded RNG for each robot.
-- **CPU budget:** a count hook (`LUA_MASKCOUNT`). What happens when a robot exceeds it is set per level: it skips the tick, it is "fried", or (possibly) it **yields and continues next tick**, so it simply thinks more slowly. The budget is also a visible game mechanic.
-- **Memory cap:** a custom `lua_Alloc` that tracks bytes per state.
-- **`step()` is called through `lua_resume` on a coroutine** rather than `lua_pcall`, from the spike onwards. This keeps mid-tick pausing, line stepping and budget yields possible.
-- **Determinism fix:** Lua 5.4 randomises its string hash seed (`luai_makeseed`), which changes the order of `pairs()`. We pin it at build time.
-- **Owning the build** means we *can* patch the VM. Policy: use hooks and the C API first, and patch only for a concrete need, keeping each patch small, documented and covered by a determinism test.
-- **Callback-taking API functions** (`neighbors_filter`, `listen` and so on) are written in a Lua prelude, or with `lua_callk`, so that a future yield inside them doesn't fail with "yield across a C-call boundary".
+### JS runtime
+The details, measurements and risks are in [jsvm-spike.md](jsvm-spike.md).
+- **The subset:** `let`, `const`, functions and arrows, `if`, loops (`for`, `for...of`, `while`), arrays, objects, destructuring (`const [x, y] = pos()`), template literals, `===`, `??` and a deterministic part of `Math`. Rejected at load with a message saying why and what to use: `var`, `==`, `class`, `new`, `this`, `try`, regular expressions, `Math.random`, `Date`, `console` and so on.
+- **Style for starters:** plain top-level `const` for constants and plan data, top-level `let` for state, `const [x, y] = pos()`.
+- **`random()`** is a seeded RNG for each robot (`Math.random` is rejected).
+- **CPU budget:** every bytecode instruction costs 1 (statement boundaries are free), a builtin call costs 1 plus 1 per element it touches. What happens when a robot exceeds the budget is set per level: it skips the tick, it is "fried", or it **yields and continues next tick**, so it simply thinks more slowly. The budget is also a visible game mechanic. JS counts are 1 to 2 times Lua's for the same logic; Act 1's budgets (50,000) are about 200 times the reference solutions' peak use either way.
+- **Memory cap:** an approximate "values held" figure, measured by walking the reachable values when a drone's allocations could pass the cap; garbage never counts, so the error is deterministic.
+- **Pausing:** the frame stack is data, so stopping mid-`step()` (budget yield, breakpoint, single step) is returning from the interpreter and resuming is calling it again.
+- **Determinism:** no clock or `Math.random`; arithmetic is IEEE doubles; `String(number)`, `Math.round` and object key order are exactly specified by ECMAScript; transcendental functions are left out.
+- **Sandbox:** player values are host JS values, so the VM keeps its internals behind symbols, filters function-valued property reads and freezes host data. This needs a careful review before release.
+- **Callback-taking array methods** (`map`, `filter`, `find`, ...) are written in the subset itself and compiled as hidden bytecode, so a budget can run out inside a callback and resume there.
 
 ### Script models
 - **Now:** a per-tick `step()` (plus an optional `init()`), suited to reactive behaviour such as gathering or avoiding collisions.
-- **Deferred:** a sequential `main()` run as a coroutine, with blocking helpers (`move_to`, `wait`, `wait_for`). Lua coroutines are stackful, so players write plain Lua (`if`, loops, functions) and never touch coroutines themselves. This would be purely additive later.
+- **Deferred:** a sequential `main()` with blocking helpers (`move_to`, `wait`, `wait_for`). The JS VM's frames are data, so a blocking call can suspend the whole stack; players would write plain code (`if`, loops, functions) and never see generators or `await`. This would be purely additive later.
 
 ## 9. Robot API (Buzz-inspired)
 
-```lua
-id()  pos()  battery()                -- pos() returns integer cell coordinates: x right, y forward
-move(dx, dy)  stop()                  -- one cell per tick on the horizontal plane; applied after all robots step
-neighbors()                           -- live robots in comm range (radio): {id, dx, dy, dist, data}; dead robots don't transmit
-neighbors_filter(fn) / neighbors_map(fn) / neighbors_reduce(fn, acc)
-broadcast(key, value)  listen(key, fn) -- delivered next tick; size-limited
-sense()                               -- physical sensing in sensor range: walls, trees, map edge, wrecks, targets
-stigmergy.put(k, v) / stigmergy.get(k) -- spreads hop by hop, eventually consistent
+```js
+id()  pos()  battery()                 // id() counts from 0; pos() returns [x, y]: integer cells, x right, y forward
+move(dx, dy)  stop()                   // one cell per tick on the horizontal plane; applied after all robots step
+neighbors()                            // live robots in comm range (radio): [{id, dx, dy, dist, data}]; dead robots don't transmit
+plan()                                 // the level's read-only data, the same for every robot; plan()[id()] where rows are per robot
+broadcast(key, value)  listen(key, fn) // delivered next tick; size-limited
+sense()                                // physical sensing in sensor range: walls, trees, map edge, wrecks, targets
+stigmergy.put(k, v) / stigmergy.get(k) // spreads hop by hop, eventually consistent
 swarm.join(g) / swarm.leave(g) / swarm.in_group(g)
-log(...)  status(label)
--- by chassis: light(r,g,b) for quadcopters; lift()/drop() for warehouse robots
+log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
+// by chassis: light(r, g, b) for quadcopters; lift()/drop() for warehouse robots
+// array methods (neighbors().filter(...), .map, .some, ...) replace the old neighbors_filter/map/reduce idea
 ```
 
 ### Simulation tick
 1. Deliver messages.
-2. Run `step()` for every robot in id order.
+2. Run `step()` for every robot in id order (0, 1, 2, ...).
 3. Resolve moves (see *Movement and conflicts* below) and apply them.
 4. Check win, lose and checkpoint predicates.
 
@@ -192,16 +195,16 @@ log(...)  status(label)
 
 ### Robot deaths
 - **Deaths caused by the player's code end the run.** These are bugs: collisions, runtime errors and hitting the memory cap. Going over the CPU budget is not a death: the robot skips the tick or continues on the next one, depending on the level.
-  - **Built (2026-12-15):** `LevelConfig.onError` defaults to `"end"`, which every campaign level and sandbox world uses. A Lua runtime error or memory death in `step()` ends the run at the end of that tick as a `crash` outcome, exactly like a collision: the `CrashReport` has reason `"error"` or `"memory"`, the drone, its cell, the Lua message and the line. The errored drone's move that tick is dropped; the other drones' moves still resolve, and errors are listed before collisions of the same tick. The UI is the crash UX: the toast ("Crash at tick 3: drone 1's code failed at line 5: attempt to index a function value"), the red pulse and burst, the details report (with a button to the line), and **Inspect**, which selects the drone and moves the editor to the line. `"skip"` and `"fry"` remain only for engine tests. The content tests require `"end"` (or no `onError`) in every level.
+  - **Built (2026-12-15):** `LevelConfig.onError` defaults to `"end"`, which every campaign level and sandbox world uses. A runtime error or memory death in `step()` ends the run at the end of that tick as a `crash` outcome, exactly like a collision: the `CrashReport` has reason `"error"` or `"memory"`, the drone, its cell, the error message and the line. The errored drone's move that tick is dropped; the other drones' moves still resolve, and errors are listed before collisions of the same tick. The UI is the crash UX: the toast ("Crash at tick 3: drone 0's code failed at line 7: cannot read `r` of undefined (`me` is undefined)"), the red pulse and burst, the details report (with a button to the line), and **Inspect**, which selects the drone and moves the editor to the line. `"skip"` and `"fry"` remain only for engine tests. The content tests require `"end"` (or no `onError`) in every level.
   - **Hook for level-caused deaths (not built):** `World.kill(drone, state, cause)` takes a `DeathCause` (`"code"` or `"level"`). A level-caused death must not end the run; goal predicates already ignore dead drones. Roadmap item 6 in `docs/levels-plan.md`.
 - **Deaths caused by the level are a mechanic, and the run continues.** Examples: a turret, random failures injected at seeded times, an empty battery, and the CTF enemy. They reward robust swarm logic over hard-coded plans. Goals in these levels tolerate some loss, e.g. "show at least 90% of the picture", which makes spare robots a strategy.
 - **What happens to the body depends on the chassis:**
   - A flying robot drops out of the show and disappears from the grid.
   - A ground robot leaves a **wreck**: an obstacle in its cell, visible to `sense()` but not to `neighbors()`.
-- **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `math.random` back-off, is worth a level of its own.
+- **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `random()` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
 - **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers stacked over the horizontal (x, y) plane; y stays forward, never altitude. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
-  - Keeping the door open costs almost nothing now. Lua ignores extra return values, so `pos()` can later return `x, y, z` and `local x, y = pos()` still works. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
+  - Keeping the door open costs almost nothing now. Array destructuring ignores extra elements, so `pos()` can later return `[x, y, z]` and `const [x, y] = pos()` still works. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
 
@@ -236,7 +239,7 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
    - a line hook can pause and resume a drone mid-`step`
    - time per tick at 20, 100 and 500 robots
 
-**Status: done (2026-12-15).** `test/integration/m1.test.ts` runs the checks with real Lua.
+**Status: done (2026-12-15)** with Lua; the notes below are about the Lua build. Since 2026-12-16 `test/integration/m1.test.ts` runs the same checks on the JS runtime (`scripts/*.js`). Its perf test there gives 0.15, 1.6 and 9.6 ms per tick at 20, 100 and 500 drones (node, 2026-12-16).
 - Lua 5.4.9, built with `emscripten/emsdk:7.0.5` in podman (`native/build.sh`), with byte-identical rebuilds. The built wasm is committed in `src/vm/generated/`.
 - `gather.lua` and `firefly.lua` reach their goals on every seed tested. In the browser, gather reaches its goal at tick 29.
 - An infinite loop costs exactly one budget event per drone per tick, and the run continues. Memory hogs die cleanly at the cap (since errors end the run, the first one ends it with a memory crash report).
@@ -260,7 +263,7 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
   - Not yet tested in Firefox or Safari.
   - The glue reads and writes some Lua internals to work around two hook-yield problems in 5.4.9; see `native/swarm_lua.c`.
 - **Spike decisions:**
-  - Drone ids start at 1 (confirmed).
+  - ~~Drone ids start at 1 (confirmed).~~ Superseded with the switch to JS (2026-12-16): ids start at 0, like JS arrays, so `plan()[id()]` works.
   - ~~Fried drones appear in `neighbors()`.~~ Superseded by *Robot deaths*. Errors and memory deaths now end the run (done). Still to do: `neighbors()` lists only live robots, and `sense()` is added.
   - Still awaiting review:
     - In yield budget mode, a pending move applies on the tick `step()` completes.
@@ -268,18 +271,18 @@ Map size, obstacles, spawn mode and zones, chassis and count for each program gr
     - The sandbox removes `warn`, `utf8` and `string.dump`, and `setmetatable` rejects `__gc`.
 
 ### M2
-A code editor (CodeMirror or Monaco) with Lua highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
+A code editor (CodeMirror or Monaco) with syntax highlighting; run, reset, step and an inspector; three hand-made levels; scoring.
 
 ### M2 status: levels, goals, scoring (draft content)
-- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a file in `src/levels/starter/`), `tests` and `meta.draft`. Each test is `{name, label?, seed?, spawn?}`. `spawn` replaces the level's spawn (for example an explicit `fixed` cell list), and `seed` defaults to 1. Names must be unique, and every test's spawn must place. First light and Crossing paths have one test each. On the beat has five, with pad orders frozen as explicit lists: in id order, three shuffles, and reversed. Sandbox demos run one implicit test; `?seed=N` in the URL overrides its seed, for development only. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled. **Decoys** (wrong solutions that must fail) live in `src/levels/decoys/<levelId>/<name>.lua`, first line `-- decoy: <reason>`; `test/levels/decoys.test.ts` checks that every level's reference passes every test and each decoy fails at least one, and that a `crash-` decoy ends the run (collision, error or memory) on at least one. The rule is written at the top of that file.
-- **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World loads a generated Lua chunk named `plan` into each drone *before* the player's chunk (`src/engine/plan.ts`). Nothing is prepended to the player's code, and the glue reports error lines from the last-loaded chunk, so line numbers are unchanged. No C or VM changes. Tables are wrapped in read-only proxies (`__index`, `__newindex` raising "plan() data is read-only" at the player's line, `__len`, `__pairs`, protected metatable). Each drone holds its own copy. Calling `plan()` runs one Lua line in the `plan` chunk, which the debugger should ignore (its line hook does not yet filter by chunk).
-- **Plan panel** (`src/ui/planPanel.ts`, model and Lua text in `src/ui/planView.ts`): the Brief tab shows the level's plan under the goal and the hints, in a collapsible **Plan** block (its open state is remembered; no plan, no block). One line says every drone gets this same data from `plan()`, and, where the level sets `planIndex: "id"` (1-1, 1-2), that `plan()[id()]` is your own row. An array of records is a compact mono table: the index (with the drone's animal where the field shows animals and rows are drone ids), then the fields in the shared order **x, y, r, g, b, then the rest alphabetically**, with a colour swatch after b. Other shapes render generically: maps as key-value rows, nested tables under their Lua path (`plan().frames[2]`), scalars inline; at most 600 rows are drawn, the block scrolls inside itself. **Hover linking:** a row highlights its cell (records with x, y) and, in `plan()[id()]` levels, its drone, through the renderers' `highlight` (a soft ring in the selection colour, 2D and 3D); hovering a drone or tile on the field marks its rows and shows the row's cell. **Copy as Lua** copies a readable table literal that loads as a table equal to `plan()` (tested in the real VM). The inspector prints tables in the same field order (`{x = 7, y = 3, r = 255, ...}`).
+- **Level files:** `src/levels/act1/*.json`, validated by `src/levels/schema.ts` and loaded by `src/levels/index.ts`. A file wraps the engine's `LevelConfig` (`config`: `maxTicks` is the time limit, `vm` the CPU and memory limits) with `id`, `act`, `order`, `title`, `client`, `briefing`, `goal` (text), `hints`, `starter` (a `.js` file in `src/levels/starter/`; levels have no language field, drone code is always JS), `tests` and `meta.draft`. Each test is `{name, label?, seed?, spawn?}`. `spawn` replaces the level's spawn (for example an explicit `fixed` cell list), and `seed` defaults to 1. Names must be unique, and every test's spawn must place. First light and Crossing paths have one test each. On the beat has five, with pad orders frozen as explicit lists: in id order, three shuffles, and reversed. Sandbox demos run one implicit test; `?seed=N` in the URL overrides its seed, for development only. Reference solutions live in `src/levels/solutions/` and are only used by tests, never bundled. **Decoys** (wrong solutions that must fail) live in `src/levels/decoys/<levelId>/<name>.js`, first line `// decoy: <reason>`; `test/levels/decoys.test.ts` checks that every level's reference passes every test and each decoy fails at least one, and that a `crash-` decoy ends the run (collision, error or memory) on at least one. The rule is written at the top of that file.
+- **`plan()`:** read-only level data, the same for every drone (`config.plan`). The World hands it to each drone's VM with `DroneVM.loadPlan()` before loading the player's code, so nothing is prepended and line numbers are unchanged. The JS VM deep-freezes it once and shares it between drones; a write raises "this value is read-only" at the player's line. Arrays count from 0: with `planIndex: "id"`, row *i* belongs to drone *i*. (`src/engine/plan.ts` still holds the Lua prelude, used now only to validate a plan's size.)
+- **Plan panel** (`src/ui/planPanel.ts`, model and Lua text in `src/ui/planView.ts`): the Brief tab shows the level's plan under the goal and the hints, in a collapsible **Plan** block (its open state is remembered; no plan, no block). One line says every drone gets this same data from `plan()`, and, where the level sets `planIndex: "id"` (1-1, 1-2), that `plan()[id()]` is your own row. An array of records is a compact mono table: the index (with the drone's animal where the field shows animals and rows are drone ids), then the fields in the shared order **x, y, r, g, b, then the rest alphabetically**, with a colour swatch after b. Other shapes render generically: maps as key-value rows, nested tables under their path (`plan().frames[1]`), scalars inline; at most 600 rows are drawn, the block scrolls inside itself. **Hover linking:** a row highlights its cell (records with x, y) and, in `plan()[id()]` levels, its drone, through the renderers' `highlight` (a soft ring in the selection colour, 2D and 3D); hovering a drone or tile on the field marks its rows and shows the row's cell. **Copy as Lua** copies a readable table literal that loads as a table equal to `plan()` (tested in the real VM; to become a JS literal with the UI's move to JS). The inspector prints tables in the same field order.
 - **Orientation:** there is no per-level view. Every level is a horizontal plane drawn with y upwards on screen (row 0 at the bottom). Act 1 levels put the launch pad on row 0, the near edge, so in code `y` grows forward, away from the pad, with no flipping anywhere in the engine or the API. (An earlier draft had `config.view = "side"`, with y as altitude; it was removed.)
-- **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell, unless the cell has a `drone` id (an **assigned cell**): then only that drone fills it, and a wrong drone there doesn't count (and, filling nothing, must be dark like any other). Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark. `GoalState` reports `filled` (cells filled correctly) and `wrongDrone` (assigned cells held by another drone) from the last evaluation; the status bar shows "pixels 9/12" and "(6, 6) wants the duck (drone 1), not the pig (drone 5)", the inspector a "mascot" row with the drone's own spot, and Submit's timeout reason the same.
-- **Toy animals:** every drone id has a fixed, purely cosmetic animal, cycling through twelve (`src/ui/animals.ts`: 1 duck, 2 frog, 3 cat, 4 bear, 5 pig, 6 bunny, 7 fox, 8 panda, 9 mouse, 10 owl, 11 penguin, 12 lion). They are drawn with canvas paths into one sticker atlas (white border, readable on lit and dark bodies). 3D: a billboard topper on the far-left corner of the top face (the id stays readable in the middle); on assigned tiles a faint icon while empty and an upright place card at the near corner once occupied, ringed in the crash colour when the wrong drone is there. 2D: a sticker on each drone's top-left corner, the tile's animal faint in the middle or as a corner badge (ringed when wrong). Shown when the level assigns cells or has at most 64 drones, and cells are at least 14 px; `?animals=on|off` overrides. Cost: three instanced draws; at 500 drones (forced on, SwiftShader in the container) 15.9 fps against 17.1 fps without.
+- **Picture goal:** every target cell holds a live drone whose LED is within `tolerance` (per channel, default 40) of the cell's colour. Any drone may fill any cell, unless the cell has a `drone` id (an **assigned cell**): then only that drone fills it, and a wrong drone there doesn't count (and, filling nothing, must be dark like any other). Every other live drone inside `frame` (default: the whole map) must be dark, with every channel at most `darkMax` (default 16). Fried drones are ignored: they don't fill cells and don't need to be dark. `GoalState` reports `filled` (cells filled correctly) and `wrongDrone` (assigned cells held by another drone) from the last evaluation; the status bar shows "pixels 9/12" and "(6, 6) wants the duck (drone 0), not the pig (drone 4)", the inspector a "mascot" row with the drone's own spot, and Submit's timeout reason the same.
+- **Toy animals:** every drone id has a fixed, purely cosmetic animal, cycling through twelve (`src/ui/animals.ts`, by id from 0: 0 duck, 1 frog, 2 cat, 3 bear, 4 pig, 5 bunny, 6 fox, 7 panda, 8 mouse, 9 owl, 10 penguin, 11 lion). They are drawn with canvas paths into one sticker atlas (white border, readable on lit and dark bodies). 3D: a billboard topper on the far-left corner of the top face (the id stays readable in the middle); on assigned tiles a faint icon while empty and an upright place card at the near corner once occupied, ringed in the crash colour when the wrong drone is there. 2D: a sticker on each drone's top-left corner, the tile's animal faint in the middle or as a corner badge (ringed when wrong). Shown when the level assigns cells or has at most 64 drones, and cells are at least 14 px; `?animals=on|off` overrides. Cost: three instanced draws; at 500 drones (forced on, SwiftShader in the container) 15.9 fps against 17.1 fps without.
 - **Sequences and checkpoints:** `{type: "sequence", keyframes: [{label, predicate, holdTicks?}]}`. Keyframes are worked on in order: keyframe k is evaluated only after k-1 has been held, from the next tick. Every keyframe is a checkpoint, and a plain goal is one checkpoint. `GoalState` carries `checkpoint`/`checkpoints`/`checkpointTicks`, the current keyframe and label, and its picture cells (for ghost drawing).
 - **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):
-  - **Code size:** Lua tokens, excluding comments and whitespace. A whole string literal is one token.
+  - **Code size:** JavaScript tokens (acorn's tokenizer), excluding comments and whitespace. A whole string literal is one token; semicolons are free, so code scores the same with or without them.
   - **Ticks:** the tick the goal completed, worst case over the test cases.
   - **Drones:** the level's count.
   - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the test cases.

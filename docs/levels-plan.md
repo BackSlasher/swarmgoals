@@ -6,7 +6,7 @@ Conventions used below:
 
 - Maps are drawn as the 2D view shows them: x to the right, y forward (up on screen), row 0 at the bottom. `d` is a drone on the pad, other marks are explained under each map.
 - **NEW** marks an engine feature that does not exist today. Everything else was checked against the current engine (`src/engine/types.ts`, `level.ts`, `world.ts`).
-- "Checked by simulation" means the sketched algorithm was run in a throwaway model of the collision rules (contest, swap, blocked, edge) over a few thousand random cases. It was not run in the real engine with real Lua, so treat it as strong evidence that a solution exists, not as a reference solution.
+- "Checked by simulation" means the sketched algorithm was run in a throwaway model of the collision rules (contest, swap, blocked, edge) over a few thousand random cases. It was not run in the real engine with real drone code, so treat it as strong evidence that a solution exists, not as a reference solution.
 
 ---
 
@@ -32,7 +32,7 @@ Act 1 goals are static pictures, so the player can always see what "right" looks
 6. **Every histogram has a story.** Each level description says what a player chasing code size, ticks or energy would try. Where a histogram is flat by construction (ticks in 1-1), that is said, and it is acceptable only in the first levels.
 7. **Each level ships three scripts for the content tests:** the reference solution (passes every test), and at least one named *decoy* (the naive solution, which must fail at least one test). A level whose decoy passes is broken. This is a cheap content-pipeline check, built: see roadmap item 1 and the rule at the top of `test/levels/decoys.test.ts`.
 8. **A job, a client, a joke.** Briefings are two short paragraphs: what the client wants, and what is different this time. New rules (a randomness step, a limit) are announced in the briefing in plain words.
-9. **Spoonfeed early (designer review, 2026-12-16).** The audience knows some code but not swarm programming. In the first levels the starter and the first "How to proceed" hint state the intended approach outright, and the player implements it. Without that, players invent mechanisms far more complex than the lesson (a play-tester read 1-2 as "drones must negotiate swapping places"). Each later hint goes one step further, ending with nearly the code. Hints get less explicit as the act goes on. Starters also model good Lua for players to copy (`local NAME <const> = ...`, state declared once at the top).
+9. **Spoonfeed early (designer review, 2026-12-16).** The audience knows some code but not swarm programming. In the first levels the starter and the first "How to proceed" hint state the intended approach outright, and the player implements it. Without that, players invent mechanisms far more complex than the lesson (a play-tester read 1-2 as "drones must negotiate swapping places"). Each later hint goes one step further, ending with nearly the code. Hints get less explicit as the act goes on. Starters also model good JavaScript for players to copy: plain top-level `const NAME = ...` for constants and plan data, top-level `let` for state, both declared once at the top, and `const [x, y] = pos()`. Ids, plan rows and frames all count from 0, so `plan()[id()]` is a drone's own row; the starters' comments say "counting from 0" wherever an index appears.
 
 ### 1.3 Difficulty curve
 
@@ -63,7 +63,7 @@ Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3
 | 1-3 Out of the van | (none) | | **2: shuffled ids** | Pixels in pad order |
 | 1-4 Head count | `neighbors()` | | 2, plus pad gaps per test | Pixels, left to right |
 | 1-5 Count off | `broadcast()` | **comm range** (2) | 2 | Pixels, left to right |
-| 1-6 Dibs | `math.random` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
+| 1-6 Dibs | `random()` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
 | 1-7 Centre stage | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
 | 1-8 On the beat | (none) | | **4a: boot times** | Frames, by pad column |
 | 1-9 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
@@ -138,14 +138,14 @@ Summary:
  3 . . . . . . . . . . . . . . . .
  2 . . . . . . . . . . . . . . . .
  1 . . . . . . . . . . . . . . . .
- 0 . . . . 1 2 3 4 5 6 7 8 . . . .
+ 0 . . . . 0 1 2 3 4 5 6 7 . . . .
    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 12, # = pixel, digits = drone ids
 ```
 
 - **Drones:** 8. **Plan:** `plan()[id()] = {x, y, r, g, b}`. **Goal:** the chevron, held 10 ticks. **Tests:** one.
 - **Limits:** comm range 3 (unused).
 - **Solutions:**
-  - *Intended:* the starter plus an `elseif` for x: forward to the row, then sideways.
+  - *Intended:* the starter plus an `else if` for x: forward to the row, then sideways.
   - *Naive failures:* the starter itself (a neat line, wrong picture); `move(0, 1)` with no stop condition flies off the far edge, which is the player's first crash report.
   - *Optimisation:* ticks are fixed at 9 plus the hold whatever the route (the far pixels are 9 cells away), so the ticks histogram is one bar. That is fine for a first level: it is where the player meets the histograms. Energy rewards lighting up only on arrival (about 60 moves plus 80 lit ticks). Code size rewards dropping the intern's comments-as-code.
 - **Engine:** existing.
@@ -156,10 +156,10 @@ Summary:
 
 ### 1-2 Crossing paths (existing, revised)
 
-- **Status (2026-12-15):** revised as below, with the designer's mascots in place of the lanterns: each drone carries a toy animal a child picked (drone 1 the duck, 2 the frog, 3 the cat, ...), each mascot has its own spot, and the tile shows it. Pixel *k* is assigned to drone *k*; picture, plan, pad and reference are unchanged. The decoy `reassign-by-pad-order` (the old loophole: non-crossing reassignment, solved in 17 ticks without turn-taking) now fails. Still marked draft.
+- **Status (2026-12-15):** revised as below, with the designer's mascots in place of the lanterns: each drone carries a toy animal a child picked (drone 0 the duck, 1 the frog, 2 the cat, ...), each mascot has its own spot, and the tile shows it. Pixel *k* is assigned to drone *k*; picture, plan, pad and reference are unchanged. The decoy `reassign-by-pad-order` (the old loophole: non-crossing reassignment, solved in 17 ticks without turn-taking) now fails. Still marked draft.
 - **Colourless (2026-12-16):** the heart's cells carry no colour (picture cells may omit `color`; such a cell counts when its drone is on it, whatever the LED shows), the plan rows are just x and y, and the starter no longer calls `light()`. The lesson is taking turns and using a free lane; colour was noise. 1-1 already teaches `light()`.
 - **Client:** Lumen & Daughters.
-- **Briefing draft:** The sunrise went down well. Lumen & Daughters now want a heart for a wedding, twelve drones over the marquee. Each drone carries a paper lantern painted by a guest, and the seating plan says exactly where each lantern hangs: lantern 1 at pixel 1, and so on. The ground crew loaded the pad from both ends at once. Last season a rival flew a file like this straight out and across. The groom still talks about it.
+- **Briefing draft:** The sunrise went down well. Lumen & Daughters now want a heart for a wedding, twelve drones over the marquee. Each drone carries a paper lantern painted by a guest, and the seating plan says exactly where each lantern hangs: lantern 0 at pixel 0, and so on. The ground crew loaded the pad from both ends at once. Last season a rival flew a file like this straight out and across. The groom still talks about it.
 - **Lesson:** take turns. Every drone starts on the same tick, so a counter of your own is a clock everyone shares, and `id()` gives everyone a different turn.
 - **Newly introduced:** collisions as the puzzle; a private tick counter. Still step 1.
 - **The fix for the known issue:** today any drone may fill any pixel, so a player can pick a non-crossing assignment and never take turns. The lanterns make the assignment binding: the goal only counts pixel *k* when drone *k* is in it. This needs **NEW: assigned picture cells** (an optional `drone` id on a picture cell). The pad order, picture, plan and reference solution stay as they are. The hint "any drone may fill any pixel" is removed.
@@ -169,24 +169,24 @@ Summary:
  9 . . . . . . . . . . . . . . . .
  8 . . . . . . . . . . . . . . . .
  7 . . . . . . . . . . . . . . . .
- 6 . . . . . . 1 2 . 3 4 . . . . .
- 5 . . . . . 5 . . 6 . . 7 . . . .
- 4 . . . . . . 8 . . . 9 . . . . .
- 3 . . . . . . . A . B . . . . . .
- 2 . . . . . . . . C . . . . . . .
+ 6 . . . . . . 0 1 . 2 3 . . . . .
+ 5 . . . . . 4 . . 5 . . 6 . . . .
+ 4 . . . . . . 7 . . . 8 . . . . .
+ 3 . . . . . . . 9 . a . . . . . .
+ 2 . . . . . . . . b . . . . . . .
  1 . . . . . . . . . . . . . . . .
- 0 . . 1 3 5 7 9 b c a 8 6 4 2 . .
-   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; pad shows ids (a = 10, b = 11, c = 12);
+ 0 . . 0 2 4 6 8 a b 9 7 5 3 1 . .
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; pad shows ids (a = 10, b = 11);
                                         the heart shows which drone owns each pixel
 ```
 
 - **Drones:** 12. **Plan:** `plan()[id()]`, binding. **Goal:** the heart with every lantern in its own pixel, held 10 ticks. **Tests:** one.
 - **Limits:** comm range 3 (unused).
 - **Solutions:**
-  - *Intended (the shipped reference):* drone *n* waits `(n - 1) * GAP` ticks, flies to a travel lane on row 1, slides to its column and flies forward. The file lists the farthest pixels first, so nobody is blocked by a finished drone. About 100 ticks with `GAP = 8`.
+  - *Intended (the shipped reference):* drone *n* waits `n * GAP` ticks (ids count from 0, so drone 0 leaves at once), flies to a travel lane on row 1, slides to its column and flies forward. The file lists the farthest pixels first, so nobody is blocked by a finished drone. About 100 ticks with `GAP = 8`.
   - *Naive failure:* the starter (1-1's solution): fly out, then slide. Drones from the two ends meet in the middle of row 6 and the crash report names them.
   - *Second naive failure:* a gap of 1 or 2 with one shared lane. Left-loaded and right-loaded drones meet head-on in the lane.
-  - *Optimisation (ticks):* odd ids come from the left and even ids from the right, so the two halves can run in parallel if they never share a lane. Only row 1 is free below the heart's tip, which is the squeeze: the second lane has to go round the outside. Shrinking the gap needs the realisation that following into a vacated cell is legal. Well under half the reference's time should be possible (a guess, not measured). *Code size:* the gap formula is short; the interesting trim is the lane logic. *Energy:* stay dark until parked.
+  - *Optimisation (ticks):* even ids come from the left and odd ids from the right, so the two halves can run in parallel if they never share a lane. Only row 1 is free below the heart's tip, which is the squeeze: the second lane has to go round the outside. Shrinking the gap needs the realisation that following into a vacated cell is legal. Well under half the reference's time should be possible (a guess, not measured). *Code size:* the gap formula is short; the interesting trim is the lane logic. *Energy:* stay dark until parked.
 - **Engine:** assigned picture cells (built; the level now uses them, with toy-animal mascots instead of lanterns in the briefing). Everything else exists.
 - **Difficulty 2.** Beginner 30 min, experienced 8 min.
 
@@ -213,10 +213,10 @@ Summary:
    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; pad is x = 3..12; one pixel per rank, left to right
 ```
 
-- **Drones:** 10. **Plan:** `plan()[k]` is the pixel for the *k*-th pad cell from the left (pixels are in strictly increasing x). The pad's first column is given in the briefing and in the starter's comment. **Goal:** the smile, any drone in any pixel, held 10 ticks. **Tests:** four: in id order, two shuffles, reversed.
+- **Drones:** 10. **Plan:** `plan()[k]` is the pixel for pad cell *k*, counting from 0 at the left (pixels are in strictly increasing x). The pad's first column is given in the briefing and in the starter's comment. **Goal:** the smile, any drone in any pixel, held 10 ticks. **Tests:** four: in id order, two shuffles, reversed.
 - **Limits:** comm range 3 (unused).
 - **Solutions:**
-  - *Intended:* `local me = plan()[x - 2]`, read on the pad and kept; slide along the pad row to the pixel's column, then fly forward.
+  - *Intended:* `const [x0, y0] = pos(); const me = plan()[x0 - 3];` at the top of the script, so it is read on the pad and kept; slide along the pad row to the pixel's column, then fly forward.
   - *Naive failure:* `plan()[id()]`. It passes Test 1 and crashes in Test 2, where the shuffled drones cross on the pad row. Passing one tab and failing the next is the lesson about tests.
   - *Why the intended route is safe:* drones keep their left-to-right order and the pixels have distinct columns, so two drones sliding on row 0 never want the same cell, and a drone leaves row 0 the moment it reaches its column. Flying forward first and sliding second, as in 1-1, also works on this picture. (Both routes checked by simulation; the `plan()[id()]` decoy crashed on every shuffle but 11 of 2,000, and on the reversed pad.)
   - *Optimisation:* ticks are bounded by the farthest drone (8 or 9). Code size is the contest: computing the index without storing it, since rank never changes during the slide.
@@ -229,7 +229,7 @@ Summary:
 
 - **Client:** Harbourside Astronomical Society.
 - **Briefing draft:** The Society would like the Plough over the harbour for their anniversary, including Alcor, "which most people miss". Eight stars, eight drones. The quay is wet, so the crew sets the drones down wherever there is a dry patch. The pad is fourteen cells wide and which eight cells are used changes from test to test. The radios are good: every drone can hear every other.
-- **Lesson:** `neighbors()`. My place in line is one more than the number of drones to my left.
+- **Lesson:** `neighbors()`. My place in line, counting from 0, is the number of drones to my left.
 - **Newly introduced:** `neighbors()` and its `dx`. Step 2 continues: the tests now differ in which pad cells are occupied as well as in id order.
 
 ```
@@ -252,14 +252,14 @@ Summary:
 - **Limits:** comm range 16, the whole field. The briefing says so, which sets up 1-5.
 - **Solutions:**
   - *Intended:*
-    ```lua
-    local rank = 1
-    for _, n in ipairs(neighbors()) do
-      if n.dx < 0 then rank = rank + 1 end
-    end
-    local me = plan()[rank]      -- then: slide along the pad, then fly forward
+    ```js
+    let rank = 0;
+    for (const n of neighbors()) {
+      if (n.dx < 0) rank += 1;
+    }
+    const me = plan()[rank]; // then: slide along the pad, then fly forward
     ```
-  - *Naive failures:* 1-3's `plan()[x - 2]` either indexes a pixel that doesn't exist (a runtime error naming the line) or sends two drones' worth of gaps into the picture: a Plough with stars missing. `plan()[id()]` crosses on the pad row and crashes, as in 1-3.
+  - *Naive failures:* 1-3's `plan()[x0 - 3]` either indexes a pixel that doesn't exist (a runtime error naming the line) or sends two drones' worth of gaps into the picture: a Plough with stars missing. `plan()[id()]` crosses on the pad row and crashes, as in 1-3.
   - *Feasibility:* rank assignment was checked by simulation over 3,000 random pad layouts with no collision, for both routes (slide then forward, and forward then slide) and with the rank either stored once or recomputed every tick (the left-to-right order never changes in flight). Worst case 13 ticks to form.
   - *Optimisation:* code size by recomputing rank every tick and keeping no state at all. Energy by lighting on arrival. Ticks are near their bound already; the level is about the idea.
 - **Engine:** existing.
@@ -271,7 +271,7 @@ Summary:
 
 - **Client:** Tidewater Arts Festival.
 - **Briefing draft:** Tidewater wants a wave rolling the length of the seafront: twelve drones in a long line. To pay for the extra four, procurement bought cheaper radios. They reach two cells. A drone at one end of the pad has never heard of the drone at the other. Somebody will have to pass the word along.
-- **Lesson:** `broadcast()`. What I can't see, a neighbour can tell me. The leftmost drone says "one"; everyone else says one more than the drone on their left.
+- **Lesson:** `broadcast()`. What I can't see, a neighbour can tell me. The leftmost drone says 0; everyone else says one more than the drone on their left.
 - **Newly introduced:** `broadcast` and `neighbors()[i].data`; the first limit, **comm range** (2). One-tick latency is seen for the first time: the count ripples down the line one drone per tick, which is worth lighting up.
 
 ```
@@ -292,28 +292,29 @@ Summary:
 - **Limits:** comm range 2. Broadcast at defaults.
 - **Solutions:**
   - *Intended:*
-    ```lua
-    t, n = 0, nil
-    function step()
-      t = t + 1
-      if not n then
-        local left                               -- the nearest drone on my left
-        for _, o in ipairs(neighbors()) do
-          if o.dx < 0 and (not left or o.dx > left.dx) then left = o end
-        end
-        if not left then n = 1
-        elseif left.data.n then n = left.data.n + 1 end
-      end
-      broadcast("n", n)
-      if t <= #plan() then return end            -- let the count reach the far end
-      -- then as in 1-4: slide to plan()[n].x, fly forward, light up
-    end
+    ```js
+    let t = 0;
+    let rank = null;
+    function step() {
+      t += 1;
+      if (rank === null) {
+        let left = null; // the nearest drone on my left
+        for (const o of neighbors()) {
+          if (o.dx < 0 && (left === null || o.dx > left.dx)) left = o;
+        }
+        if (left === null) rank = 0;
+        else if (left.data.n !== undefined) rank = left.data.n + 1;
+      }
+      if (rank !== null) broadcast("n", rank);
+      if (t <= plan().length) return; // let the count reach the far end
+      // then as in 1-4: slide to plan()[rank].x, fly forward, light up
+    }
     ```
-    Drone *k* learns its number on tick *k*, so by tick 12 everyone knows and all leave together. Leaving together is what keeps the slide safe.
-  - *Naive failure 1:* 1-4's code. With range 2 nobody counts more than two drones on their left, so ranks come out 1, 2, 3, 3, 3 and so on, and a crowd converges on pixel 3. A crash, and the inspector shows nine drones that all believe they are third.
+    Number *k* is learnt on tick *k* + 1, so by tick 12 everyone knows and all leave together. Leaving together is what keeps the slide safe.
+  - *Naive failure 1:* 1-4's code. With range 2 nobody counts more than two drones on their left, so ranks come out 0, 1, 2, 2, 2 and so on, and a crowd converges on `plan()[2]`. A crash, and the inspector shows nine drones that all believe they are number 2.
   - *Naive failure 2:* "take any left neighbour's number and add one". With range 2 a drone often hears the drone two places left before the one next to it, and ends up one short. Two drones share a number. The fix (use the *nearest*) is the level's small second insight.
   - *Naive failure 3:* leave as soon as you know your number. The drone slides into a neighbour that is still waiting for its own number: a "blocked" crash.
-  - *Optimisation (ticks):* count from both ends at once. The rightmost drone knows it is number 12 because the plan has twelve pixels, so the ripple meets in the middle and the wait halves. Range 2 also lets a contiguous stretch pass the count two cells per tick. *Code size:* one counter, one loop. *Energy:* dark until parked.
+  - *Optimisation (ticks):* count from both ends at once. The rightmost drone knows it is number 11 because the plan has twelve pixels, so the ripple meets in the middle and the wait halves. Range 2 also lets a contiguous stretch pass the count two cells per tick. *Code size:* one counter, one loop. *Energy:* dark until parked.
 - **Engine:** existing (`comm.range = 2` is the engine's minimum).
 - **Difficulty 3.** Beginner 45 min, experienced 12 min.
 
@@ -324,7 +325,7 @@ Summary:
 - **Client:** Office of the Harbour Master.
 - **Briefing draft:** There is no show tonight. There was one this afternoon, then there was wind, and now eight of our drones are hovering over the west end of the harbour, wherever the gust left them. The Harbour Master wants them on the pier by curfew, lights off. From this job on, starting positions are not ours to choose: each test scatters the drones differently. Land them. Two drones on one cell of pier will be billed as one drone.
 - **Lesson:** reserve before you move. Announce the cell you want; if a neighbour with a lower id wants it too, wait. This is the symmetry-breaking level the design document asks for.
-- **Newly introduced:** **randomness step 3** (random positions inside a zone, always comm-connected); the time limit as a real constraint. `math.random` is mentioned in the API notes because some players will try random back-off.
+- **Newly introduced:** **randomness step 3** (random positions inside a zone, always comm-connected); the time limit as a real constraint. `random()` is mentioned in the API notes because some players will try random back-off.
 
 ```
  9 . . . . . . . . . . . . . . . .
@@ -340,36 +341,33 @@ Summary:
    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; _ = pier (row 0); drones start anywhere in x 0..7, y 2..8
 ```
 
-- **Drones:** 8. **Plan:** `{width = 16, height = 10}` only. **Goal:** every drone on row 0 (`inZone`), held 5 ticks, within **60 ticks** (the curfew). **Tests:** six scatters, chosen so that at least four contain a column with two or more drones and at least four crash the decoy below.
+- **Drones:** 8. **Plan:** `{width: 16, height: 10}` only. **Goal:** every drone on row 0 (`inZone`), held 5 ticks, within **60 ticks** (the curfew). **Tests:** six scatters, chosen so that at least four contain a column with two or more drones and at least four crash the decoy below.
 - **Limits:** comm range 3.
 - **The geometry that keeps it fair:** a drone flies back along its column. If its pier cell is taken it sidesteps east along row 1 until it finds a free one. The scatter zone is the west half and the pier is sixteen cells for eight drones, so going east always works, nobody ever needs to go west, and no two drones ever meet head-on. Without that, the level would be about deadlock, which is Act 2's subject.
 - **Solutions:**
   - *Intended (two-phase reservation on a shared clock):*
-    ```lua
-    t, want = 0, nil
-    function step()
-      t = t + 1
-      local x, y = pos()
-      if y == 0 then return end                      -- landed
-      local nb = neighbors()
-      local function taken(cx, cy)
-        for _, n in ipairs(nb) do
-          if x + n.dx == cx and y + n.dy == cy then return true end
-        end
-      end
-      if t % 2 == 1 then                             -- odd tick: say it
-        want = nil
-        if not taken(x, y - 1) then want = {x = x, y = y - 1}
-        elseif y == 1 and not taken(x + 1, y) then want = {x = x + 1, y = y} end
-        broadcast("want", want)
-      elseif want then                               -- even tick: do it, unless outranked
-        for _, n in ipairs(nb) do
-          local w = n.data.want
-          if w and w.x == want.x and w.y == want.y and n.id < id() then return end
-        end
-        move(want.x - x, want.y - y)
-      end
-    end
+    ```js
+    let t = 0;
+    let want = null;
+    function step() {
+      t += 1;
+      const [x, y] = pos();
+      if (y === 0) return; // landed
+      const nb = neighbors();
+      const taken = (cx, cy) => nb.some((n) => x + n.dx === cx && y + n.dy === cy);
+      if (t % 2 === 1) { // odd tick: say it
+        want = null;
+        if (!taken(x, y - 1)) want = {x: x, y: y - 1};
+        else if (y === 1 && !taken(x + 1, y)) want = {x: x + 1, y: y};
+        broadcast("want", want);
+      } else if (want !== null) { // even tick: do it, unless outranked
+        for (const n of nb) {
+          const w = n.data.want;
+          if (w && w.x === want.x && w.y === want.y && n.id < id()) return;
+        }
+        move(want.x - x, want.y - y);
+      }
+    }
     ```
     Checked by simulation on 2,000 random scatters: no collisions, worst case 42 ticks.
   - *Naive failure 1:* "move down if the cell is free, else sidestep" with no reservation. A drone coming down a column and a drone sidestepping along row 1 both see the same empty cell and both take it. In simulation this crashed on about a quarter of scatters, so the tests must be picked from that quarter.
@@ -398,37 +396,43 @@ Summary:
  2 . . . . 2 . . . . . 2 . . . . .
  1 . . . 1 . . . . . . . 1 . . . .
  0 . . . d d d d d d d d d . . . .
-   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; the 9-drone test. A digit is the drone's height
-                                        and its palette index: min(place from left, place from right)
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5      16 x 10; the 9-drone test. A digit is the drone's height,
+                                        one more than its palette index min(place from left, place from right),
+                                        places counting from 0
 ```
 
-- **Drones:** 7 to 13, contiguous on the pad. **Plan:** `plan().palette[h]`, the colour for height *h*; no pixels, no count. **Goal:** the mountain for that test's drone count, held 10 ticks (an even count gives a twin peak). **Tests:** five: 9, 7, 12, 13 and 8 drones, shuffled ids.
+- **Drones:** 7 to 13, contiguous on the pad. **Plan:** `plan().palette[h]`, the colour for height *h* + 1; no pixels, no count. **Goal:** the mountain for that test's drone count, held 10 ticks (an even count gives a twin peak). **Tests:** five: 9, 7, 12, 13 and 8 drones, shuffled ids.
 - **Limits:** comm range 2; broadcast 1 key, 3 bytes.
 - **Solutions:**
-  - *Intended:* each drone learns `l` (its place from the left, as in 1-5) and `r` (the same from the right), broadcasts `l * 16 + r` with 0 for "not known yet", and once it has both flies forward `min(l, r)` cells and shows `palette[min(l, r)]`. Each drone only ever moves forward in its own column, so there is nothing to collide with.
-    ```lua
-    function step()
-      local x, y = pos()
-      first = first == nil and true or false
-      for _, n in ipairs(neighbors()) do
-        local v = n.data.v or 0
-        if n.dx == -1 then seenL = true; if v >= 16 then l = l or v // 16 + 1 end end
-        if n.dx ==  1 then seenR = true; if v % 16 > 0 then r = r or v % 16 + 1 end end
-      end
-      if first then                                  -- ends are decided on the pad, once
-        if not seenL then l = 1 end
-        if not seenR then r = 1 end
-      end
-      broadcast("v", (l or 0) * 16 + (r or 0))
-      if l and r then
-        local h = math.min(l, r)
-        local c = plan().palette[h]
-        if y < h then move(0, 1) else light(c.r, c.g, c.b) end
-      end
-    end
+  - *Intended:* each drone learns `l` (its place from the left, counting from 0, as in 1-5) and `r` (the same from the right), broadcasts `(l + 1) * 16 + (r + 1)` with 0 for "not known yet", and once it has both flies forward `min(l, r) + 1` cells and shows `palette[min(l, r)]`. Each drone only ever moves forward in its own column, so there is nothing to collide with.
+    ```js
+    let first = true;
+    let l = null; // my place from the left end, counting from 0
+    let r = null; // and from the right end
+    function step() {
+      const [x, y] = pos();
+      let seenL = false;
+      let seenR = false;
+      for (const n of neighbors()) {
+        const v = n.data.v ?? 0; // (l + 1) * 16 + (r + 1); 0: not known yet
+        if (n.dx === -1) { seenL = true; if (v >= 16 && l === null) l = Math.floor(v / 16); }
+        if (n.dx === 1) { seenR = true; if (v % 16 > 0 && r === null) r = v % 16; }
+      }
+      if (first) { // ends are decided on the pad, once
+        if (!seenL) l = 0;
+        if (!seenR) r = 0;
+        first = false;
+      }
+      broadcast("v", (l === null ? 0 : (l + 1) * 16) + (r === null ? 0 : r + 1));
+      if (l !== null && r !== null) {
+        const h = Math.min(l, r);
+        const c = plan().palette[h];
+        if (y <= h) move(0, 1); else light(c.r, c.g, c.b);
+      }
+    }
     ```
-    The values must be latched (`l = l or ...`): once neighbours climb they drift out of range, and a drone that re-derived "nobody on my left" in mid-air would decide it was the end of the line. A drone always hears a neighbour's value the tick after that neighbour learns it, before the neighbour can be more than one cell away.
-  - *Naive failure 1:* `broadcast("l", l)` and `broadcast("r", r)`: the second key is refused ("too many broadcast keys this tick"), a runtime error with a clear message. Likewise `broadcast("v", {l, r})`: too many bytes.
+    The values must be latched (set only while still `null`): once neighbours climb they drift out of range, and a drone that re-derived "nobody on my left" in mid-air would decide it was the end of the line. A drone always hears a neighbour's value the tick after that neighbour learns it, before the neighbour can be more than one cell away.
+  - *Naive failure 1:* `broadcast("l", l)` and `broadcast("r", r)`: the second key is refused ("too many broadcast keys this tick"), a runtime error with a clear message. Likewise `broadcast("v", [l, r])`: too many bytes.
   - *Naive failure 2:* count from the left only and assume the total. It passes the test whose count was assumed and builds a lopsided mountain in the others.
   - *Optimisation (ticks):* the facts have to cross the whole line, so ticks are about N plus the climb; using the drone two cells away halves the crossing. *Code size:* one helper used for both directions; or alternate `l` and `r` by tick parity instead of packing (fewer tokens, twice the ticks). A nice tension between two histograms. *Energy:* all moves are forced; light late.
 - **Engine:** broadcast limits exist (`maxKeys`, `maxValueBytes`). **NEW: per-test overrides** of `droneCount` and `goal` (today a test can only replace `spawn` and `seed`).
@@ -463,7 +467,7 @@ Summary:
 - **Limits:** comm range 3; time limit 240.
 - **Solutions:**
   - *Intended (the shipped reference):* each drone keeps a streak, the number of ticks it has been in place, capped at one more than the lowest streak any neighbour reports; a neighbour on an earlier frame or with no data counts as zero. A streak of *k* then means everyone within *k* hops has been in place for a while. When the streak passes hold + drone count + 2, the frame has been held everywhere and the drone advances. A neighbour already on a later frame counts as done, which pulls stragglers along.
-  - *Naive failure 1:* a fixed timer. With staggered boots the drones' clocks disagree, the early ones leave the wave before the late ones arrive, and frame 1 is never held: half a wave next to half a valley. Stretching the timer to cover a 90-tick boot runs past tick 240.
+  - *Naive failure 1:* a fixed timer. With staggered boots the drones' clocks disagree, the early ones leave the wave before the late ones arrive, and the first frame is never held: half a wave next to half a valley. Stretching the timer to cover a 90-tick boot runs past tick 240.
   - *Naive failure 2:* "advance when all the neighbours I can see are in place". Drones at the left end agree among themselves and move on while a drone six hops away is still asleep. Locally consistent, globally wrong, and visibly so.
   - *Optimisation (ticks):* the reference waits a conservative hold + N + 2 after readiness. Tighter: carry an explicit "ready since tick..." wavefront and leave at the first provably safe tick, which needs a synchronised clock (take the maximum of your neighbours' clocks: clock sync as its own small discovery). *Code size:* the streak rule is compact, and the reference has slack in it. *Energy:* stay dark while travelling; frames 2 and 3 are short hops if each drone keeps its column.
 - **Engine:** **NEW staggered boot** (per-test boot tick per drone, by pad cell or by id). Sequence goals exist.
@@ -496,30 +500,32 @@ Summary:
 - **Limits:** comm range 3.
 - **Solutions:**
   - *Intended (close ranks along a chain):* every drone holds a slot in the chain and broadcasts its slot number as a heartbeat. If nobody in range is broadcasting the next slot, the next slot is free (its owner died or moved up), so take it. A hole travels left one drone at a time until a spare steps in from the bay.
-    ```lua
-    t, slot = 0, nil
-    function step()
-      t = t + 1
-      local x, y = pos()
-      slot = slot or x - 1                           -- pad column 2 is chain slot 1
-      local c = plan().chain[slot]
-      if t > 2 and x == c.x and y == c.y and plan().chain[slot + 1] then
-        local claimed = false
-        for _, n in ipairs(neighbors()) do
-          if n.data.slot == slot + 1 then claimed = true end
-        end
-        if not claimed then slot = slot + 1; c = plan().chain[slot] end
-      end
-      broadcast("slot", slot)
-      if x == c.x and y == c.y then
-        light(c.r, c.g, c.b)                         -- bays have a black colour
-      else
-        light(0, 0, 0)                               -- own column first, then one step across
-        if x ~= c.x and y ~= c.y then move(0, c.y > y and 1 or -1)
-        elseif x ~= c.x then move(c.x > x and 1 or -1, 0)
-        else move(0, c.y > y and 1 or -1) end
-      end
-    end
+    ```js
+    let t = 0;
+    let slot = null;
+    function step() {
+      t += 1;
+      const [x, y] = pos();
+      const chain = plan().chain;
+      if (slot === null) slot = x - 2; // pad column 2 is chain slot 0
+      let c = chain[slot];
+      if (t > 2 && x === c.x && y === c.y && slot + 1 < chain.length) {
+        const claimed = neighbors().some((n) => n.data.slot === slot + 1);
+        if (!claimed) {
+          slot += 1;
+          c = chain[slot];
+        }
+      }
+      broadcast("slot", slot);
+      if (x === c.x && y === c.y) {
+        light(c.r, c.g, c.b); // bays have a black colour
+      } else {
+        light(0, 0, 0); // own column first, then one step across
+        if (x !== c.x && y !== c.y) move(0, c.y > y ? 1 : -1);
+        else if (x !== c.x) move(c.x > x ? 1 : -1, 0);
+        else move(0, c.y > y ? 1 : -1);
+      }
+    }
     ```
     Checked by simulation over 3,000 random failure patterns (including failed spares): always completes, no collisions, worst case 66 ticks. Consecutive chain cells are at most 3 apart, so the heartbeat of the next slot is always in range, including while its owner is in transit.
   - *Naive failure 1:* ignore failures. The arch has a hole, the second photograph never happens, and the run times out with the checkpoint display stuck at 1 of 3.
@@ -561,7 +567,7 @@ Summary:
   - *Intended:*
     1. **Gossip (ticks 1 to 13).** Each drone broadcasts a roster: for every id it has heard of, that drone's starting cell packed as `x + 16 * y`. It merges in every neighbour's roster each tick. The swarm is connected and has at most 12 members, so after 12 ticks every roster is complete and identical. The drones know there are 12 of them because the picture has 12 pixels.
     2. **Compute.** Sort the roster by starting row, front row first, then by x: that is the launch order. Sort the pixels farthest first, then by x. The *k*-th drone takes the *k*-th pixel. Every drone runs this on the same data and gets the same answer.
-    3. **Fly, in turn.** Drone *k* leaves at tick `13 + (k - 1) * GAP`: forward to travel row 3, along it to the pixel's column, forward into the pixel.
+    3. **Fly, in turn.** The *k*-th drone, counting from 0, leaves at tick `13 + k * GAP`: forward to travel row 3, along it to the pixel's column, forward into the pixel.
     This is safe by construction: front-row drones leave first, so the column above a waiting drone is already clear; far pixels fill first, so the column below a pixel is clear when its drone arrives; and with a `GAP` of about 20, one drone is in the air at a time. Around 250 ticks.
   - *Naive failure 1:* 1-4's rank ("count the drones to my left"). At range 3 in a heap, different drones see different crowds, two of them compute the same rank and they meet at the same pixel.
   - *Naive failure 2:* "fly to the nearest empty pixel" with 1-6's reservation. It is collision-free but two drones can end up waiting for each other around a filled pixel, or one arrives at a ring that has closed around its target. The picture finishes with one hole and one drone circling. (This one should be confirmed in the real engine before it is promised in a hint.)
@@ -736,7 +742,7 @@ Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` co
 
 ### 4.2 How the enemy works
 
-- The enemy is a **program group like any other**, running Lua written by us against the same API, under the same limits (comm range, latency, CPU), in the same deterministic tick. Enemy robots run after the player's in id order; since moves resolve simultaneously, that gives no advantage.
+- The enemy is a **program group like any other**, running JavaScript written by us against the same API, under the same limits (comm range, latency, CPU), in the same deterministic tick. Enemy robots run after the player's in id order; since moves resolve simultaneously, that gives no advantage.
 - Guards are small state machines: **patrol** (waypoints from their own `plan()`), **investigate** (go to the last cell where something was seen or heard), **chase** (step towards a visible intruder and tag it), **return**. They report sightings to each other over their own radio, at their own comm range, so a guard out of range of its friends is a guard nobody will come to help.
 - **The player can read the enemy's code** from 3-2 onwards, in a read-only "captured firmware" tab. The puzzles are about exploiting a known, deterministic program: its blind arc, its timer, its tie-break. This is the same skill 1-6 planted ("you can predict a robot that runs code you can read").
 - Tests vary the enemy's starting phase, waypoints and, in the finale, its whole script.
@@ -842,9 +848,9 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 
 | # | Feature | First needed | Spec | Size |
 |---|---|---|---|---|
-| 1 | ~~Decoy solutions in content tests~~ **Done (2026-12-15)** | all | Decoys live at `src/levels/decoys/<levelId>/<name>.lua` (first line `-- decoy: <reason>`); `test/levels/decoys.test.ts` asserts the reference passes every test and each decoy fails at least one, and a `crash-` decoy ends the run (collision, error or memory) on at least one. Every level needs a decoy. Test-only; nothing is bundled. | S |
+| 1 | ~~Decoy solutions in content tests~~ **Done (2026-12-15)** | all | Decoys live at `src/levels/decoys/<levelId>/<name>.js` (first line `// decoy: <reason>`); `test/levels/decoys.test.ts` asserts the reference passes every test and each decoy fails at least one, and a `crash-` decoy ends the run (collision, error or memory) on at least one. Every level needs a decoy. Test-only; nothing is bundled. | S |
 | 2 | ~~Errors end the run~~ **Done (2026-12-15)** | 1-4 | A runtime error or memory death ends the run as a crash (reason `error` or `memory`) with the crash toast naming the drone and line; `onError` defaults to `"end"`. Level-caused deaths have a hook (`DeathCause`), not built. The decoys in 1-4 and 1-7 rely on it. | S |
-| 3 | ~~Assigned picture cells~~ **Done (2026-12-15)** | 1-2 | Optional `drone: id` on a picture cell; the cell counts only when that drone fills it. Each drone id has a fixed toy animal, shown on the drone and on its assigned tile (the ghost); goal progress says "(6, 6) wants the duck (drone 1)". | S |
+| 3 | ~~Assigned picture cells~~ **Done (2026-12-15)** | 1-2 | Optional `drone: id` on a picture cell; the cell counts only when that drone fills it. Each drone id has a fixed toy animal, shown on the drone and on its assigned tile (the ghost); goal progress says "(6, 6) wants the duck (drone 0)". | S |
 | 4 | Per-test overrides | 1-7 | A test may replace `droneCount`, `goal` and `plan` as well as `spawn` and `seed`. Validation runs per test. | S |
 | 5 | Staggered boot | 1-8 | Per-test `boot: [tick per drone]` (by id or by spawn cell). Before its boot tick a drone doesn't run `init()` or `step()`, is dark, occupies its cell, and is listed in `neighbors()` with empty `data` and `booting = true`. The inspector shows "boots at tick N". | S-M |
 | 6 | Level-caused failures | 1-9 | Per-test schedule of deaths: at a tick, or a delay after a checkpoint; victims by id, by cell, or "n random lit drones" from the test seed. A flying victim vanishes. The run continues, and the timeline marks the event. | M |
@@ -873,7 +879,7 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 |---|---|---|---|---|
 | 20 | 8-way moves | 3-1 | Diagonal moves; two diagonals crossing in the middle of a 2 x 2 block is a crash; cutting a wall corner is a crash. The engine rejects `"8way"` today. | M |
 | 21 | Facing, cones, line of sight | 3-1 | As specified in 4.1. Includes shadow cells, the three visibility tiers, robots in `sense()`, and the cone overlay. | L |
-| 22 | Enemy program group | 3-2 | Level-supplied Lua for a second team; teams in `neighbors()` and `sense()`; `tag()`; a read-only source tab. Builds on 17. | M |
+| 22 | Enemy program group | 3-2 | Level-supplied JS for a second team; teams in `neighbors()` and `sense()`; `tag()`; a read-only source tab. Builds on 17. | M |
 | 23 | Flags | 3-2 | Pick up by entering the cell, carried, dropped where the carrier dies, scored on reaching home. | S |
 | 24 | Listening posts and light signals | 3-3 | A broadcast inside a post's range creates a sighting for the enemy team. `sense()` reports friendly LEDs. | S |
 | 25 | Player placement | 3-4 | `player_placed` spawn mode: zones, a placement step in the UI before the run, placements stored with the solution, robots used as a score. | M |
