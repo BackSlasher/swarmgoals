@@ -49,6 +49,15 @@ test("auto-switch: selecting a drone and hitting a breakpoint bring the Drone ta
   await page.waitForFunction(() => window.swarm.state.runState === "break");
   await expect.poll(() => selected(page)).toBe("inspector");
   await expect(page.locator("#inspector")).toContainText("Call stack and locals");
+  // the debug strip under the editor carries the one pause readout and the stepping buttons
+  const p = await page.evaluate(() => window.swarm.state.pause);
+  await expect(page.locator("#debugBar")).toHaveClass(/debugging/);
+  await expect(page.locator("#debugLocation")).toHaveText(`line ${p.line} · drone #${p.droneId}`);
+  await expect(page.locator("#debugBar #dbgOver")).toBeEnabled();
+  await expect(page.locator("#controls .dbg")).toHaveCount(0);
+  await expect(page.locator("#status")).toContainText("paused");
+  await page.locator("#dbgContinue").click();
+  await page.waitForFunction((prev) => window.swarm.state.pause && window.swarm.state.pause.droneId !== prev, p.droneId);
   // the dock did not take the focus
   expect(await page.evaluate(() => document.activeElement?.closest("#dock") !== null)).toBe(false);
 });

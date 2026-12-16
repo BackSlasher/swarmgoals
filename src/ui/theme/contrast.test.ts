@@ -58,6 +58,9 @@ export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: n
     check(u.accent2, "ui.accent2", composite(page, u.panel, hexA(u[tone], 0.08), hexA(u.accent2, 0.14)), `drone link on the ${tone} card`);
   }
   check(u.warning, "ui.warning", planBlock, "live outcome card");
+  // The debug strip under the editor (app.css #debugBar): the well, tinted with warning at 9% while paused.
+  const strip = composite(u.well, hexA(u.warning, 0.09));
+  for (const k of ["text", "warning"] as const) check(u[k], `ui.${k}`, strip, "debug strip (paused)");
   // Dock tabs: the selected tab is glass-hi (text at 13%) on the panel, with text only.
   check(u.text, "ui.text", composite(page, u.panel, hexA(u.text, 0.13)), "selected dock tab");
   for (const k of ["accent", "accent2", "accent3", "accentEnd", "success", "danger", "warning", "text"] as const) check(u.onAccent, "ui.onAccent", composite(u[k]), `ui.${k}`);

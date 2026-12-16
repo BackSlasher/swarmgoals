@@ -10,7 +10,6 @@
 // crash and goal / actions / rendering / layout / keyboard / start-up.
 
 import { buildBadge } from "./ui/buildInfo";
-import { describeCheckpoints } from "./engine/goals";
 import { DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
@@ -21,11 +20,10 @@ import { CodeStore } from "./ui/codeStore";
 import { crashSummary, isCodeDeath, primaryCrash, renderCrashReport } from "./ui/crashReport";
 import { type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
-import { describeOutcome } from "./ui/inspector";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel, solvedBody } from "./ui/levelpanel";
 import { ResultsPanel } from "./ui/resultsPanel";
-import { chipLabel } from "./ui/resultsModel";
+import { chipLabel, goalPill, goalProgress } from "./ui/resultsModel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
 import { padFromSpawn } from "./ui/scene3d/timeline";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
@@ -68,7 +66,6 @@ const scriptNote = $<HTMLSpanElement>("scriptNote");
 const debugLocation = $<HTMLSpanElement>("debugLocation");
 const scrub = $<HTMLInputElement>("scrub");
 const timelineLabel = $<HTMLSpanElement>("timelineLabel");
-const controlsEl = $<HTMLDivElement>("controls");
 const modeSwitch = $<HTMLButtonElement>("modeSwitch");
 
 for (const p of MOCK_PROGRAM_NAMES) programSel.add(new Option(p, p));
@@ -208,9 +205,8 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
   state.tps = m.ticksPerSecond;
   state.hash = m.hash;
   state.maxTick = Math.max(state.maxTick, m.snapshot.tick);
-  const o = describeOutcome(m.snapshot);
-  if (o) state.message = o;
-  else if (state.message && state.message.cls !== "crash") state.message = null;
+  // Outcomes show as the state pill and in Results; other notes ("rewinding...") last until the next snapshot.
+  if (state.message && state.message.cls !== "crash") state.message = null;
   if (m.state !== "break" && state.pause) {
     state.pause = null;
     editor.setCurrentLine(null);
@@ -282,6 +278,7 @@ const editor = new CodeEditor({
   onBreakpointsChange: (lines) => {
     if (!settingCode) codes.saveBreakpoints(codeTarget().bpKey, lines);
     send({ type: "setBreakpoints", lines });
+    queueMicrotask(renderDebugUi); // the debug strip counts them (after `editor` exists)
   },
 });
 
@@ -820,57 +817,64 @@ function updateLastLine(): void {
   editor.setLastLine(ok ? (d.lastEnd?.line ?? null) : null);
 }
 
+/** The top bar's three pills: tick, run state (or the outcome), goal progress. Details are in the Results tab. */
 function renderStatus(): void {
   const parts: HTMLElement[] = [];
   const span = (text: string, cls = "", title = "") =>
     Object.assign(document.createElement("span"), { textContent: text, className: title ? `${cls} has-tip`.trim() : cls, title });
   const s = state.snap;
   if (s) {
-    if (puzzle()) parts.push(span(testTitle(currentTests()[testIndex]!), "test-name"));
-    parts.push(span(`tick ${s.tick}${puzzle() ? `/${puzzle()!.config.maxTicks}` : ""}`, "", puzzle() ? "Simulation ticks so far / the level's time limit. Every drone runs step() once per tick." : "Simulation ticks so far. Every drone runs step() once per tick."), span(state.runState === "break" ? "PAUSED AT LINE" : state.runState, `state-${state.runState}`));
-    if (s.goal.defined) {
-      const g = s.goal;
-      const cpTip =
-        g.checkpoints > 1
-          ? `Checkpoints: this goal is a sequence of ${g.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
-          : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
-      parts.push(span(g.checkpoints > 1 ? `${g.label ? `${g.label}: ` : ""}${describeCheckpoints(g)}` : `checkpoint ${g.checkpoint}/${g.checkpoints}`, g.checkpoint >= g.checkpoints ? "good" : "", cpTip));
-      if (g.targets && g.filled !== undefined && g.checkpoint < g.checkpoints) {
-        const assigned = g.targets.some((c) => c.drone !== undefined);
-        parts.push(
-          span(
-            `pixels ${g.filled}/${g.targets.length}`,
-            "",
-            assigned
-              ? "Pixels of the picture filled by their own drone (its mascot is on the tile) showing the right colour. A drone on someone else's pixel doesn't count."
-              : "Pixels of the picture filled by a drone showing the right colour.",
-          ),
-        );
-      }
-      if (g.checkpoint < g.checkpoints)
-        parts.push(
-          span(
-            `hold ${g.heldFor}/${g.holdTicks}`,
-            g.met ? "warn" : "",
-            `Hold: how many ticks in a row the current goal has been met / how many it must stay met. If it breaks, the count restarts at 0.`,
-          ),
-        );
+    const l = puzzle();
+    parts.push(span(`tick ${s.tick}${l ? `/${l.config.maxTicks}` : ""}`, "", l ? "Simulation ticks so far / the level's time limit. Every drone runs step() once per tick." : "Simulation ticks so far. Every drone runs step() once per tick."));
+    const o = s.outcome;
+    const goal = goalPill(s.goal);
+    if (state.loadError) parts.push(span("code error", "crash", "The code failed to load: see Results"));
+    else if (o?.kind === "crash") parts.push(span("crashed", "crash", `Crash at tick ${o.tick}: see Results`));
+    else if (o?.kind === "timeout") parts.push(span("time limit", "warn", `Time limit reached at tick ${o.tick}`));
+    else if (!(o?.kind === "goal" && goal?.done)) {
+      const st = state.runState === "break" ? "paused" : state.runState;
+      parts.push(span(st, `state-${state.runState}`, state.runState === "break" && state.pause ? `Paused at line ${state.pause.line}, drone #${state.pause.droneId}` : ""));
+    }
+    if (goal) {
+      const assigned = s.goal.targets?.some((c) => c.drone !== undefined);
+      const tip = goal.done
+        ? o?.kind === "goal" ? `Goal reached at tick ${o.tick}` : "Goal reached"
+        : goal.text.startsWith("pixels")
+          ? assigned
+            ? "Pixels of the picture filled by their own drone (its mascot is on the tile) showing the right colour. A drone on someone else's pixel doesn't count."
+            : "Pixels of the picture filled by a drone showing the right colour."
+          : s.goal.checkpoints > 1
+            ? `Checkpoints: this goal is a sequence of ${s.goal.checkpoints} pictures (keyframes). Each must be formed and held, in order; this shows how many are done.`
+            : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
+      parts.push(span(goal.text, goal.done ? "good" : "", `${tip}${goal.done ? "" : `\n${goalProgress(s.goal)}`}`));
     }
     if (DEV) parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`, "dev-hash"));
   }
-  if (state.message && state.message.cls !== "crash") parts.push(span(state.message.text, state.message.cls));
-  else if (state.message && !state.crashKey) parts.push(span(state.message.text, state.message.cls));
+  // Transient messages (rewinding..., worker errors); outcomes and load errors are in the pills above.
+  if (state.message && !state.loadError) parts.push(span(state.message.text, state.message.cls));
   statusEl.replaceChildren(...parts);
 }
 
+const PAUSE_ICON = '<svg class="pz" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1" width="2.6" height="8" rx=".8" fill="currentColor"/><rect x="5.9" y="1" width="2.6" height="8" rx=".8" fill="currentColor"/></svg>';
+
+/** The debug strip under the editor (the one "where am I paused" readout) and the run buttons' enabled state. */
 function renderDebugUi(): void {
   const p = state.pause;
-  debugLocation.textContent = p ? `⏸ tick ${p.tick} · #${p.droneId} · line ${p.line} · ${p.reason}` : "";
-  controlsEl.classList.toggle("debugging", !!p);
+  const bar = $("debugBar");
+  bar.classList.toggle("debugging", !!p);
+  if (p) {
+    debugLocation.innerHTML = `${PAUSE_ICON}<b>line ${p.line}</b> · drone #${p.droneId}`;
+    debugLocation.title = `Paused in tick ${p.tick}, drone #${p.droneId}, at line ${p.line} (${p.reason})`;
+  } else {
+    const n = editor.breakpoints.length;
+    debugLocation.textContent = n ? `${n} breakpoint${n === 1 ? "" : "s"} · F9 or gutter click toggles` : "F9 or gutter click: breakpoint";
+    debugLocation.title = "Set a breakpoint: click the gutter left of a line number, or press F9 on the line. A run pauses there.";
+  }
   const ended = state.runState === "ended";
   const mock = runtimeKind() === "mock";
   for (const id of ["dbgInto", "dbgOver", "dbgOut"]) $<HTMLButtonElement>(id).disabled = ended || mock;
   $<HTMLButtonElement>("dbgContinue").disabled = ended;
+  $<HTMLButtonElement>("clearBps").disabled = editor.breakpoints.length === 0;
   $<HTMLButtonElement>("run").disabled = state.runState === "running" || ended;
   $<HTMLButtonElement>("pause").disabled = state.runState !== "running";
   $<HTMLButtonElement>("step").disabled = ended;
