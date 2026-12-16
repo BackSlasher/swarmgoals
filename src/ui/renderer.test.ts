@@ -7,6 +7,7 @@ import { MockLuaRuntime } from "../engine/mockvm";
 import type { Cell, LevelConfig } from "../engine/types";
 import { World } from "../engine/world";
 import { cellAt, GridRenderer, rowTop, type GridLayout } from "./renderer";
+import { commRangeRect } from "./rendererApi";
 
 const layout: GridLayout = { cell: 10, ox: 100, oy: 50, width: 8, height: 6 };
 
@@ -32,6 +33,28 @@ describe("y-up mapping", () => {
     expect(cellAt(105, 49, layout)).toBeNull(); // above the far row
     expect(cellAt(105, 110, layout)).toBeNull(); // below the pad row
     expect(cellAt(180, 60, layout)).toBeNull();
+  });
+});
+
+describe("comm range square", () => {
+  it("is the (2r+1) x (2r+1) block around the drone when it fits", () => {
+    expect(commRangeRect(5, 5, 3, 20, 20)).toEqual({ x0: 2, y0: 2, x1: 8, y1: 8 });
+  });
+
+  it("is clipped to the field at its edges and corners", () => {
+    expect(commRangeRect(0, 0, 3, 20, 10)).toEqual({ x0: 0, y0: 0, x1: 3, y1: 3 });
+    expect(commRangeRect(19, 9, 3, 20, 10)).toEqual({ x0: 16, y0: 6, x1: 19, y1: 9 });
+    expect(commRangeRect(4, 1, 16, 8, 6)).toEqual({ x0: 0, y0: 0, x1: 7, y1: 5 }); // wider than the map
+  });
+
+  it("follows a gliding drone (fractional cells)", () => {
+    expect(commRangeRect(4.5, 2.25, 2, 20, 20)).toEqual({ x0: 2.5, y0: 0.25, x1: 6.5, y1: 4.25 });
+  });
+
+  it("is null when nothing of it is on the field, or without a range", () => {
+    expect(commRangeRect(-5, 0, 2, 10, 10)).toBeNull();
+    expect(commRangeRect(3, 3, Number.NaN, 10, 10)).toBeNull();
+    expect(commRangeRect(3, 3, undefined as unknown as number, 10, 10)).toBeNull();
   });
 });
 
@@ -92,5 +115,35 @@ describe("GridRenderer hit-testing", () => {
     expect(rowTop(0, l)).toBe(l.oy + (l.height - 1) * l.cell);
     // an empty cell selects nothing
     expect(r.droneAt(...centre({ x: 4, y: 4 }))).toBeNull();
+  });
+
+  it("draws the comm range square for the selected drone only, and drops it on deselect", () => {
+    const cells: Cell[] = [{ x: 1, y: 0 }, { x: 5, y: 4 }];
+    const level: LevelConfig = {
+      width: 8,
+      height: 6,
+      droneCount: cells.length,
+      spawn: { mode: "fixed", cells },
+      comm: { range: 2, latency: 1 },
+      moveMode: "4way",
+      vm: DEFAULT_VM_LIMITS,
+      onError: "skip",
+      maxTicks: 100,
+    };
+    const runtime = new MockLuaRuntime({ idle: { step: () => {} } });
+    const world = new World({ level, seed: 1, runtime, source: "mock:idle" });
+    const r = new GridRenderer(fakeCanvas(400, 300).canvas);
+    r.push(world.snapshot(), 0, 1);
+    r.draw(10);
+    expect(r.drawnCommRange).toBeNull();
+    r.selected = 1;
+    r.draw(20);
+    expect(r.drawnCommRange).toEqual({ x0: 0, y0: 0, x1: 3, y1: 2 });
+    r.selected = 2;
+    r.draw(30);
+    expect(r.drawnCommRange).toEqual({ x0: 3, y0: 2, x1: 7, y1: 5 });
+    r.selected = null;
+    r.draw(40);
+    expect(r.drawnCommRange).toBeNull();
   });
 });

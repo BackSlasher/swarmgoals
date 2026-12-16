@@ -837,6 +837,7 @@ export class World implements HostBridge {
       drones,
       links,
       linksTruncated: truncated,
+      commRange: r,
       crash: this.outcome?.kind === "crash" ? this.outcome.crashes : null,
       outcome: this.outcome,
       goal: this.goalState(),

@@ -31,7 +31,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Cell, DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { ATLAS_COLS, ATLAS_ROWS, animalIndex, animalsOverride, showAnimals } from "../animals";
-import type { Highlight, Renderer } from "../rendererApi";
+import { type CellRect, commRangeRect, type Highlight, type Renderer } from "../rendererApi";
 import {
   basisFromMatrix,
   type CameraBasis,
@@ -59,6 +59,7 @@ import {
   groundMaterial,
   iconMaterial,
   radialMaterial,
+  rangeMaterial,
   rimGlowMaterial,
   setVec,
   slabMaterial,
@@ -130,6 +131,11 @@ export class SceneRenderer implements Renderer {
   private readonly scenery = new Scenery();
   private readonly solvedMat: ReturnType<typeof decalMaterial>;
   private readonly solved: Mesh;
+  /** The selected drone's comm range: one flat square on the floor, under the tiles. */
+  private readonly rangeMat = rangeMaterial();
+  private readonly range: Mesh;
+  /** The comm range square as last laid (cells), or null when hidden; read by tests. */
+  drawnCommRange: CellRect | null = null;
 
   // instanced layers
   private readonly tiles: InstancePool;
@@ -205,6 +211,10 @@ export class SceneRenderer implements Renderer {
     this.solved.renderOrder = 2;
     this.solved.visible = false;
     this.world.add(this.solved);
+    this.range = new Mesh(flat(), this.rangeMat);
+    this.range.renderOrder = 1.5; // over the field, under the tiles, pad and crash cells
+    this.range.visible = false;
+    this.world.add(this.range);
     this.shadows = new InstancePool(this.world, flat(), radialMaterial(NormalBlending), { aColor: 4, aRing: 4 }, 64, 3);
     this.pools = new InstancePool(this.world, flat(), radialMaterial(AdditiveBlending), { aColor: 4, aRing: 4 }, 64, 4);
     this.markers = new InstancePool(this.world, flat(), radialMaterial(AdditiveBlending), { aColor: 4, aRing: 4 }, 64, 5);
@@ -414,6 +424,7 @@ export class SceneRenderer implements Renderer {
     setVec(this.groundMat.uniforms.uGround!, p.ground);
     setVec(this.groundMat.uniforms.uHorizon!, p.skyMid);
     setVec(this.solvedMat.uniforms.uColor!, p.solved);
+    setVec(this.rangeMat.uniforms.uColor!, p.commRange);
     (this.links.material as LineBasicMaterial).color.setRGB(...rgb01(p.link));
     this.gl.setClearColor(p.background, 1);
   }
@@ -814,9 +825,26 @@ export class SceneRenderer implements Renderer {
     }
     for (const pool of [B, R, Hh, P, S]) pool.end();
     this.picks = picks;
+    this.buildRange(s, now);
     this.buildAnimals(s, where);
     this.buildMarkers(s, where, now, crashT);
     this.buildLinks(s, where);
+  }
+
+  /** The selected (live) drone's comm range square, following its glide. */
+  private buildRange(s: WorldSnapshot, now: number): void {
+    const d = this._selected === null ? undefined : s.drones.find((q) => q.id === this._selected);
+    const q = d?.alive ? this.tl.pos(d, now) : null;
+    const r = q ? commRangeRect(q.x, q.y, s.commRange, s.width, s.height) : null;
+    this.drawnCommRange = r;
+    this.range.visible = !!r;
+    if (!r) return;
+    const w = r.x1 - r.x0 + 1;
+    const h = r.y1 - r.y0 + 1;
+    const { X, Z } = cellToWorld((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, s.width, s.height);
+    this.range.position.set(X, 0.002, Z);
+    this.range.scale.set(w, 1, h);
+    this.rangeMat.uniforms.uSize!.value = [w, h];
   }
 
   /** Floor rings: selection, neighbours, paused, errors; crash shock rings and sparks. */

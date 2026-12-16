@@ -16,6 +16,7 @@ function snap(tick: number, drones: DroneSnapshot[], extra: Partial<WorldSnapsho
     drones,
     links: [],
     linksTruncated: false,
+    commRange: 3,
     crash: null,
     outcome: null,
     goal: { defined: false, met: false, heldFor: 0, holdTicks: 1, checkpoint: 0, checkpoints: 1, checkpointTicks: [], keyframe: 0, label: null, targets: null, frame: null },
@@ -126,6 +127,7 @@ describe("palette adapter", () => {
     const p = paletteFromTheme({ field: "#101010", shadow: "nope", link: "#ABCDEF", fieldEdge: "#FF6AD5", glow: false });
     expect(p.field).toBe("#101010");
     expect(p.link).toBe("#abcdef");
+    expect(paletteFromTheme({ commRange: "#123456" }).commRange).toBe("#123456");
     expect(p.fieldEdge).toBe("#ff6ad5");
     expect(p.shadow).toBe(NEON_NIGHT.shadow);
     expect(p.skyTop).toBe(NEON_NIGHT.skyTop);

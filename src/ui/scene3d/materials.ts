@@ -183,6 +183,44 @@ export function tileMaterial(): ShaderMaterial {
   });
 }
 
+/**
+ * The selected drone's comm range: one flat rectangle `uSize` cells across, a
+ * very light fill with a soft outline just inside its edge, in `uColor`.
+ */
+export function rangeMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: NormalBlending,
+    uniforms: {
+      uColor: { value: new Vector3(1, 1, 1) },
+      uSize: { value: [1, 1] },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform vec2 uSize;
+      varying vec2 vUv;
+      void main() {
+        vec2 c = vUv * uSize;                                  // cells from the corner
+        vec2 e = min(c, uSize - c);
+        float d = min(e.x, e.y);                               // cells to the nearest edge
+        float px = max(fwidth(d), 1e-4);
+        float w = max(0.05, px * 1.5);                         // about 1.5 px at least
+        float line = 1.0 - smoothstep(w - px, w + px, d);
+        float a = 0.07 + line * 0.38 + exp(-d * 6.0) * 0.06;  // light fill, soft outline, a faint inner glow
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+  });
+}
+
 /** The play field: dark floor, subtle grid lines (faded out when cells get small), an inner glow along the rim. */
 export function fieldMaterial(): ShaderMaterial {
   return new ShaderMaterial({

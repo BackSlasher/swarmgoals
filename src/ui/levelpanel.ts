@@ -196,7 +196,7 @@ export class LevelPanel {
     parts.push(
       el("div", {
         className: "lp-hist",
-        textContent: `${l.config.droneCount} drones, time limit ${l.config.maxTicks} ticks, ${l.config.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(l.config.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`,
+        textContent: `${l.config.droneCount} drones, comm range ${l.config.comm.range}, time limit ${l.config.maxTicks} ticks, ${l.config.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(l.config.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`,
       }),
     );
     this.briefEl.replaceChildren(...parts);

@@ -29,6 +29,8 @@ export interface ScenePalette3D {
   shadow: string;
   /** Comm links (dev only) and the selected drone's neighbour highlight. */
   link: string;
+  /** The selected drone's comm range square on the floor (drawn faint). */
+  commRange: string;
   /** Selected drone ring. */
   selection: string;
   /** Debugger pause marker, and the "error this tick" marker. */
@@ -77,6 +79,7 @@ export const NEON_NIGHT: ScenePalette3D = {
   labelOnDark: "#efe9ff",
   shadow: "#0c0620",
   link: "#5cf2e3",
+  commRange: "#5cf2e3",
   selection: "#ffffff",
   paused: "#ffe66d",
   crash: "#ff6b4a",
@@ -116,6 +119,7 @@ export interface ThemeScene {
   labelOnDark?: string;
   shadow?: string;
   link?: string;
+  commRange?: string;
   selection?: string;
   paused?: string;
   crash?: string;
@@ -136,6 +140,7 @@ const SHARED = [
   "labelOnDark",
   "shadow",
   "link",
+  "commRange",
   "selection",
   "paused",
   "crash",

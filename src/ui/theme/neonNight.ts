@@ -77,6 +77,7 @@ export const neonNight: Theme = {
     labelOnDark: TXT,
     shadow: "#0E0628",
     link: AQUA,
+    commRange: AQUA,
     selection: TXT,
     paused: LEMON,
     crash: RED,

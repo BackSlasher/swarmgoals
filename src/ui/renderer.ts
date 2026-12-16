@@ -13,7 +13,7 @@
 
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
 import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
-import type { Highlight, Renderer } from "./rendererApi";
+import { type CellRect, commRangeRect, type Highlight, type Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
 
 /** "#rrggbb" (or "#rrggbbaa") with its alpha replaced by `a` (0..1), as rgba(). */
@@ -72,6 +72,8 @@ export class GridRenderer implements Renderer {
   private lastSig = "";
   /** Toy animals on drones and assigned tiles: automatic, or forced with ?animals=on|off. */
   animals: "auto" | "on" | "off" = animalsOverride();
+  /** The selected drone's comm range square as last drawn (cells), or null; read by tests. */
+  drawnCommRange: CellRect | null = null;
 
   // layout (CSS pixels)
   private cell = 10;
@@ -337,6 +339,9 @@ export class GridRenderer implements Renderer {
       ctx.stroke();
     }
 
+    // the selected drone's comm range: a faint square under everything else on the field
+    this.drawCommRange(s, now, top, pal);
+
     // obstacles
     ctx.fillStyle = pal.obstacle;
     const oi = Math.max(1, cell * 0.06);
@@ -488,6 +493,29 @@ export class GridRenderer implements Renderer {
         ctx.fillText(String(d.id), cx, cy + cell * 0.03);
       }
     }
+  }
+
+  /** The selected (live) drone's comm range: a very light fill and a soft outline, following its glide. */
+  private drawCommRange(s: WorldSnapshot, now: number, top: (y: number) => number, pal: ScenePalette): void {
+    const d = this.selected === null ? undefined : s.drones.find((q) => q.id === this.selected);
+    const p = d?.alive ? this.drawnPos(d, now) : null;
+    const r = p ? commRangeRect(p.x, p.y, s.commRange, s.width, s.height) : null;
+    this.drawnCommRange = r;
+    if (!r) return;
+    const { ctx, cell, ox } = this;
+    const x = ox + r.x0 * cell;
+    const y = top(r.y1); // the far row is the top edge on screen
+    const w = (r.x1 - r.x0 + 1) * cell;
+    const h = (r.y1 - r.y0 + 1) * cell;
+    ctx.fillStyle = withAlpha(pal.commRange, 0.07);
+    this.rr(x, y, w, h, cell * 0.3);
+    ctx.fill();
+    const lw = Math.max(1, Math.min(2, cell * 0.06));
+    ctx.strokeStyle = withAlpha(pal.commRange, 0.4);
+    ctx.lineWidth = lw;
+    ctx.setLineDash([]);
+    this.rr(x + lw / 2, y + lw / 2, w - lw, h - lw, cell * 0.28);
+    ctx.stroke();
   }
 
   /** The plan hover: a soft solid ring (and faint fill) on each cell, a ring around each drone. */

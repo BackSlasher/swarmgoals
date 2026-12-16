@@ -252,6 +252,8 @@ export interface WorldSnapshot {
   /** Flattened id pairs [a0, b0, a1, b1, ...], a < b, in range. */
   links: number[];
   linksTruncated: boolean;
+  /** The level's comm range (Chebyshev radius): neighbors() sees drones within it. */
+  commRange: number;
   crash: CrashReport[] | null;
   outcome: RunOutcome | null;
   goal: GoalState;

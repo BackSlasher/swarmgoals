@@ -10,8 +10,30 @@ export interface Highlight {
   drones: readonly number[];
 }
 
+/** A block of cells, bounds inclusive (fractional while a drone glides). */
+export interface CellRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * The cells a drone at (x, y) can hear: neighbors() sees drones within Chebyshev
+ * distance `range`, so the (2r+1) x (2r+1) square with |dx|, |dy| <= range,
+ * clipped to the width x height field. Null when nothing of it lies on the field.
+ */
+export function commRangeRect(x: number, y: number, range: number, width: number, height: number): CellRect | null {
+  if (!Number.isFinite(range) || range < 0) return null;
+  const x0 = Math.max(0, x - range);
+  const y0 = Math.max(0, y - range);
+  const x1 = Math.min(width - 1, x + range);
+  const y1 = Math.min(height - 1, y + range);
+  return x0 > x1 || y0 > y1 ? null : { x0, y0, x1, y1 };
+}
+
 export interface Renderer {
-  /** Selected drone: outlined, its comm neighbours highlighted. */
+  /** Selected drone: outlined, its comm neighbours highlighted, its comm range a faint square. */
   selected: number | null;
   /** Drone the debugger is paused at (amber marker). */
   pausedDrone: number | null;

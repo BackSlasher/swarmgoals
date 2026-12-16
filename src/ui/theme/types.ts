@@ -115,6 +115,8 @@ export interface ScenePalette {
   shadow: string;
   /** Comm links and highlighted neighbours. */
   link: string;
+  /** The selected drone's comm range: a faint square (the renderers apply their own low alpha; give it opaque). */
+  commRange: string;
   /** Selected drone outline. */
   selection: string;
   /** Drone the debugger is paused at. */

@@ -414,6 +414,10 @@ describe("demo programs", () => {
     const w = world([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }, { x: 9, y: 9 }], () => {});
     expect(w.snapshot().links).toEqual([1, 2, 2, 3]);
   });
+  it("snapshot carries the level's comm range", () => {
+    const w = world([{ x: 0, y: 0 }], () => {});
+    expect(w.snapshot().commRange).toBe(w.level.config.comm.range);
+  });
 });
 
 describe("determinism", () => {
