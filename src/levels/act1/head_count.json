@@ -6,6 +6,11 @@
   "client": "Harbourside Astronomical Society",
   "briefing": "The Harbourside Astronomical Society would like the Plough over the harbour for their anniversary, including Alcor, \"which most people miss\". Eight stars, eight drones. Alcor is the dim one; the Society will check.\n\nThe quay is wet, so the crew sets the drones down wherever there is a dry patch. The pad is fourteen cells wide, x = 1 to 14, and which eight cells are used changes from test to test, as does who stands where. The good news: these radios are excellent. Every drone can hear every other drone on the field.",
   "goal": "Every star of the Plough is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any star. Any collision ends the show.",
+  "nudges": [
+    "Try every test tab. The drones no longer stand on cells next to each other, so `x - 2` is no longer your place in line.",
+    "Your place in line is one more than the number of drones to your left. `neighbors()` hears everyone on this job, and `n.dx < 0` means that drone is to your left.",
+    "In the starter's loop, start with `rank = 1` and add 1 for every neighbour with `n.dx < 0`. Do it before you move, while everyone is still on the pad, and keep the result."
+  ],
   "hints": [
     "plan()[k] is the k-th star from the left: {x=, y=, r=, g=, b=}.",
     "neighbors() lists the drones your radio can hear: {id=, dx=, dy=, dist=, data=}. dx and dy are where that drone is relative to you; dx < 0 means it is to your left.",

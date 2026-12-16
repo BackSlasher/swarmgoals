@@ -9,6 +9,33 @@ import type { TestResult, VerifyReport } from "../verify/verify";
 import type { GoalPredicate } from "../engine/types";
 import { animalsOverride, showAnimals } from "./animals";
 import { PlanPanel, type PlanPanelHooks } from "./planPanel";
+import { appStore, type JsonStore } from "../storage";
+
+export const NUDGES_KEY = "swarmgoals.nudges.v1";
+
+/** How many of each level's nudges the player has revealed (at least 1 is always shown). */
+export class NudgeStore {
+  constructor(private readonly store: JsonStore = appStore()) {}
+
+  private all(): Record<string, number> {
+    const raw = this.store.get<Record<string, unknown>>(NUDGES_KEY);
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, number>) : {};
+  }
+
+  shown(levelId: string, total: number): number {
+    const n = this.all()[levelId];
+    return Math.max(1, Math.min(total, typeof n === "number" && Number.isInteger(n) ? n : 1));
+  }
+
+  setShown(levelId: string, n: number): void {
+    this.store.set(NUDGES_KEY, { ...this.all(), [levelId]: n });
+  }
+}
+
+/** Text with `code` spans, as DOM nodes. */
+function withCode(text: string): (Node | string)[] {
+  return text.split("`").map((part, i) => (i % 2 ? el("code", { textContent: part }) : part));
+}
 
 export interface LevelPanelHooks {
   onSelect(level: Level): void;
@@ -19,6 +46,8 @@ export interface LevelPanelHooks {
   plan: PlanPanelHooks;
   /** Whether the Plan section starts open. */
   planOpen?: boolean;
+  /** Where revealed nudges are remembered (default: the app store). */
+  store?: JsonStore;
 }
 
 /** Whether a goal predicate assigns picture cells to drones (anywhere in a sequence). */
@@ -76,6 +105,7 @@ export class LevelPanel {
   private readonly testsRow = el("div", { className: "lp-tests" }, this.testsEl, this.checkNote);
   private readonly resetBtn = el("button", { className: "small lp-reset", textContent: "Reset to starter code" });
   private busy = false;
+  private readonly nudges: NudgeStore;
   /** The level's plan() data, under the goal. */
   readonly plan: PlanPanel;
 
@@ -86,6 +116,7 @@ export class LevelPanel {
     private readonly hooks: LevelPanelHooks,
   ) {
     this.plan = new PlanPanel(hooks.plan, hooks.planOpen ?? true);
+    this.nudges = new NudgeStore(hooks.store);
     listRoot.classList.add("lp");
     root.classList.add("lp");
     this.resetBtn.onclick = () => this.active && this.hooks.onResetCode(this.active);
@@ -148,13 +179,14 @@ export class LevelPanel {
     if (l.meta.draft) parts.push(el("div", { className: "lp-draft", textContent: `DRAFT: ${l.meta.note ?? "content awaiting review"}` }));
     for (const para of l.briefing.split(/\n\s*\n/)) parts.push(el("p", { textContent: para }));
     parts.push(el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal));
+    if (l.nudges?.length) parts.push(this.nudgeBox(l));
     if (l.config.plan !== undefined) parts.push(this.plan.el);
     this.plan.show({
       plan: l.config.plan,
       idIndexed: l.planIndex === "id",
       animals: showAnimals(l.config.droneCount, assignsCells(l.config.goal?.predicate), animalsOverride()),
     });
-    if (l.hints?.length) parts.push(el("ul", {}, ...l.hints.map((h) => el("li", { textContent: h }))));
+    if (l.hints?.length) parts.push(el("div", { className: "lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
     parts.push(
       el("div", {
         className: "lp-hist",
@@ -162,6 +194,35 @@ export class LevelPanel {
       }),
     );
     this.briefEl.replaceChildren(...parts);
+  }
+
+  /** "How to proceed": the first nudge, and a button that reveals the next. */
+  private nudgeBox(l: Level): HTMLElement {
+    const all = l.nudges!;
+    const box = el("div", { className: "lp-nudge" });
+    box.dataset.role = "nudges";
+    const render = (): void => {
+      const n = this.nudges.shown(l.id, all.length);
+      const items = all.slice(0, n).map((t, i) => {
+        const li = el("li", {}, ...withCode(t));
+        if (i === n - 1 && n > 1) li.className = "lp-nudge-new";
+        return li;
+      });
+      const head = el("div", { className: "lp-nudge-head" }, el("b", { textContent: "How to proceed" }), el("span", { textContent: all.length > 1 ? `hint ${n} of ${all.length}` : "" }));
+      const kids: Node[] = [head, el("ol", {}, ...items)];
+      if (n < all.length) {
+        const more = el("button", { className: "small lp-nudge-more", textContent: n === all.length - 1 ? "Still stuck? Show the last hint" : "Still stuck? Show another hint" });
+        more.dataset.role = "nudge-more";
+        more.onclick = () => {
+          this.nudges.setShown(l.id, n + 1);
+          render();
+        };
+        kids.push(more);
+      }
+      box.replaceChildren(...kids);
+    };
+    render();
+    return box;
   }
 
   /** Submission started. */

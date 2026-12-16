@@ -24,6 +24,13 @@ beforeAll(async () => {
 const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime });
 
 describe("level registry", () => {
+  it("every level says how to proceed: at least two nudges, gentlest first", () => {
+    for (const l of LEVELS) {
+      expect(l.nudges?.length ?? 0, l.id).toBeGreaterThanOrEqual(2);
+      for (const n of l.nudges!) expect(n.split("`").length % 2, `${l.id}: unbalanced backticks in "${n}"`).toBe(1);
+    }
+  });
+
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
     expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat"]);
     for (const l of LEVELS) {

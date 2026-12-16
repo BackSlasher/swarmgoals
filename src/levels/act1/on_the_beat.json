@@ -6,6 +6,11 @@
   "client": "Tidewater Arts Festival",
   "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nAs on every job now, the pad order changes between tests. In Test 1 the drones stand in id order. In the others the ground crew loaded them however they came out of the van, so id() doesn't tell you where you start.\n\nAnd the festival's sound desk has no time code for us. Every drone must decide for itself when the whole swarm is ready for the next frame.",
   "goal": "Show the three frames in order. Each frame's lit pixels are filled with the right colours (drones in dark slots keep their LED off) and held for 10 ticks before the next frame counts.",
+  "nudges": [
+    "Each drone takes the slot in its own pad column, so drones only ever move forward and back and can't collide. The open question is when to move on to the next frame.",
+    "A frame counts only once every drone has held it for `plan().hold` ticks. A drone can't see the whole swarm, but it can see its neighbours. Broadcast which frame you are on and how long you have been in place.",
+    "Keep a streak: the number of ticks you have been in place, but never more than 1 + the lowest streak any neighbour reports. Treat a neighbour on an earlier frame as 0. A streak of k then means everyone within k hops is in place, so once it passes `hold + #frames[1] + 2`, the whole swarm has held the frame and you can move on."
+  ],
   "hints": [
     "plan().frames[k] lists frame k's slots, one per pad column, left to right: {x=, y=, r=, g=, b=}. A slot with r = g = b = 0 is dark.",
     "The pad order changes between tests, so pos() is more useful than id() here.",

@@ -34,8 +34,14 @@ export interface LevelFile {
   briefing: string;
   /** Plain statement of the win condition. */
   goal: string;
-  /** API notes and nudges shown under the briefing. */
+  /** API notes shown under the briefing. */
   hints?: string[];
+  /**
+   * How to proceed, gentlest first: what to watch for, then the idea, then
+   * nearly the code. The Briefing shows the first and reveals the rest one at
+   * a time on request.
+   */
+  nudges?: string[];
   /**
    * Visual theme id (src/ui/theme/), overriding the act's theme. Usually
    * omitted: each act names its theme in ACT_THEMES. Unknown ids fall back.
@@ -84,6 +90,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   str(o.briefing, file, "briefing");
   str(o.goal, file, "goal");
   if (o.hints !== undefined && (!Array.isArray(o.hints) || !o.hints.every((h) => typeof h === "string"))) fail(file, "hints must be an array of strings");
+  if (o.nudges !== undefined && (!Array.isArray(o.nudges) || o.nudges.length === 0 || !o.nudges.every((h) => typeof h === "string" && h.trim() !== ""))) fail(file, "nudges must be a non-empty array of non-empty strings");
   if (o.theme !== undefined && (typeof o.theme !== "string" || !ID_RE.test(o.theme))) fail(file, "theme must be a theme id such as \"neon-night\"");
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.lua$/.test(starter)) fail(file, "starter must be a .lua file name in src/levels/starter/");

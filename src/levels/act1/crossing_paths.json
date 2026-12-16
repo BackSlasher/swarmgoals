@@ -6,6 +6,11 @@
   "client": "Lumen & Daughters, event lighting",
   "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nThe bride's nieces and nephews each picked a toy mascot, and the crew has harnessed one on top of every drone: the duck rides drone 1, the frog drone 2, the cat drone 3, and so on. The children drew the seating plan themselves, so every mascot has its own spot in the heart, and they will check.\n\nThe ground crew loaded the pad from both ends at once: 1 on the far left, 2 on the far right, 3 next to 1, and so on. Last season a rival contractor flew a file like this straight out and across. The groom still talks about it. The show file is final. Get every mascot to its own spot without anyone touching.",
   "goal": "Every pixel of the heart is filled by its own drone (the mascot shown on the tile) showing its colour, held for 10 ticks. A drone on someone else's pixel doesn't count. Any collision or error ends the show.",
+  "nudges": [
+    "Run the starter and click the crash. Drones loaded at the left end and at the right end want to cross each other's paths. They can't all fly at once, so this level is about taking turns.",
+    "Every drone starts on the same tick, so a counter you add to yourself (`t = t + 1` at the top of `step()`) reads the same on every drone. That makes it a shared clock. Give each drone its own start time from its id: do nothing until `t > (id() - 1) * 8`.",
+    "Taking turns isn't enough if a drone slides along its pixel's row, because it will hit pixels that are already filled. Fly forward to a travel lane between the pad and the heart (row 1), slide along it to your column, then fly forward into your pixel. The show file lists the far pixels first, so nobody has to pass a drone that has finished."
+  ],
   "hints": [
     "plan()[id()] is this drone's pixel, as before. Each pixel belongs to one drone: its tile shows that drone's mascot, and any other drone there doesn't count.",
     "Two drones entering the same cell crash. So do two drones swapping places, or one flying into a drone that stays put.",

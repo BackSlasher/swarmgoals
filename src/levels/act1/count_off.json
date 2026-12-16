@@ -6,6 +6,11 @@
   "client": "Tidewater Arts Festival",
   "briefing": "The Tidewater Arts Festival wants a wave rolling the length of the seafront: twelve drones in a long line, crest to trough to crest. To pay for the extra four, procurement bought cheaper radios.\n\nThey reach two cells. A drone at one end of the pad has never heard of the drone at the other, and the crew still loads the pad wherever it is dry, though never with more than one empty cell between two drones. Somebody will have to pass the word along.",
   "goal": "Every pixel of the wave is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
+  "nudges": [
+    "Run it and click a few drones in the inspector. With a radio range of 2, nobody counts more than two drones on their left, so several drones decide they are number 3 and fly to the same pixel.",
+    "Pass the count along. The drone with nobody on its left is number 1. Every other drone waits until the nearest drone on its left has a number, then takes that number plus 1. Broadcast your number every tick so the drone on your right can hear it.",
+    "Use the nearest drone on your left (the one whose `dx` is closest to 0), not just any drone on your left. Then don't leave the moment you know your number, because your neighbours may still be counting. Wait until `t > #plan()`, when everyone knows their number, and then all leave together."
+  ],
   "hints": [
     "plan()[k] is the k-th pixel of the wave from the left: {x=, y=, r=, g=, b=}.",
     "Radio range is 2: neighbors() only lists drones within two cells of you.",

@@ -280,6 +280,18 @@ legend { color: var(--muted); }
 .lp .lp-draft { color: var(--warning); font-size: 11px; margin-bottom: 6px; }
 .lp .lp-goal { color: var(--text); background: color-mix(in srgb, var(--success) 8%, transparent); border: 1.5px dashed color-mix(in srgb, var(--success) 60%, transparent); border-radius: 14px; padding: 6px 10px; }
 .lp .lp-goal b { font: 600 12px var(--font-display); color: var(--on-accent); background: var(--success); border-radius: 99px; padding: 1px 9px; margin-right: 6px; }
+/* "How to proceed" (levelpanel.ts nudgeBox): the first hint shown, the rest one click at a time */
+.lp .lp-nudge { margin: 8px 0; padding: 6px 10px 8px; border-radius: 14px; background: color-mix(in srgb, var(--accent2) 9%, transparent); border: 1.5px solid color-mix(in srgb, var(--accent2) 45%, transparent); }
+.lp .lp-nudge-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.lp .lp-nudge-head b { font: 600 12px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--accent2); }
+.lp .lp-nudge-head span { margin-left: auto; font-size: 11px; color: var(--muted); }
+.lp .lp-brief .lp-nudge ol { margin: 0 0 4px; padding-left: 20px; color: var(--text); }
+.lp .lp-brief .lp-nudge li { margin: 3px 0; }
+.lp .lp-nudge li.lp-nudge-new { animation: lp-nudge-in 0.35s ease-out; }
+@keyframes lp-nudge-in { from { opacity: 0; transform: translateY(-3px); } }
+.lp .lp-nudge-more { font-size: 12px; }
+.lp .lp-brief code { font: 11.5px var(--font-mono); color: var(--text); background: var(--glass); border-radius: 4px; padding: 0 3px; white-space: nowrap; }
+.lp .lp-notes-head { font: 600 11px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
 .lp table { border-collapse: collapse; font: 12px var(--font-mono); width: 100%; }
 .lp td, .lp th { padding: 2px 8px 2px 0; text-align: left; vertical-align: top; }
 .lp th { color: var(--muted); font: 500 11px var(--font-ui); }

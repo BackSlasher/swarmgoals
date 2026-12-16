@@ -45,6 +45,10 @@ export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: n
   const planRow = composite(page, u.panel, hexA(u.text, 0.07), hexA(u.accent2, 0.16));
   for (const k of ["text", "muted", "accent2", "accent3"] as const) check(u[k], `ui.${k}`, planBlock, "plan block");
   check(u.text, "ui.text", planRow, "plan row (hovered)");
+  // "How to proceed" box (app.css .lp-nudge): accent2 at 9% on the panel; code spans add glass (text at 7%).
+  const nudgeBox = composite(page, u.panel, hexA(u.accent2, 0.09));
+  for (const k of ["text", "muted", "accent2"] as const) check(u[k], `ui.${k}`, nudgeBox, "nudge box");
+  check(u.text, "ui.text", composite(page, u.panel, hexA(u.accent2, 0.09), hexA(u.text, 0.07)), "nudge code span");
   for (const k of ["accent", "accent2", "accent3", "accentEnd", "success", "danger", "warning", "text"] as const) check(u.onAccent, "ui.onAccent", composite(u[k]), `ui.${k}`);
   const codeBgs: Record<string, readonly [number, number, number]> = {
     "code.bg": composite(c.bg),
