@@ -8,7 +8,7 @@
   "goal": "Every pixel of the smile is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
   "nudges": [
     "The approach: pick your pixel by where you stand, not by who you are. The drone on the leftmost pad cell takes `plan()[0]`, the next cell `plan()[1]`, and so on. Run Test 2 to see why `plan()[id()]` fails: the drones stand in a different order, so they cross each other's paths.",
-    "The pad starts at x = 3, so a drone standing at x is on pad cell `x - 3`: x = 3 is cell 0. Read your position at the top of the script, which runs once while the drone is still on the pad: `const [x0, y0] = pos();`.",
+    "The pad starts at x = 3, so a drone standing at x is on pad cell `x - 3`: x = 3 is cell 0. Read your position at the top of the script, which runs once while the drone is still on the pad: `const x0 = pos().x;`.",
     "Then replace the starter's line with `const me = plan()[x0 - 3];`. Don't work it out inside `step()`: once the drone moves, its x changes and it would pick another pixel."
   ],
   "hints": [

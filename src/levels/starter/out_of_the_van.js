@@ -9,7 +9,7 @@
 const me = plan()[id()]; // TODO: id() is a name, not a place on the pad
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (x < me.x) {
     move(1, 0);

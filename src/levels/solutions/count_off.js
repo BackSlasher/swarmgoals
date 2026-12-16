@@ -18,7 +18,7 @@ function step() {
     }
     if (left === null) {
       rank = 0;
-    } else if (left.data.n !== undefined) {
+    } else if ("n" in left.data) {
       rank = left.data.n + 1;
     }
   }
@@ -26,7 +26,7 @@ function step() {
   if (t <= plan().length) return; // let the count reach the far end
 
   const me = plan()[rank];
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (x < me.x) {
     move(1, 0);

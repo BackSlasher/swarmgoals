@@ -11,7 +11,7 @@ for (const n of neighbors()) {
 const me = plan()[rank];
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (x < me.x) {
     move(1, 0);

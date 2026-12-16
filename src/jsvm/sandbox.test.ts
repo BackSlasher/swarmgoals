@@ -80,11 +80,11 @@ describe("no way to host objects", () => {
       const o = {}; const a = [];
       for (const k of ["toString", "valueOf", "hasOwnProperty", "constructor", "x"]) { o[k] = 1; }
       const p = JSON.parse('{"a": 1}'); const q = { ...p, polluted: true };
-      out(({}).polluted); out(({}).x); out([].x);
+      out(({}).polluted ?? "none"); out(({}).x ?? "none"); out([].x ?? "none"); out("polluted" in {});
     `;
     const r = runOurs(tries);
     expect(r.error, r.message).toBeNull();
-    expect(r.out).toEqual(["undefined", "undefined", "undefined"]);
+    expect(r.out).toEqual(['"none"', '"none"', '"none"', "false"]);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(({} as Record<string, unknown>).x).toBeUndefined();
     expect(([] as unknown as Record<string, unknown>).x).toBeUndefined();
@@ -168,7 +168,7 @@ describe("engine data handed to scripts", () => {
     const { vm } = makeVM(
       `function step() {
         const n = neighbors()[0]; n.dx = 99; n.data = null;
-        const p = pos(); p[0] = 99; p.push(5);
+        const p = [...pos()]; p[0] = 99; p.push(5);
         const mine = [...neighbors()[0].data.v]; mine.push(3);
         const copy = JSON.parse(JSON.stringify([])); copy.push(1);
         log(JSON.stringify([neighbors()[0].dx, neighbors()[0].data, pos(), mine, copy]));
@@ -178,6 +178,12 @@ describe("engine data handed to scripts", () => {
     );
     expect(vm.step().status).toBe("ok");
     expect(JSON.parse(host.logs[0]!)).toEqual([1, { v: [1, 2] }, [3, 4], [1, 2, 3], [1]]);
+    // pos() itself is read-only, so its elements and x, y never disagree
+    for (const stmt of ["pos()[0] = 1", "pos().x = 1", "pos().push(5)"]) {
+      const r = makeVM(`function step() { ${stmt}; }`, {}, host).vm.step();
+      expect(r.status, stmt).toBe("error");
+      expect((r as { error: { message: string } }).error.message, stmt).toMatch(/read-only: it comes from plan\(\), pos\(\)/);
+    }
     expect(position).toEqual([3, 4]);
     expect(inbox).toEqual({ v: [1, 2] });
   });

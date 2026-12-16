@@ -55,6 +55,10 @@ export interface FuncProto {
   nparams: number;
   /** The last parameter is a rest parameter (`...xs`). */
   rest: boolean;
+  /** Arguments a call must pass: up to the last parameter without a default (a rest parameter is never required). */
+  minArgs: number;
+  /** Source text of the parameter list, for messages ("a, b"). */
+  params: string;
   /** Local slots (params included); the expression stack starts after them. */
   nslots: number;
   maxStack: number;
@@ -162,7 +166,7 @@ export function suggest(name: string, candidates: Iterable<string>): string | nu
   let best: string | null = null;
   let bestD = name.length <= 3 ? 1 : 2;
   for (const c of candidates) {
-    if (c === name) continue;
+    if (c === name || (name.length === 1 && c.length === 1)) continue; // `r` for `x` is noise, `dx` for `x` is not
     const d = c.toLowerCase() === name.toLowerCase() ? 0 : editDistance(name, c);
     if (d <= bestD && (best === null || d < bestD)) {
       best = c;
@@ -378,6 +382,7 @@ class Analyzer {
         for (const d of s.declarations) {
           if (d.init) this.expr(d.init);
           else if (d.id.type !== "Identifier") fail(d, "destructuring needs a value: `const [x, y] = ...`");
+          else fail(d, `give \`${d.id.name}\` a starting value, e.g. \`let ${d.id.name} = 0\` or \`let ${d.id.name} = null\``);
           this.patternExprs(d.id);
         }
         return;
@@ -578,7 +583,7 @@ class Analyzer {
       case "FunctionExpression":
         return this.func(e);
       case "UnaryExpression":
-        if (e.operator === "delete") fail(e, "`delete` is not supported: set the field to `undefined`, or build a new object");
+        if (e.operator === "delete") fail(e, "`delete` is not supported: set the field to `null`, or build a new object");
         if (e.operator === "void") fail(e, "`void` is not supported: use `undefined`");
         if (e.operator === "~") fail(e, "bitwise operators are not supported");
         if (e.operator === "typeof" && e.argument.type === "Identifier" && !this.resolve(e.argument.name)) return;
@@ -784,7 +789,11 @@ function stackEffect(op: number, a: number[]): number {
     case O.JLT: case O.JLE: case O.JGT: case O.JGE: case O.JSEQ: case O.JSNE:
       return -2;
     case O.CALL: case O.CALLM:
-      return -a[a.length - 1]!;
+      return -(a[a.length - 1]! & 0xffff);
+    case O.GETLPS:
+      return 1;
+    case O.GETES:
+      return -1;
     case O.CALLN:
       return 1 - a[1]!;
     case O.ARR: case O.TEMPLATE:
@@ -812,8 +821,18 @@ function simplePattern(p: N): boolean {
   return false;
 }
 
+/** The call a statement, `return` or arrow body consists of (`f(x)`, `o?.m()`), or null. */
+function callNode(e: N): N | null {
+  while (e.type === "ChainExpression" || e.type === "ParenthesizedExpression") e = e.expression;
+  return e.type === "CallExpression" ? e : null;
+}
+
 class Compiler {
   readonly protos: FuncProto[] = [];
+  /** Member reads that may find nothing (soft reads): the member chain under `??` and `typeof`. */
+  private readonly soft = new Set<N>();
+  /** Calls whose result is dropped (CALL_DISCARD) or returned (CALL_PASS); every other call uses its result. */
+  private readonly callModes = new Map<N, number>();
   readonly globals: string[] = [];
   readonly globalKinds: ("let" | "const" | "function")[] = [];
   private fs!: FnState;
@@ -849,10 +868,10 @@ class Compiler {
     }
     for (const s of ast.body) this.stmt(s);
     fs.emit(O.RETU);
-    return this.finish(fs, 0, false, 1, undefined, -1);
+    return this.finish(fs, 0, false, 0, "", 1, undefined, -1);
   }
 
-  private finish(fs: FnState, nparams: number, rest: boolean, line: number, source: string | undefined, index: number): FuncProto {
+  private finish(fs: FnState, nparams: number, rest: boolean, minArgs: number, params: string, line: number, source: string | undefined, index: number): FuncProto {
     return {
       name: fs.name,
       code: Int32Array.from(fs.code),
@@ -860,6 +879,8 @@ class Compiler {
       consts: fs.consts,
       nparams,
       rest,
+      minArgs,
+      params,
       nslots: fs.maxSlots,
       maxStack: fs.maxDepth + 4,
       captures: Int32Array.from(fs.captures),
@@ -881,6 +902,28 @@ class Compiler {
 
   private setDesc(pc: number, node: N): void {
     this.fs.desc[pc] = this.text(node);
+  }
+
+  /** Description of an operator: "whole\0left\0right" (right empty for a unary operator). */
+  private opDesc(pc: number, whole: N, left: N, right: N | null): void {
+    this.fs.desc[pc] = `${this.text(whole)}\0${this.text(left)}\0${right ? this.text(right) : ""}`;
+  }
+
+  /** Description of a destructuring step: "pattern\0source" (source empty when it is not written out). */
+  private patDesc(pc: number, pattern: N, src: N | null): void {
+    this.fs.desc[pc] = `${this.text(pattern)}\0${src ? this.text(src) : ""}`;
+  }
+
+  /** Mark the member chain directly under `??` or `typeof` as soft: `a.b.c ?? 0` reads b and c softly. */
+  private markSoft(n: N): void {
+    for (;;) {
+      if (n.type === "ChainExpression" || n.type === "ParenthesizedExpression") n = n.expression;
+      else if (n.type === "MemberExpression") {
+        this.soft.add(n);
+        n = n.object;
+      } else if (n.type === "LogicalExpression" && n.operator === "??") n = n.right; // (a.x ?? b.y) ?? 0
+      else return;
+    }
   }
 
   // ---- scopes
@@ -1046,12 +1089,19 @@ class Compiler {
       fs.emit(O.RETU);
     } else {
       this.line(f.body); // a line event for single-expression arrows, so "step into" stops in them
+      const c = callNode(f.body);
+      if (c) this.callModes.set(c, O.CALL_PASS);
       this.expr(f.body);
       fs.emit(O.RET);
     }
     for (const b of fs.scope.vars.values()) if (b.debug) b.debug.end = fs.pc;
     const rest = f.params.length > 0 && f.params[f.params.length - 1].type === "RestElement";
-    const proto = this.finish(fs, f.params.length, rest, f.loc.start.line, this.prelude ? undefined : this.src.slice(f.start, f.end), this.protos.length);
+    let minArgs = 0;
+    f.params.forEach((p: N, i: number) => {
+      if (p.type !== "RestElement" && p.type !== "AssignmentPattern") minArgs = i + 1;
+    });
+    const params = f.params.map((p: N) => this.text(p)).join(", ");
+    const proto = this.finish(fs, f.params.length, rest, minArgs, params, f.loc.start.line, this.prelude ? undefined : this.src.slice(f.start, f.end), this.protos.length);
     if (f.type !== "FunctionDeclaration") proto.inlineLine = f.loc.start.line;
     this.fs = outer;
     this.chains = outerChains;
@@ -1181,6 +1231,8 @@ class Compiler {
       case "ReturnStatement":
         this.line(s);
         if (s.argument) {
+          const c = callNode(s.argument);
+          if (c) this.callModes.set(c, O.CALL_PASS);
           this.expr(s.argument);
           fs.emit(O.RET);
         } else fs.emit(O.RETU);
@@ -1226,9 +1278,11 @@ class Compiler {
       }
       case "ArrayPattern": {
         if (simplePattern(p)) {
-          const n = p.elements.length;
+          // trailing holes (`[a, ,]`) read nothing, so they don't make the source longer than needed
+          let n = p.elements.length;
+          while (n > 0 && p.elements[n - 1] === null) n--;
           const at = fs.emit(O.UNPACK, n);
-          if (src) this.setDesc(at, src);
+          this.patDesc(at, p, src);
           for (let i = n - 1; i >= 0; i--) {
             const el = p.elements[i];
             if (el === null) fs.emit(O.POP);
@@ -1237,7 +1291,8 @@ class Compiler {
           return;
         }
         const at = fs.emit(O.TOARR);
-        if (src) this.setDesc(at, src);
+        this.patDesc(at, p, src);
+        // an element with a default reads softly: `[a, b = 0] = [1]` is fine
         p.elements.forEach((el: N, i: number) => {
           if (el === null) return;
           fs.emit(O.DUP);
@@ -1246,7 +1301,7 @@ class Compiler {
             this.destructure(el.argument, store, null);
           } else {
             fs.emit(O.INT, i);
-            fs.emit(O.GETE);
+            this.patDesc(fs.emit(el.type === "AssignmentPattern" || this.prelude ? O.GETES : O.GETE), p, src);
             this.destructure(el, store, null);
           }
         });
@@ -1257,12 +1312,12 @@ class Compiler {
         if (simplePattern(p)) {
           const keys: string[] = p.properties.map(propKey);
           const at = fs.emit(O.UNPACKO, fs.k(keys), keys.length);
-          if (src) this.setDesc(at, src);
+          this.patDesc(at, p, src);
           for (let i = keys.length - 1; i >= 0; i--) store(p.properties[i].value);
           return;
         }
         const at = fs.emit(O.OBJCHK);
-        if (src) this.setDesc(at, src);
+        this.patDesc(at, p, src);
         const keys: string[] = [];
         for (const prop of p.properties) {
           fs.emit(O.DUP);
@@ -1273,8 +1328,8 @@ class Compiler {
           }
           const k = propKey(prop);
           keys.push(k);
-          const g = fs.emit(O.GETP, fs.k(k));
-          this.setDesc(g, src ?? p);
+          const g = fs.emit(prop.value.type === "AssignmentPattern" || this.prelude ? O.GETPS : O.GETP, fs.k(k));
+          this.patDesc(g, p, src);
           this.destructure(prop.value, store, null);
         }
         fs.emit(O.POP);
@@ -1453,6 +1508,10 @@ class Compiler {
         this.update(e, discard);
         break;
       default:
+        if (discard) {
+          const c = callNode(e);
+          if (c) this.callModes.set(c, O.CALL_DISCARD);
+        }
         this.value(e, nameHint);
         if (discard) fs.emit(O.POP);
     }
@@ -1556,15 +1615,17 @@ class Compiler {
           else fs.emit(O.CONST, fs.k(v));
           return;
         }
+        if (e.operator === "typeof") this.markSoft(e.argument);
         this.expr(e.argument);
-        fs.emit(e.operator === "-" ? O.NEG : e.operator === "+" ? O.POS : e.operator === "!" ? O.NOT : O.TYPEOF);
+        this.opDesc(fs.emit(e.operator === "-" ? O.NEG : e.operator === "+" ? O.POS : e.operator === "!" ? O.NOT : O.TYPEOF), e, e.argument, null);
         return;
       case "BinaryExpression":
         this.expr(e.left);
         this.expr(e.right);
-        this.setDesc(fs.emit(BINARY[e.operator]!), e.right);
+        this.opDesc(fs.emit(BINARY[e.operator]!), e, e.left, e.right);
         return;
       case "LogicalExpression": {
+        if (e.operator === "??") this.markSoft(e.left);
         this.expr(e.left);
         const j = fs.jump(e.operator === "&&" ? O.JFK : e.operator === "||" ? O.JTK : O.JNNK);
         this.expr(e.right);
@@ -1614,6 +1675,7 @@ class Compiler {
 
   private member(e: N): void {
     const fs = this.fs;
+    const soft = this.prelude || e.optional || this.soft.has(e);
     if (!e.computed && this.isNamespace(e.object)) {
       const full = `${e.object.name}.${e.property.name}`;
       const k = NAMESPACE_CONSTANTS.get(full);
@@ -1626,7 +1688,7 @@ class Compiler {
       if (e.object.type === "Identifier" && !e.optional && e.property.loc.start.line <= fs.line) {
         const b = this.lookup(e.object.name);
         if (b && b.where === "slot" && b.fs === fs) {
-          const at = fs.emit(O.GETLP, b.index, fs.k(name));
+          const at = fs.emit(soft ? O.GETLPS : O.GETLP, b.index, fs.k(name));
           this.setDesc(at, e.object);
           return;
         }
@@ -1634,14 +1696,14 @@ class Compiler {
       this.expr(e.object);
       if (e.optional) this.optional(0);
       this.lineAt(e.property);
-      const at = fs.emit(O.GETP, fs.k(name));
+      const at = fs.emit(soft ? O.GETPS : O.GETP, fs.k(name));
       this.setDesc(at, e.object);
       return;
     }
     this.expr(e.object);
     if (e.optional) this.optional(0);
     this.expr(e.property);
-    const at = fs.emit(O.GETE);
+    const at = fs.emit(soft ? O.GETES : O.GETE);
     this.setDesc(at, e.object);
   }
 
@@ -1658,13 +1720,14 @@ class Compiler {
     const fs = this.fs;
     const c = e.callee;
     const argc = e.arguments.length;
+    const mode = this.callModes.get(e) ?? O.CALL_USE;
     if (c.type === "MemberExpression" && !c.computed) {
       if (this.isNamespace(c.object)) {
         const id = NATIVE_ID.get(`${c.object.name}.${c.property.name}`)!;
         if (e.arguments.some((a: N) => a.type === "SpreadElement")) {
           fs.emit(O.LOADBI, id);
           this.spreadList(e.arguments);
-          fs.emit(O.CALLV);
+          fs.emit(O.CALLV, mode);
         } else {
           this.args(e.arguments);
           fs.emit(O.CALLN, id, argc);
@@ -1678,11 +1741,11 @@ class Compiler {
       if (e.optional) {
         // o.m?.(...): undefined if o.m is null/undefined, else a normal method call
         fs.emit(O.DUP);
-        this.setDesc(fs.emit(O.GETP, k), c.object);
+        this.setDesc(fs.emit(O.GETPS, k), c.object);
         this.optional(1);
         fs.emit(O.POP);
       }
-      const at = this.args(e.arguments) ? fs.emit(O.CALLMV, k) : fs.emit(O.CALLM, k, argc);
+      const at = this.args(e.arguments) ? fs.emit(O.CALLMV, k, mode) : fs.emit(O.CALLM, k, argc | (mode << 16));
       this.setDesc(at, c.object);
       return;
     }
@@ -1692,7 +1755,7 @@ class Compiler {
         if (e.arguments.some((a: N) => a.type === "SpreadElement")) {
           fs.emit(O.LOADBI, id);
           this.spreadList(e.arguments);
-          fs.emit(O.CALLV);
+          fs.emit(O.CALLV, mode);
         } else {
           this.args(e.arguments);
           fs.emit(O.CALLN, id, argc);
@@ -1702,7 +1765,7 @@ class Compiler {
     }
     this.expr(c);
     if (e.optional) this.optional(0);
-    const at = this.args(e.arguments) ? fs.emit(O.CALLV) : fs.emit(O.CALL, argc);
+    const at = this.args(e.arguments) ? fs.emit(O.CALLV, mode) : fs.emit(O.CALL, argc | (mode << 16));
     this.setDesc(at, c);
   }
 
@@ -1737,12 +1800,12 @@ class Compiler {
       }
       if (op === O.ADD && discard && b.where === "slot" && b.fs === fs && !assignsTo(e.right, t.name)) {
         this.expr(e.right);
-        fs.emit(O.ADDL, b.index);
+        this.opDesc(fs.emit(O.ADDL, b.index), e, t, e.right);
         return;
       }
       if (op >= 0) this.loadBinding(b);
       this.expr(e.right, false, t.name);
-      if (op >= 0) fs.emit(op);
+      if (op >= 0) this.opDesc(fs.emit(op), e, t, e.right);
       this.storeBinding(b, !discard);
       return;
     }
@@ -1755,7 +1818,7 @@ class Compiler {
         this.setDesc(fs.emit(O.GETE), t.object);
       }
       this.expr(e.right);
-      if (op >= 0) fs.emit(op);
+      if (op >= 0) this.opDesc(fs.emit(op), e, t, e.right);
       this.setDesc(fs.emit(O.SETE), t.object);
     } else {
       this.expr(t.object);
@@ -1765,7 +1828,7 @@ class Compiler {
         this.setDesc(fs.emit(O.GETP, k), t.object);
       }
       this.expr(e.right, false, t.property.name);
-      if (op >= 0) fs.emit(op);
+      if (op >= 0) this.opDesc(fs.emit(op), e, t, e.right);
       this.setDesc(fs.emit(O.SETP, k), t.object);
     }
     if (discard) fs.emit(O.POP);
@@ -1784,15 +1847,15 @@ class Compiler {
         return;
       }
       if (discard && b.where === "slot" && b.fs === fs) {
-        fs.emit(O.INCL, b.index, e.operator === "++" ? 1 : -1);
+        this.opDesc(fs.emit(O.INCL, b.index, e.operator === "++" ? 1 : -1), e, t, null);
         return;
       }
       this.loadBinding(b);
       if (postfix) {
-        fs.emit(O.POS);
+        this.opDesc(fs.emit(O.POS), e, t, null);
         fs.emit(O.DUP);
       }
-      fs.emit(inc);
+      this.opDesc(fs.emit(inc), e, t, null);
       this.storeBinding(b, !discard && !postfix);
       return;
     }
@@ -1809,10 +1872,10 @@ class Compiler {
       this.setDesc(fs.emit(O.GETP, fs.k(t.property.name)), t.object);
     }
     if (postfix) {
-      fs.emit(O.POS);
+      this.opDesc(fs.emit(O.POS), e, t, null);
       fs.emit(O.SET, tmp);
     }
-    fs.emit(inc);
+    this.opDesc(fs.emit(inc), e, t, null);
     this.setDesc(t.computed ? fs.emit(O.SETE) : fs.emit(O.SETP, fs.k(t.property.name)), t.object);
     if (postfix) {
       fs.emit(O.POP);

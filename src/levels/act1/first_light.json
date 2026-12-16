@@ -13,7 +13,7 @@
   ],
   "hints": [
     "plan()[id()] is this drone's own pixel: {x, y, r, g, b}. Drones and plan rows both count from 0.",
-    "pos() returns [x, y]. x grows to the right; y grows forward, away from the launch pad, which is y = 0.",
+    "`const { x, y } = pos();` gives your position (or write `pos().x`). x grows to the right; y grows forward, away from the launch pad, which is y = 0.",
     "move(dx, dy) moves one cell per tick, along one axis at a time.",
     "This job has a single test: the pad is loaded the same way every time."
   ],

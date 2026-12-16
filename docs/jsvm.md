@@ -1,6 +1,6 @@
 # The drone JS VM (`src/jsvm/`)
 
-Drone code is a strict subset of JavaScript, compiled to bytecode and run by our own interpreter in TypeScript. Every accepted program is valid JS and means what it means in V8. The few deliberate deviations are listed in section 8. A differential fuzzer checks this against V8 (section 9).
+Drone code is a strict subset of JavaScript, compiled to bytecode and run by our own interpreter in TypeScript. Every accepted program is valid JS and means what it means in V8, except that a missing value is an error where JS would quietly give `undefined` (section 2, "Missing values"). The few other deliberate deviations are listed in section 8. A differential fuzzer checks this against V8 running under the same rules (section 9).
 
 This document is the reference: the language, the cost model and instruction set (frozen), memory accounting, the sandbox, snapshots, and debugger line events. The spike that chose this design, with its comparison against the previous runtime and browser numbers, is in [jsvm-spike.md](jsvm-spike.md).
 
@@ -14,8 +14,9 @@ This document is the reference: the language, the cost model and instruction set
 | `pow` (correctly rounded) and `hypot` (V8's algorithm) | `mathx.ts` |
 | Callback array methods and `sort`, written in the subset | `prelude.ts` |
 | Fuzzer (generator + comparison with V8) | `fuzz.ts`, `testutil.ts` |
+| V8 under the strict rules (a source transform plus traps) | `strictv8.ts` |
 
-Tests: `language.test.ts` (each construct against V8, each refusal), `jsvm.test.ts` (spike tests: budget, debugger, memory, determinism), `sandbox.test.ts`, `snapshot.test.ts`, `debugger.test.ts` (multi-line statements), `costs.test.ts` (pinned instruction counts), `mathx.test.ts`, `fuzz.test.ts`.
+Tests: `language.test.ts` (each construct against V8, each refusal), `jsvm.test.ts` (spike tests: budget, debugger, memory, determinism), `sandbox.test.ts`, `snapshot.test.ts`, `debugger.test.ts` (multi-line statements), `costs.test.ts` (pinned instruction counts), `mathx.test.ts`, `fuzz.test.ts`, `strict.test.ts` (the missing-value rules, each against strict V8).
 
 ## 1. The language
 
@@ -64,7 +65,7 @@ Library:
 - syntax and declarations: `var`, `class`, `new`, `this`, `arguments`, `async`/`await`, generators, getters and setters, object methods (`f() {}`), computed object keys, `__proto__` anywhere, `debugger`, `with`, labels on functions;
 - statements: `try`/`throw`, `for…in`, `delete`;
 - operators: `==`/`!=`, bitwise operators, `instanceof`, the comma operator, `||=`/`&&=`/`??=`, regular expressions;
-- semantic checks: assigning to a `const`, use before declaration (textually, in the same function), array holes, and destructuring into anything but variables;
+- semantic checks: assigning to a `const`, use before declaration (textually, in the same function), array holes, destructuring into anything but variables, and `let x;` without a starting value (section 2, "Missing values");
 - shadowing: a declaration (`let`, `const`, a function name, a function or arrow parameter, a `for`/`for…of` loop variable, a destructured name) whose name is visible from an enclosing scope, top level included, wherever in that scope it is declared: `` `rank` is already declared on line 3, in an enclosing scope. Give this one a different name. `` A declaration may not take a builtin's name either (`id`, `pos`, `move`, `stop`, `neighbors`, `broadcast`, `light`, `status`, `log`, `plan`, `random`, `Number`, `String`, `parseInt`, `parseFloat`, `Math`, `Object`, `Array`, `JSON`): `` `pos` is a built-in; pick another name, like `p` or `here` ``. Sibling scopes may reuse a name (two functions each with a local `x`, two loops each with `i`). A named function expression's own name is not a binding here and is not checked. The prelude (section 3) is exempt;
 - unavailable globals: `globalThis`, `window`, `document`, `eval`, `Function`, `Reflect`, `Proxy`, `Symbol`, `Map`, `Set`, `WeakMap`, `BigInt`, `Intl`, `Date`, `console`, `setTimeout`, `fetch`, `require`, `Math.random`, `Math.sin` and the like;
 - namespaces used as values (`const M = Math`).
@@ -90,6 +91,34 @@ Values are host JS values: numbers, strings, booleans, `null`, `undefined`, arra
 
 **Conversions.** Every conversion of a script value to a primitive is our own code (`toPrimitive`, `toStr`, `toNum`, `toKey` in `values.ts`), following the spec: arrays join, objects give `"[object Object]"`. No host conversion ever runs on a script object. Property keys are normalised before any host property access, so `o[["__proto__"]]` is caught as `__proto__`.
 
+### Missing values
+
+Reading something that isn't there is an error, unless the code says it expects it. JS would give `undefined`, which then surfaces far away as `NaN`, `"undefined"` in a string, or a crash on a later line. The rules:
+
+1. **Strict reads.** Reading a property an object doesn't have, an array or string index past the end, a negative one, or one that isn't a whole number (`xs[0.5]`, `xs[null]`) is a TypeError. The message names the expression and, when there are few, the keys that are there:
+   - ``` `n` has no property `x`; did you mean `dx`? (it has: id, dx, dy, dist, data) ```;
+   - ``` index 8 is past the end of `xs` (length 8): indexes run from 0 to 7 ```;
+   - ``` index -1 of `xs` is before the start: indexes count from 0; for the last element use `xs.at(-1)` ... ```.
+
+   A property that exists and holds `undefined` is not missing. Writing a new key, or an element at the end, is still fine. Calling a missing method is ``` `o` has no method `g` (it has: f) ```. Reading a property *of* `undefined` or `null` was already JS's own TypeError, and still is, soft or not (rule 2).
+2. **Soft reads** give `undefined` without an error. A read is soft when it is:
+   - on the left of `??`, along its whole member chain: in `o.a.b ?? 0` both `.a` and `.b` are soft (but if `o.a` is missing, reading `.b` of `undefined` is still an error, as in JS). Parentheses don't end the chain; a call does (`f().k ?? 0` reads `.k` softly, but whatever `f` reads is its own business). A `??` that is itself soft makes its right operand soft too, so `o.p ?? o.q ?? 4` is soft all along;
+   - right after `?.`: `o?.x`, `o?.[k]`, and the method lookup in `o.m?.()`. Only the link after the `?.` is soft: `o.c?.x` still needs `o.c`;
+   - the operand of `typeof`, along its whole member chain.
+
+   `"key" in obj` checks without reading. The compiler marks soft reads (`markSoft` in `compile.ts`) and emits `GETPS`, `GETLPS` or `GETES` for them, so a normal read pays nothing beyond the existence check its slow path already made. Prelude code (the callback methods) reads softly throughout.
+3. **`let` needs a starting value.** `let x;` is a compile error: ``give `x` a starting value, e.g. `let x = 0` or `let x = null` ``.
+4. **Too few arguments.** Calling a script function with fewer arguments than its required parameters is an error: ``` `f` expects 2 arguments (a, b) but got 1 ```, or ``expects at least 1 argument (a, b = 2)`` when some have defaults. The required count is the position of the last parameter without a default or `...rest`. An explicit `undefined` counts as an argument. Extra arguments are fine. Builtins keep their JS behaviour, and callbacks get what the array method passes. `step()` and `init()` are called with no arguments, so a required parameter on them is a load error.
+5. **Using the result of a function that returned nothing.** A script function "returns nothing" when it falls off its end or runs a bare `return;`. `return undefined` is a value. Each call site is compiled with a mode in the high bits of `CALL`/`CALLM`'s argument count (and an operand of `CALLV`/`CALLMV`):
+   - *discard*: an expression statement (`g();`), which may return nothing;
+   - *pass*: `return g()` and an arrow's expression body (`() => g()`), which hand the result to their own caller. If that caller uses it, the error names `g()`;
+   - *use*: everything else: an initializer, an assignment, an argument, an operand, a condition, an array element, the left of `??`.
+
+   Returning nothing to a *use* site is a TypeError reported at the call's line: ``` `my_rank()` didn't return a value, but its result is used here: end it with `return ...`, or call it on its own line if you don't need a result ```. Callbacks of `map`, `filter`, `find`, `findIndex`, `some`, `every`, `reduce` and `sort` are uses, with a hint for each method (``the function given to `filter()` didn't return a value: return true to keep the element``). `forEach` callbacks are discards.
+6. **Builtins keep their JS results.** `find`, `pop` and `shift` on an empty array, and `at` past the end, return `undefined`. `findIndex` and `indexOf` return -1. Using that `undefined` later is a clear error. Arithmetic, numeric `+`, unary `-`/`+`, `++`/`--`, compound assignment and `<` `<=` `>` `>=` all refuse an `undefined` operand: ``` `f` is undefined in `f + 1` (arithmetic on undefined gives NaN). If it may be missing, give it a default: `(f ?? 0)` ```. Reading a property of it gives ``cannot read `x` of undefined (`f` is undefined)``. String concatenation, template literals, `===`/`!==`, `??`, `typeof` and truthiness accept `undefined` as in JS. Only the slow paths check this, so the fast paths for numbers are unchanged.
+7. **Destructuring** follows the same rules. An array pattern needs as many elements as its last element without a default (holes and rest need nothing): ``cannot destructure `[1]` into `[a, b]`: it has only 1 element``. A missing key is an error unless the pattern gives it a default: `const { r = 0 } = me`. This holds in declarations, assignments, parameters and `for…of`.
+8. **Engine data** follows the same rules. A neighbour's broadcast that wasn't sent is a missing key, so the idioms are `n.data.count ?? null` and `"count" in n.data`. `pos()` returns a frozen array `[x, y]` that also has `x` and `y` properties, so `pos().x`, `const { x, y } = pos()` and `const [x, y] = pos()` all work. The inspector and `log` show it as `{x: 3, y: 4}`.
+
 **Errors** carry a JS class (`TypeError`, `ReferenceError`, `RangeError`, `SyntaxError` for compile errors), or our own `Unsupported` (section 1), `Memory`, or `Budget`. Messages name the expression and suggest fixes, for example ``cannot read `x` of undefined (`me` is undefined)``. `JsDroneVM.lastErrorKind` exposes the class, for the fuzzer.
 
 ## 3. Cost model (frozen)
@@ -112,11 +141,11 @@ Values are host JS values: numbers, strings, booleans, `null`, `undefined`, arra
   - `FOROFL`;
   - `UNPACK`/`UNPACKO` (simple destructuring).
 
-`costs.test.ts` pins the counts of reference programs. Examples: a counted loop costs 7 per iteration; `map`+`filter`+`reduce` over 20 elements costs 1,293; sorting 20 numbers with a comparator costs 3,616. Gather-500 costs the same 956,703 instructions per tick as at the end of the spike (about 1,900 per drone). Changing the compiler's output, the prelude or a builtin's charge changes these numbers, and level budgets are tuned against them, so such a change must update the test and this section together.
+`costs.test.ts` pins the counts of reference programs. Examples: a counted loop costs 7 per iteration; `map`+`filter`+`reduce` over 20 elements costs 1,293; sorting 20 numbers with a comparator costs 3,616. The missing-value rules added no instructions to existing code: with the same script, gather-500 executes exactly the same count on the VM before and after them. `scripts/gather.js` itself was rewritten for the rules (`?? null` for broadcasts not yet heard) and is cheaper: 959,880 instructions per tick against 1,090,384 before, averaged over ticks 21-220 of seed 1 (about 1,900 per drone). Time, gather-500 on the same script, old VM against new, interleaved, 15 repeats of 200 ticks after 20 warm-up: medians 17.1 and 19.9 ms per tick, minimums 11.4 and 11.8. The machine was busy (load average 17-19 on 16 cores before and after) and single runs ranged up to 138 ms, so only an upper bound is solid: the strict checks cost at most a few percent where the machine was quiet enough to tell. Changing the compiler's output, the prelude or a builtin's charge changes these numbers, and level budgets are tuned against them, so such a change must update the test and this section together.
 
 ### Instruction set
 
-97 opcodes. Inline Int32 operands follow each opcode. The interpreter's `switch` uses numeric literal case labels, because an imported-constant label made it 80x slower under vitest (spike, section 4). `opcodes.ts` documents each opcode's operands and stack effect. By group:
+100 opcodes. Inline Int32 operands follow each opcode. The interpreter's `switch` uses numeric literal case labels, because an imported-constant label made it 80x slower under vitest (spike, section 4). `opcodes.ts` documents each opcode's operands and stack effect. By group:
 
 | Group | Opcodes |
 |---|---|
@@ -125,11 +154,11 @@ Values are host JS values: numbers, strings, booleans, `null`, `undefined`, arra
 | locals | `LOAD s`, `STORE s`, `SET s`, `INCL s d`, `ADDL s` |
 | boxes (captured variables) | `LOADB`, `STOREB`, `SETB`, `NEWBOX`, `WRAPBOX`, `COPYBOX` |
 | upvalues, globals | `LOADU`, `STOREU`, `SETU`, `LOADG`, `STOREG`, `SETG`, `DEFG`, `UNDEFREF k`, `LOADBI id` |
-| properties | `GETP k`, `GETLP s k`, `GETE`, `SETP k`, `SETE`, `IN` |
+| properties | `GETP k`, `GETLP s k`, `GETE`, their soft forms `GETPS k`, `GETLPS s k`, `GETES` (section 2, "Missing values"), `SETP k`, `SETE`, `IN` |
 | arithmetic, logic | `ADD`, `SUB`, `MUL`, `DIV`, `MOD`, `POW`, `NEG`, `POS`, `NOT`, `TYPEOF`, `INC`, `DEC`, `ADDI`, `SUBI`, `MULI`, `MODI` |
 | comparison | `LT`, `LE`, `GT`, `GE`, `SEQ`, `SNE` |
 | jumps | `JMP`, `JF`, `JT`, `JFK` (`&&`), `JTK` (`\|\|`), `JNNK` (`??`), `JLT`, `JLE`, `JGT`, `JGE`, `JSEQ`, `JSNE`, `JNIL t d` (`?.`), `JNUNDEF` (defaults) |
-| calls | `CALL argc`, `CALLM k argc`, `CALLN id argc`, `CALLV`, `CALLMV k`, `RET`, `RETU`, `CLOSURE p` |
+| calls | `CALL argc`, `CALLM k argc` (the call mode in the high bits of argc), `CALLN id argc`, `CALLV mode`, `CALLMV k mode`, `RET`, `RETU`, `CLOSURE p` |
 | literals, spread | `ARR n`, `OBJ k n`, `APPEND`, `SPREADA`, `OBJSPREAD`, `OBJSET k`, `TEMPLATE n` |
 | iteration, destructuring | `FOROF_INIT`, `FOROF s t`, `FOROFL s t d`, `UNPACK n`, `UNPACKO k n`, `TOARR`, `OBJCHK`, `RESTA n`, `RESTO k` |
 | debugger | `LINE line` (free) |
@@ -170,7 +199,7 @@ No script value is or leads to a host object, function or prototype:
 
 ### Engine data: share frozen, or copy?
 
-`plan()` data is copied once per runtime into frozen script-prototype objects and shared by all drones. `neighbors()` returns fresh wrapper objects on each call (`{id, dx, dy, dist, data}`, writable, the drone's own). `data` is the engine's frozen inbox itself. `pos()` returns a fresh array. A write to frozen data throws ``this value is read-only: it comes from plan() or a neighbour's broadcast; copy it …`` (also from `push`, `sort`, `splice`, `fill`, `reverse` and `length =`). So engine values cannot be changed by a script, and players get a clear error instead of a silent copy.
+`plan()` data is copied once per runtime into frozen script-prototype objects and shared by all drones. `neighbors()` returns fresh wrapper objects on each call (`{id, dx, dy, dist, data}`, writable, the drone's own). `data` is the engine's frozen inbox itself. `pos()` returns a fresh frozen array with `x` and `y` properties. A write to frozen data throws ``this value is read-only: it comes from plan() or a neighbour's broadcast; copy it …`` (also from `push`, `sort`, `splice`, `fill`, `reverse` and `length =`). So engine values cannot be changed by a script, and players get a clear error instead of a silent copy.
 
 The alternative, a fresh mutable copy on each `neighbors()` call, is available as `new JsRuntime({ hostData: "copy" })`. It is charged to the drone's memory and gives identical results (same state hash). It costs about 30% more per tick on gather-500:
 
@@ -220,6 +249,7 @@ All are deliberate and tested:
 - **`sort`** follows V8's `array-sort.tq`: binary insertion under 8 elements, and one run plus binary insertion under 64. Below 64 elements it matches V8 even for an inconsistent comparator (NaN, random answers). From 64 up it is a stable merge sort, which matches V8 whenever the comparator is consistent.
 - **Callback methods** visit the indices that exist when they start, as JS does. When a callback shortens the array, `map` puts `undefined` where JS leaves a hole.
 - **Arrays have no holes**, `length` can only shrink, and the "Unsupported" refusals of section 1 apply.
+- **Missing values** (section 2) are errors where JS gives `undefined`. This is the one deviation the fuzzer doesn't see as one, because its V8 side runs under the same rules.
 
 ## 9. The differential fuzzer
 
@@ -229,16 +259,24 @@ All are deliberate and tested:
 - destructuring with defaults and rest, spread, optional chaining, `switch`, `do…while`, `for…of`, and functions with defaults;
 - block scoping. Callback parameters whose body nests other expressions get unique names, because shadowing is refused (section 1).
 
-Each program runs in our VM and in V8 (`node:vm`, a fresh context, strict mode). Their `out(v)` values are compared in a canonical form that keeps `-0`, `NaN` and `undefined`, together with the error class. Our compile errors count as V8's `SyntaxError`. Programs that exhaust our budget, and our documented "Unsupported" refusals, are skipped.
+It also covers the missing-value rules: strict reads of missing properties and out-of-range indexes, soft reads under `??`, `?.` and `typeof`, `in`, calls with too few arguments, functions that return nothing (used, dropped, and as `map` callbacks), short array patterns and object patterns with and without defaults, and reads of `pos()`, `neighbors()` and `plan()` (stubs that match `fuzzHost()` and `FUZZ_PLAN` in `testutil.ts`).
+
+Each program runs in our VM and in V8 (`node:vm`, a fresh context, strict mode). V8 runs it under the missing-value rules (`strictv8.ts`):
+- The prototypes of arrays, strings, numbers and booleans, and of every object literal and `JSON.parse` result, lead to a trap that throws on a missing string key.
+- Soft reads go through views that give `undefined`: a deep view for `??` and `typeof` chains, and a one-level view after `?.`.
+- Destructuring defaults go through a view that is soft only for the keys with defaults, in pattern order. Array patterns check their length.
+- Functions check their arity before their defaults run. A function that returns nothing returns a sentinel, which uses (and callbacks of the methods in rule 5) reject.
+- Operators check for `undefined` operands. Their `out(v)` values are compared in a canonical form that keeps `-0`, `NaN` and `undefined`, together with the error class. Our compile errors count as V8's `SyntaxError`. Programs that exhaust our budget, and our documented "Unsupported" refusals, are skipped.
 
 - `fuzz.test.ts`: seeds 1-200, about 2-3 s.
 - `npm run fuzz:jsvm`: 20,000 seeds; set `FUZZ_N` and `FUZZ_SEED` to change that. It prints every divergence with its program.
 
-Last long run: 30,000 programs, **0 divergences**; 129 skipped on budget, 117 as Unsupported.
+Last long run (with the missing-value rules): 20,000 programs, **0 divergences**; 29 skipped on budget, 53 as Unsupported. 5,548 ran to the end and 14,370 ended in the same TypeError on both sides. The run prints which rule our message came from: missing property 6,048, index out of range 1,840, reading a property of undefined 1,313, undefined operand 1,580, short array pattern 1,086, no return value 668, too few arguments 474.
 
 Bugs found by fuzzing and differential tests:
 - `sort` with comparators that return NaN ordered differently from V8, so the V8 algorithm was ported;
-- generator precedence bugs (`-1.toFixed`, `typeof x.split`), fixed in the generator itself.
+- generator precedence bugs (`-1.toFixed`, `typeof x.split`), fixed in the generator itself;
+- the strict V8 harness made every read of a repeated destructuring key soft when one occurrence had a default (`{ a: p, a: q = 0 }`); it now follows the pattern's order.
 
 Found by the language tests against V8:
 - `Math.floor.name` gave `"Math.floor"`;

@@ -11,7 +11,7 @@ function before(a, b) {
 }
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (target === null) {
     // my pad cell, counting from 0 (the pad starts at x = 2)
     const k = x - 2;

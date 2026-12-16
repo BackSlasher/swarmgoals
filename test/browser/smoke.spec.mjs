@@ -21,7 +21,7 @@ const FLY_OUT_THEN_SLIDE = `// Crossing paths
 
 function step() {
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < me.y) {
     move(0, 1);
   } else if (x < me.x) {
@@ -40,7 +40,7 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
     await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("crossing-paths");
     await page.evaluate((c) => { window.swarm.editor.setCode(c); window.swarm.load(); }, FLY_OUT_THEN_SLIDE);
     const line9 = page.locator("#editor .cm-line").nth(8);
-    await expect(line9).toHaveText("  const [x, y] = pos();");
+    await expect(line9).toHaveText("  const { x, y } = pos();");
     await expect(page.locator("#editor .cm-line").nth(7)).toHaveText("  const me = plan()[id()];");
 
     // Breakpoint on line 9 with a real gutter click...

@@ -31,7 +31,8 @@ export interface NativeCtx {
 
 export interface DroneApi {
   id(): number;
-  pos(): [number, number];
+  /** A read-only `[x, y]` with its own `x` and `y` as well. */
+  pos(): readonly number[];
   move(dx: number, dy: number): void;
   stop(): void;
   neighbors(): unknown[];
@@ -379,7 +380,7 @@ export const NAMESPACE_CONSTANTS = new Map<string, number>([
 export type MethodImpl = (c: NativeCtx, recv: never, base: number, argc: number) => unknown;
 
 function mutable(c: NativeCtx, a: unknown[], name: string): void {
-  if (Object.isFrozen(a)) c.fail(`this array is read-only: it comes from plan() or a neighbour's broadcast; copy it first (\`[...arr]\`) to ${name} it`, "TypeError");
+  if (Object.isFrozen(a)) c.fail(`this array is read-only: it comes from plan(), pos() or a neighbour's broadcast; copy it first (\`[...arr]\`) to ${name} it`, "TypeError");
 }
 
 function sameValueZero(a: unknown, b: unknown): boolean {

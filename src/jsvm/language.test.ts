@@ -3,13 +3,14 @@
 // class), and every refusal is checked for its message.
 
 import { describe, expect, it } from "vitest";
-import { compileError, runOurs, runV8 } from "./testutil";
+import { compileError, runOurs, runV8, runV8Raw } from "./testutil";
 import { compileProgram } from "./compile";
 
-/** Same printed values and the same error class (or none) in our VM and in V8. */
-function same(body: string): string[] {
+/** Same printed values and the same error class (or none) in our VM and in V8 under the strict
+ *  rules (strictv8.ts; `raw`: plain V8, for what the strict transform rewrites, such as String(f)). */
+function same(body: string, raw = false): string[] {
   const ours = runOurs(body);
-  const v8 = runV8(body);
+  const v8 = raw ? runV8Raw(body) : runV8(body);
   expect(ours.error === "Compile" ? ours.message : null, "compiles").toBeNull();
   expect({ out: ours.out, error: ours.error }).toEqual({ out: v8.out, error: v8.error });
   return ours.out;
@@ -26,7 +27,7 @@ describe("strings", () => {
   it("length, index, methods", () => {
     same(`
       const s = "Hello, drone world";
-      out(s.length); out(s[0]); out(s[100]); out(s[-1]); out(s.at(-1)); out(s.charAt(4)); out(s.charCodeAt(1)); out(s.codePointAt(0));
+      out(s.length); out(s[0]); out(s[100] ?? "none"); out(s[-1] ?? "none"); out(s.at(-1)); out(s.at(100)); out(s.charAt(4)); out(s.charCodeAt(1)); out(s.codePointAt(0));
       out(s.slice(7)); out(s.slice(-5, -1)); out(s.slice(3, 1)); out(s.substring(5, 2));
       out(s.indexOf("o")); out(s.indexOf("o", 5)); out(s.lastIndexOf("o")); out(s.indexOf("zz"));
       out(s.includes("drone")); out(s.includes("Drone")); out(s.startsWith("Hell")); out(s.startsWith("ello", 1)); out(s.endsWith("world")); out(s.endsWith("Hello", 5));
@@ -54,7 +55,7 @@ describe("strings", () => {
   it("string conversions in operators", () => {
     same(`
       out("3" * "4"); out("10" / 4); out("a" * 2); out("5" - 2); out("5" + 2); out(+"  42  "); out(-"x"); out(+[]); out(+[7]); out(+[1, 2]);
-      out([1, 2] + [3]); out({} + "!"); out(1 + null); out(1 + undefined); out(true + 1); out("b" > "a"); out("10" < "9"); out("10" < 9); out(null >= 0); out(undefined < 1);
+      out([1, 2] + [3]); out({} + "!"); out(1 + null); out(true + 1); out("b" > "a"); out("10" < "9"); out("10" < 9); out(null >= 0); out("a" + undefined); out(\`\${undefined}\`);
       out([2] * [3]); out([] + {}); out(\`\${[1, [2]]}|\${{}}|\${null}\`);
       let s = "a"; s += 1; s += [2]; out(s);
       let n = "5"; n++; out(n); let m = "x"; m--; out(m);
@@ -77,7 +78,7 @@ describe("functions as values", () => {
     same(`
       function add(a, b) { return a + b; }
       out(String(add)); out(\`\${(x) => x * 2}\`); out(String(Math.floor)); out("" + [].map);
-    `);
+    `, true);
   });
 
   it("calling a detached method is a TypeError, as in JS", () => {
@@ -184,7 +185,7 @@ describe("operators", () => {
       out(typeof 1); out(typeof "s"); out(typeof undefined); out(typeof null); out(typeof {}); out(typeof []); out(typeof (() => 1)); out(typeof nope);
       const o = { a: 1, n: null, f: () => 7, inner: { g: (x) => x * 2 } };
       out("a" in o); out("b" in o); out("toString" in o); out(0 in [5]); out(1 in [5]); out("length" in []); out("push" in []); out(2 in { 2: "x" });
-      out(o?.a); out(o.n?.x); out(o.missing?.deep.deeper); out(o.f?.()); out(o.nope?.()); out(o.inner?.g(4)); out(o.inner.h?.(1));
+      out(o?.a); out(o.n?.x); out((o.missing ?? null)?.deep.deeper); out(o.f?.()); out(o.nope?.()); out(o.inner?.g(4)); out(o.inner.h?.(1));
       out(o?.["a"]); const arr = null; out(arr?.[0]); out(arr?.length ?? "none"); const g = undefined; out(g?.(1));
       out([[1]]?.[0]?.[0]);
     `);
@@ -207,8 +208,8 @@ describe("operators", () => {
   it("default and rest parameters, destructuring with defaults and rest", () => {
     same(`
       function f(a, b = a * 2, c = b + 1) { return [a, b, c]; }
-      out(f(1)); out(f(1, undefined, 0)); out(f(1, null)); out(f());
-      function g(first, ...rest) { return [first, rest]; } out(g()); out(g(1)); out(g(1, 2, 3));
+      out(f(1)); out(f(1, undefined, 0)); out(f(1, null));
+      function g(first, ...rest) { return [first, rest]; } out(g(undefined)); out(g(1)); out(g(1, 2, 3));
       const h = ({ x, y = 10 }, [p, q = "d"] = []) => [x, y, p, q]; out(h({ x: 1 })); out(h({ x: 1, y: 2 }, ["a"]));
       const { a: first_a, b: renamed = 5, ...others } = { a: 1, c: 3, d: 4 }; out([first_a, renamed, others]);
       const [m = 1, [n, o] = [2, 3], ...tail] = [undefined, undefined, 7, 8]; out([m, n, o, tail]);

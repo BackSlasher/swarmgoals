@@ -7,8 +7,10 @@ describe("API docs", () => {
     for (const n of NATIVES) expect(apiDoc(n.name), n.name).toBeDefined();
     for (const d of API_DOCS) expect(d.signature.startsWith(d.name)).toBe(true);
     expect(apiDoc("neighbors")!.returns).toContain("{id, dx, dy, dist, data}");
-    expect(apiDoc("pos")!.returns).toContain("[x, y]");
-    expect(apiDocText(apiDoc("pos")!)).toContain("const [x, y] = pos()");
+    expect(apiDoc("pos")!.returns).toContain("{x, y}");
+    expect(apiDocText(apiDoc("pos")!)).toContain("const { x, y } = pos()");
+    expect(apiDocText(apiDoc("neighbors")!)).toContain("n.data.count ?? null");
+    expect(LANGUAGE.missing.join("\n")).toMatch(/`let x;` needs a starting value[\s\S]*too few arguments[\s\S]*didn't return a value[\s\S]*`find`/);
     expect(apiDocText(apiDoc("plan")!)).toContain("plan()[id()]");
     expect(apiDoc("id")!.returns).toContain("start at 0");
   });

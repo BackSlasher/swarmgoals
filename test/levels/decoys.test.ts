@@ -7,8 +7,10 @@
 // - It lives at src/levels/decoys/<levelId>/<name>.js, where <levelId> is the id
 //   of a registered level. <name> is lower-case words joined by dashes.
 // - Its first line is exactly `// decoy: <one-line reason it must fail>`.
-// - It must load (a syntax error proves nothing) and it is run like Submit: on
-//   every named test case of the level.
+// - It must compile (a syntax error proves nothing) and it is run like Submit:
+//   on every named test case of the level. A runtime error in its top-level code
+//   (say `plan()[x0 - 3]` before the start of the plan) ends that run like any
+//   other runtime error.
 // - Every decoy must FAIL AT LEAST ONE test case: the goal is not reached in
 //   time, or the run ends early.
 // - A decoy whose name starts with `crash-` must END THE RUN on at least one
@@ -21,6 +23,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { compileProgram } from "../../src/jsvm/compile";
 import { LEVELS, type Level } from "../../src/levels/index";
 import { type TestResult, verifyTest } from "../../src/verify/verify";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
@@ -79,12 +82,12 @@ describe.each(LEVELS.map((l) => [l.id, l] as const))("%s", (_id, level) => {
   const decoys = DECOYS.filter((d) => d.level === level.id);
   it.each(decoys.map((d) => [d.name, d] as const))("decoy %s fails", (_name, d) => {
     const mustCrash = d.name.startsWith("crash-");
+    expect(() => compileProgram(d.source), `${d.path} must compile`).not.toThrow();
     const seen: TestResult[] = [];
     for (const t of level.tests) {
       const r = verifyTest(level.config, d.source, t, runtime);
-      expect(r.loadError, `${d.path} must load`).toBeNull();
       seen.push(r);
-      const settled = mustCrash ? r.outcome?.kind === "crash" : !r.passed;
+      const settled = r.loadError !== null || (mustCrash ? r.outcome?.kind === "crash" : !r.passed);
       if (settled) return;
     }
     const want = mustCrash ? "end the run (collision, error or memory) on at least one test" : "fail at least one test";

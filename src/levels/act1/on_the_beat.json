@@ -14,7 +14,7 @@
   "hints": [
     "plan().frames[k] lists frame k's slots (frames count from 0), one per pad column, left to right: {x, y, r, g, b}. A slot with r = g = b = 0 is dark.",
     "The pad order changes between tests, so pos() is more useful than id() here.",
-    "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]."
+    "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]. A neighbour that hasn't broadcast yet sent nothing: read `n.data.f ?? null`, or check `\"f\" in n.data` first."
   ],
   "starter": "on_the_beat.js",
   "tests": [

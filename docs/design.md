@@ -144,8 +144,9 @@ Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its 
 
 ### JS runtime
 The details, measurements and risks are in [jsvm.md](jsvm.md).
-- **The subset:** `let`, `const`, functions and arrows, `if`, loops (`for`, `for...of`, `while`), arrays, objects, destructuring (`const [x, y] = pos()`), template literals, `===`, `??` and a deterministic part of `Math`. Rejected at load with a message saying why and what to use: `var`, `==`, `class`, `new`, `this`, `try`, regular expressions, `Math.random`, `Date`, `console` and so on.
-- **Style for starters:** plain top-level `const` for constants and plan data, top-level `let` for state, `const [x, y] = pos()`.
+- **The subset:** `let`, `const`, functions and arrows, `if`, loops (`for`, `for...of`, `while`), arrays, objects, destructuring (`const { x, y } = pos()`), template literals, `===`, `??`, `?.` and a deterministic part of `Math`. Rejected at load with a message saying why and what to use: `var`, `==`, `class`, `new`, `this`, `try`, regular expressions, `Math.random`, `Date`, `console` and so on.
+- **Style for starters:** plain top-level `const` for constants and plan data, top-level `let` for state, `const { x, y } = pos()`.
+- **Missing values are errors**, not a silent `undefined`: reading a missing property or an index past the end, `let x;` without a value, calling a function with too few arguments, and using the result of a function that returned nothing. Code that expects a gap says so: `n.data.count ?? null`, `"count" in n.data`, `o?.x`, a destructuring default. The exact rules are in [jsvm.md](jsvm.md), section 2.
 - **`random()`** is a seeded RNG for each robot (`Math.random` is rejected).
 - **CPU budget:** every bytecode instruction costs 1 (statement boundaries are free), a builtin call costs 1 plus 1 per element it touches. What happens when a robot exceeds the budget is set per level: it skips the tick, it is "fried", or it **yields and continues next tick**, so it simply thinks more slowly. The budget is also a visible game mechanic. Act 1's budgets (50,000) are about 200 times the reference solutions' peak use.
 - **Memory cap:** an approximate "values held" figure, measured by walking the reachable values when a drone's allocations could pass the cap; garbage never counts, so the error is deterministic.
@@ -161,7 +162,7 @@ The details, measurements and risks are in [jsvm.md](jsvm.md).
 ## 9. Robot API (Buzz-inspired)
 
 ```js
-id()  pos()  battery()                 // id() counts from 0; pos() returns [x, y]: integer cells, x right, y forward
+id()  pos()  battery()                 // id() counts from 0; pos() is {x, y} (also [x, y]): integer cells, x right, y forward
 move(dx, dy)  stop()                   // one cell per tick on the horizontal plane; applied after all robots step
 neighbors()                            // live robots in comm range (radio): [{id, dx, dy, dist, data}]; dead robots don't transmit
 plan()                                 // the level's read-only data, the same for every robot; plan()[id()] where rows are per robot
@@ -206,7 +207,7 @@ log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
 - **Coordination is a core lesson.** Two identical programs heading for the same cell will crash. Breaking the symmetry, by reserving cells over `broadcast`, by priority on `id()`, or with `random()` back-off, is worth a level of its own.
 - **Later:** cells smaller than robots, where a robot has a footprint such as 2×2. This allows finer positioning and robots of different sizes.
 - **Later: a 3D engine for flying chassis.** Cells become `(x, y, z)` with a small number of discrete altitude layers stacked over the horizontal (x, y) plane; y stays forward, never altitude. Drones can then pass over each other, and over ground robots, and duck under cover; obstacles get a height. Collision rules carry over unchanged, applied to 3D cells.
-  - Keeping the door open costs almost nothing now. Array destructuring ignores extra elements, so `pos()` can later return `[x, y, z]` and `const [x, y] = pos()` still works. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
+  - Keeping the door open costs almost nothing now. `pos()` can later gain a `z` property (and a third element), and `const { x, y } = pos()` and `const [x, y] = pos()` still work. `move(dx, dy)` can later accept an optional `dz` that defaults to 0. Internally, store positions in a way that can gain a `z` field without changes everywhere else.
 
 Neighbour queries use a spatial hash grid. All randomness comes from one world PRNG, plus one PRNG per robot derived from it. The simulation never uses `Math.random`, wall-clock time or unstable iteration order.
 

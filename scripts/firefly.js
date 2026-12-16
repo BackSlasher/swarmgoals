@@ -26,7 +26,7 @@ function init() {
 }
 
 function step() {
-  const saw = neighbors().some((o) => o.data.flash === true);
+  const saw = neighbors().some((o) => "flash" in o.data); // only a drone that flashed last tick sent it
 
   let p = phase + 1;
   if (saw) {

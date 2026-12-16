@@ -7,7 +7,7 @@ import { expect, test } from "./fixtures.mjs";
 
 test("head-count: a breakpoint only for drone #2, set from the gutter menu, pauses only drone 2", async ({ page, openApp, shot }) => {
   const solution = await readFile("/harness/solutions/head_count.js", "utf8");
-  const line = solution.split("\n").findIndex((l) => l.includes("const [x, y] = pos();")) + 1;
+  const line = solution.split("\n").findIndex((l) => l.includes("const { x, y } = pos();")) + 1;
   expect(line).toBeGreaterThan(0);
   await openApp("head-count");
   await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("head-count");
@@ -16,7 +16,7 @@ test("head-count: a breakpoint only for drone #2, set from the gutter menu, paus
   await expect.poll(() => page.evaluate(() => window.swarm.state.selected)).toBe(2);
 
   const target = page.locator("#editor .cm-line").nth(line - 1);
-  await expect(target).toContainText("const [x, y] = pos();");
+  await expect(target).toContainText("const { x, y } = pos();");
   const box = await target.boundingBox();
   const gutter = await page.locator("#editor .cm-bp-gutter").boundingBox();
   const at = { x: gutter.x + gutter.width / 2, y: box.y + box.height / 2 };

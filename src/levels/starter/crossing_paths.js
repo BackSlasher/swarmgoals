@@ -13,7 +13,7 @@ function step() {
   t += 1;
   // TODO: wait for your turn. Drone 0 goes first, then drone 1, ...
 
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < me.y) {
     move(0, 1);
   } else if (x < me.x) {

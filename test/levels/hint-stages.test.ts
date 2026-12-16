@@ -44,7 +44,7 @@ describe("hint stages", () => {
   it("1-3 Out of the van: plan()[x0 - 3], read once on the pad, solves it", () => {
     expect(run("out-of-the-van", (s) => s).passed).toBe(false);
     const r = run("out-of-the-van", (s) =>
-      patch(s, "const me = plan()[id()]; // TODO: id() is a name, not a place on the pad", "const [x0, y0] = pos();\nconst me = plan()[x0 - 3];"),
+      patch(s, "const me = plan()[id()]; // TODO: id() is a name, not a place on the pad", "const x0 = pos().x;\nconst me = plan()[x0 - 3];"),
     );
     expect(r.passed).toBe(true);
   });
@@ -64,7 +64,7 @@ describe("hint stages", () => {
     }
     if (left === null) {
       rank = 0;
-    } else if (left.data.n !== undefined) {
+    } else if ("n" in left.data) {
       rank = left.data.n + 1;
     }
   }

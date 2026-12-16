@@ -152,10 +152,10 @@ describe("Act 1 on the JS runtime", () => {
     expect(scores).toEqual({
       "first-light": { codeSize: 92, ticks: 18, drones: 8, energy: 204 },
       "crossing-paths": { codeSize: 125, ticks: 99, drones: 12, energy: 95 },
-      "out-of-the-van": { codeSize: 102, ticks: 18, drones: 10, energy: 234 },
+      "out-of-the-van": { codeSize: 100, ticks: 18, drones: 10, energy: 234 },
       "head-count": { codeSize: 116, ticks: 22, drones: 8, energy: 251 },
-      "count-off": { codeSize: 205, ticks: 33, drones: 12, energy: 353 },
-      "on-the-beat": { codeSize: 292, ticks: 67, drones: 10, energy: 626 },
+      "count-off": { codeSize: 203, ticks: 33, drones: 12, energy: 353 },
+      "on-the-beat": { codeSize: 296, ticks: 67, drones: 10, energy: 626 },
     });
   });
 
@@ -175,11 +175,11 @@ describe("Act 1 on the JS runtime", () => {
 
   it("Crossing paths: the climb-then-slide solution from level 1 crashes", () => {
     const l = levelById("crossing-paths")!;
-    // 1-2's plan is colourless (no r, g, b), so 1-1's code pasted as is fails on light(undefined, ...) at once.
+    // 1-2's plan is colourless (no r, g, b), so 1-1's code pasted as is fails on reading me.r at once.
     const verbatim = verify(l, solution("first_light"));
     const o = verbatim.tests[0]!.outcome;
     expect(o).toMatchObject({ kind: "crash", tick: 1 });
-    expect(o?.kind === "crash" && o.crashes[0]).toMatchObject({ reason: "error", message: expect.stringMatching(/light\(r, g, b\) expects three numbers .* r is not a number/) });
+    expect(o?.kind === "crash" && o.crashes[0]).toMatchObject({ reason: "error", message: "drone:7: `me` has no property `r` (it has: x, y). If it may be missing, write `me.r ?? fallback`" });
     // Without its light() call, it flies out and the two ends meet in the middle.
     const r = verify(l, solution("first_light").replace(/^\s*light\(me\.r, me\.g, me\.b\);\n/m, ""));
     for (const s of r.tests) {

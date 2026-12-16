@@ -11,7 +11,7 @@ let rank = null; // my place in line, counting from 0 (null: not known yet)
 
 function step() {
   t += 1;
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (rank === null) {
     rank = 0;
     for (const n of neighbors()) {

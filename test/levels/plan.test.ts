@@ -51,10 +51,10 @@ function step() {
   const p = plan();
   let sum = 0;
   for (const v of p.list) sum += v;
-  log([sum, p.list.length, Object.keys(p).join(","), p.nested.deep.v, p.name, p.missing === undefined].join(" "));
+  log([sum, p.list.length, Object.keys(p).join(","), p.nested.deep.v, p.name, !("missing" in p), p.missing ?? "none"].join(" "));
 }`);
     w.step();
-    expect(w.inspect(0)!.log[0]!.text).toBe("60 3 list,name,nested 7 show true");
+    expect(w.inspect(0)!.log[0]!.text).toBe("60 3 list,name,nested 7 show true none");
     w.dispose();
   });
 

@@ -29,7 +29,7 @@ function init() {
 
 function step() {
   t += 1;
-  const [x, y] = pos();
+  const { x, y } = pos();
   const me = id();
   const nb = neighbors();
 
@@ -44,9 +44,9 @@ function step() {
   lead = me;
   hop = 0;
   for (const o of nb) {
-    const ol = o.data.lead, oh = o.data.hop;
-    if (ol !== undefined && oh !== undefined && oh + 1 <= MAX_HOPS) {
-      if (ol < lead || (ol === lead && oh + 1 < hop)) {
+    const oh = o.data.hop ?? MAX_HOPS; // nothing heard yet (the first tick): too far to follow
+    if (oh + 1 <= MAX_HOPS) {
+      const ol = o.data.lead; if (ol < lead || (ol === lead && oh + 1 < hop)) { // lead and hop are sent together
         lead = ol;
         hop = oh + 1;
       }
@@ -66,7 +66,7 @@ function step() {
     }
     let up = null;
     for (const o of nb) { // sorted by id, so this picks the lowest id
-      if (o.data.lead === lead && o.data.hop === hop - 1) {
+      if ((o.data.lead ?? -1) === lead && o.data.hop === hop - 1) { // -1: nothing heard yet
         up = o;
         break;
       }
@@ -98,7 +98,7 @@ function step() {
     }
     if (allBlocked && random() < 0.25) {
       const side = random() < 0.5 ? 1 : -1;
-      let sdx, sdy;
+      let sdx = 0, sdy = 0;
       if (options[0][0] !== 0) {
         sdx = 0;
         sdy = side;
@@ -127,8 +127,8 @@ function step() {
     want = null;
     if (w === null) return;
     for (const o of nb) {
-      const ow = o.data.want;
-      if (o.id < me && ow !== undefined && ow !== null && ow.x === w.x && ow.y === w.y) {
+      const ow = o.data.want ?? null; // only drones that proposed this cycle sent one
+      if (o.id < me && ow !== null && ow.x === w.x && ow.y === w.y) {
         status("yielding");
         return;
       }

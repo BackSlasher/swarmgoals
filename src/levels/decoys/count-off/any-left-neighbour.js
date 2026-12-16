@@ -9,7 +9,7 @@ function step() {
     for (const o of neighbors()) {
       if (o.dx < 0) {
         seenLeft = true;
-        if (o.data.n !== undefined) {
+        if ("n" in o.data) {
           rank = o.data.n + 1;
           break;
         }
@@ -21,7 +21,7 @@ function step() {
   if (t <= plan().length) return;
 
   const me = plan()[rank];
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (x < me.x) {
     move(1, 0);

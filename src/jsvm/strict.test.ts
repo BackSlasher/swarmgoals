@@ -1,0 +1,245 @@
+// Missing values are errors unless the code says it expects them (docs/jsvm.md,
+// "Missing values"). Each rule is checked for its message in our VM and for
+// agreement with V8 under the same rules (strictv8.ts): the same printed values
+// and the same error class, or both fine.
+
+import { describe, expect, it } from "vitest";
+import { levelById } from "../levels/index";
+import { verifySolution } from "../verify/verify";
+import { createJsRuntime } from "../worker/jsRuntime";
+import { compileError, makeVM, runOurs, runV8, testHost } from "./testutil";
+
+/** Run in both; they must agree. `api`: pos(), neighbors() and plan() answer as in testutil's fuzzHost(). */
+function both(body: string, api = false) {
+  const ours = runOurs(body, {}, api);
+  const v8 = runV8(body, { api });
+  expect(ours.error === "Compile" ? "SyntaxError" : ours.error, `ours: ${ours.message}\nV8: ${v8.message}`).toBe(v8.error);
+  expect(ours.out).toEqual(v8.out);
+  return ours;
+}
+/** The printed values of a program that must run to the end. */
+const ok = (body: string, api = false): string[] => {
+  const o = both(body, api);
+  expect(o.error, o.message).toBeNull();
+  return o.out;
+};
+/** Our message for a program that must fail with a TypeError (without the "drone:<line>: " prefix). */
+const err = (body: string, api = false): string => {
+  const o = both(body, api);
+  expect(o.error, o.message).toBe("TypeError");
+  return o.message!.replace(/^drone:\d+: /, "");
+};
+
+describe("strict reads", () => {
+  it("a missing property is an error that lists what is there", () => {
+    expect(err(`const n = { id: 1, dx: 2, dy: 0, dist: 2, data: {} }; out(n.x);`)).toBe("`n` has no property `x`; did you mean `dx`? (it has: id, dx, dy, dist, data)");
+    expect(err(`const o = {}; out(o.a);`)).toBe("`o` has no property `a` (it is empty). If it may be missing, write `o.a ?? fallback`");
+    expect(err(`const o = { count: 1 }; out(o.cuont);`)).toBe("`o` has no property `cuont`; did you mean `count`? (it has: count)");
+    expect(err(`const o = { a: 1, b: 2 }; out(o["c"]);`)).toMatch(/^`o` has no property `c` \(it has: a, b\)/);
+    expect(err(`out((5).x);`)).toBe("`5` is a number: it has no property `x`");
+  });
+
+  it("an array or string index past the end, negative or fractional is an error", () => {
+    expect(err(`const xs = [1, 2, 3, 4, 5, 6, 7, 8]; out(xs[8]);`)).toBe("index 8 is past the end of `xs` (length 8): indexes run from 0 to 7");
+    expect(err(`const xs = []; out(xs[0]);`)).toBe("index 0 is past the end of `xs` (it is empty)");
+    expect(err(`const xs = [1, 2]; out(xs[-1]);`)).toBe("index -1 of `xs` is before the start: indexes count from 0; for the last element use `xs.at(-1)` or `xs[xs.length - 1]`");
+    expect(err(`const xs = [1, 2]; out(xs[0.5]);`)).toBe("index 0.5 of `xs` is not a whole number (length 2)");
+    expect(err(`const xs = [1, 2]; const k = null; out(xs[k]);`)).toBe("index null of `xs` is not a number");
+    expect(err(`const s = "abc"; out(s[3]);`)).toBe("index 3 is past the end of `s` (length 3): indexes run from 0 to 2");
+  });
+
+  it("a property that is there but holds undefined is not missing", () => {
+    expect(ok(`const o = { a: undefined }; out(o.a); const xs = [1]; xs[2] = 3; out(xs[1]);`)).toEqual(["undefined", "undefined"]);
+  });
+
+  it("writing a new key or element is still fine", () => {
+    expect(ok(`const o = {}; o.k = 3; out(o.k); const xs = [1]; xs[1] = 2; out(xs);`)).toEqual(["3", "[1,2]"]);
+  });
+
+  it("reading through undefined stays JS's own error, soft or not", () => {
+    expect(err(`const o = { a: 1 }; out(o.b.c ?? 0);`)).toBe("cannot read `c` of undefined (`o.b` is undefined)");
+    expect(err(`const o = { a: 1 }; out(typeof o.b.c);`)).toBe("cannot read `c` of undefined (`o.b` is undefined)");
+  });
+});
+
+describe("soft reads: ??, ?. and typeof", () => {
+  it("give undefined instead of an error", () => {
+    expect(ok(`const o = { a: 1 }; out(o.b ?? "none"); out(o.b?.c ?? "deep"); out(typeof o.b); out("b" in o); out(o?.a); out([1][5] ?? 0); out("ab"[7] ?? "?");`)).toEqual([
+      '"none"',
+      '"deep"',
+      '"undefined"',
+      "false",
+      "1",
+      "0",
+      '"?"',
+    ]);
+  });
+
+  it("?? covers the whole member chain on its left, and passes softness on to a ?? on its right", () => {
+    expect(ok(`const o = { a: { b: 2 } }; out(o.a.c ?? o.a.b); out(o.x?.y.z ?? 1); out((o.b ?? o.c) ?? 3); out(o.p ?? o.q ?? 4);`)).toEqual(["2", "1", "3", "4"]);
+    // the right operand alone is a normal read
+    expect(err(`const o = { a: 1 }; out(o.b ?? o.c);`)).toMatch(/^`o` has no property `c`/);
+    // a call ends the chain: its result is read strictly
+    expect(err(`const f = () => ({}); out(f().k ?? 0); out(f().k.j ?? 0);`)).toBe("cannot read `j` of undefined (`f().k` is undefined)");
+  });
+
+  it("?. makes only the read after it soft", () => {
+    expect(ok(`const o = { a: null, b: {} }; out(o.a?.x); out(o.b?.x); out(o.g?.());`)).toEqual(["undefined", "undefined", "undefined"]);
+    expect(err(`const o = { b: {} }; out(o.c?.x);`)).toMatch(/^`o` has no property `c`/);
+  });
+
+  it("`in` checks without reading", () => {
+    expect(ok(`const d = { n: 1 }; out("n" in d); out("count" in d); out(d.count ?? null);`)).toEqual(["true", "false", "null"]);
+  });
+});
+
+describe("let needs a starting value", () => {
+  it("`let x;` is a compile error", () => {
+    expect(compileError("let x;").message).toBe("give `x` a starting value, e.g. `let x = 0` or `let x = null`");
+    expect(compileError("function f() { let a = 1, b; }").message).toBe("give `b` a starting value, e.g. `let b = 0` or `let b = null`");
+    expect(ok(`let x = null; let y = undefined; out(x); out(y);`)).toEqual(["null", "undefined"]);
+  });
+});
+
+describe("calls with too few arguments", () => {
+  it("are errors unless the missing parameters have defaults", () => {
+    expect(err(`function f(a, b) { return a + b; } out(f(1));`)).toBe("`f` expects 2 arguments (a, b) but got 1");
+    expect(err(`const f = (a) => a; out(f());`)).toBe("`f` expects 1 argument (a) but got 0");
+    expect(err(`function f(a, b = 2) { return a + b; } out(f());`)).toBe("`f` expects at least 1 argument (a, b = 2) but got 0");
+    expect(ok(`function f(a, b = 2) { return a + b; } out(f(1)); out(f(1, 3, 9)); function g(...r) { return r.length; } out(g());`)).toEqual(["3", "4", "0"]);
+  });
+
+  it("count also when the result is dropped, and an explicit undefined is an argument", () => {
+    expect(err(`function f(a, b) { return 1; } f(1);`)).toBe("`f` expects 2 arguments (a, b) but got 1");
+    expect(ok(`function f(a) { return a; } out(f(undefined));`)).toEqual(["undefined"]);
+  });
+
+  it("callbacks of array methods get what JS passes them", () => {
+    expect(ok(`out([1, 2].map((x, i, all) => x + i + all.length));`)).toEqual(["[3,5]"]);
+  });
+
+  it("step() and init() may not have required parameters", () => {
+    const { load } = makeVM("function step(t) {}", {}, testHost());
+    expect(load.ok).toBe(false);
+    expect(load.error!.message).toBe("drone:1: `step()` is called with no arguments, so it can't have parameters (t): remove them, or give them defaults");
+    expect(makeVM("function init(seed = 0) {}\nfunction step() {}", {}, testHost()).load.ok).toBe(true);
+  });
+});
+
+describe("using the result of a function that returned nothing", () => {
+  const NO_VALUE = "`g()` didn't return a value, but its result is used here: end it with `return ...`, or call it on its own line if you don't need a result";
+
+  it("is an error wherever the value is used", () => {
+    for (const use of ["out(g());", "const w = g();", "let x = 0; x = g();", "out([g()]);", "const o = { a: g() };", "if (g()) out(1);", 'out(g() ?? "x");', "out(1 + g());"]) {
+      expect(err(`function g() { } ${use}`), use).toBe(NO_VALUE);
+    }
+    expect(err(`function g() { return; } out(g());`)).toBe(NO_VALUE);
+    expect(err(`function g(x) { if (x) return 1; } out(g(true)); out(g(false));`)).toBe(NO_VALUE);
+  });
+
+  it("names the function, as in the Head count report", () => {
+    expect(err(`function my_rank() { const r = 1; } const k = my_rank();`)).toBe(
+      "`my_rank()` didn't return a value, but its result is used here: end it with `return ...`, or call it on its own line if you don't need a result",
+    );
+  });
+
+  it("is fine when the result is dropped or passed on by return, and `return undefined` is a value", () => {
+    expect(ok(`function g() { } g(); function h() { return g(); } h(); const k = () => g(); k(); out("fine");`)).toEqual(['"fine"']);
+    expect(ok(`function g() { return undefined; } out(g());`)).toEqual(["undefined"]);
+    // passed on and then used: the innermost function is named
+    expect(err(`function g() { } function h() { return g(); } out(h());`)).toBe(NO_VALUE);
+  });
+
+  it("applies to callbacks whose result the array method uses, not to forEach", () => {
+    expect(err(`function g() { } out([1].map((x) => g()));`)).toBe(NO_VALUE);
+    expect(err(`out([1].filter((x) => { x > 0; }));`)).toBe("the function given to `filter()` didn't return a value: return true to keep the element");
+    expect(ok(`function g() { } [1].forEach((x) => g()); out("ok");`)).toEqual(['"ok"']);
+  });
+});
+
+describe("builtins keep their JS results", () => {
+  it("find, pop, shift and at give undefined; findIndex and indexOf give -1", () => {
+    expect(ok(`const xs = [1]; out(xs.find((x) => x > 5)); out(xs.pop()); out(xs.pop()); out([].shift()); out([1].at(4)); out([1].findIndex((x) => x > 5)); out([1].indexOf(7));`)).toEqual([
+      "undefined",
+      "1",
+      "undefined",
+      "undefined",
+      "undefined",
+      "-1",
+      "-1",
+    ]);
+  });
+
+  it("but using that undefined later is a clear error", () => {
+    expect(err(`const f = [1].find((x) => x > 5); out(f.x);`)).toBe("cannot read `x` of undefined (`f` is undefined)");
+    expect(err(`const f = [1].find((x) => x > 5); out(f + 1);`)).toBe("`f` is undefined in `f + 1` (arithmetic on undefined gives NaN). If it may be missing, give it a default: `(f ?? 0)`");
+    expect(err(`const u = [].pop(); out(u < 1);`)).toBe("`u` is undefined in `u < 1`, so it can't be compared. If it may be missing, check `u !== undefined` first");
+    expect(err(`let u = [].pop(); u += 1;`)).toBe("`u` is undefined in `u += 1` (arithmetic on undefined gives NaN). If it may be missing, give it a default: `(u ?? 0)`");
+    expect(err(`const u = [].pop(); out(-u);`)).toMatch(/^`u` is undefined in `-u`/);
+    expect(err(`out(undefined * 2);`)).toBe("`undefined * 2` uses undefined, and arithmetic on undefined gives NaN");
+    expect(ok(`const f = [1].find((x) => x > 5) ?? null; out(f); const u = [].pop(); out(\`\${u}\`); out(u === undefined); out("s" + u);`)).toEqual(['null', '"undefined"', "true", '"sundefined"']);
+  });
+});
+
+describe("destructuring", () => {
+  it("a short array is an error unless the missing elements have defaults", () => {
+    expect(err(`const [a, b] = [1];`)).toBe("cannot destructure `[1]` into `[a, b]`: it has only 1 element. If some may be missing, give them defaults, e.g. `[a, b = 0]`");
+    expect(err(`const [a, ...r] = [];`)).toMatch(/it has no elements/);
+    expect(ok(`const [a, b = 5] = [1]; out(b); const [c, ...r] = [1]; out(r); const [, d] = [1, 2, 3]; out(d);`)).toEqual(["5", "[]", "2"]);
+  });
+
+  it("a missing key is an error unless the pattern gives a default", () => {
+    expect(err(`const { x, y } = { x: 1 };`)).toBe("cannot destructure `{ x: 1 }` into `{ x, y }`: it has no property `y` (it has: x). If it may be missing, give it a default: `{ y = 0 }`");
+    expect(err(`const { x: { z } } = { x: {} };`)).toBe("cannot destructure into `{ z }`: it has no property `z` (it is empty). If it may be missing, give it a default: `{ z = 0 }`");
+    expect(ok(`const { x, y = 2 } = { x: 1 }; out(y); const { a, ...rest } = { a: 1, b: 2 }; out(rest);`)).toEqual(["2", '{"b":2}']);
+    // a repeated key is soft only where it has the default
+    expect(err(`const { a: p = 1, a: q } = {};`)).toMatch(/no property `a`/);
+  });
+
+  it("parameters and for-of patterns too", () => {
+    expect(err(`function f({ x, y }) { return x; } out(f({ x: 1 }));`)).toMatch(/no property `y`/);
+    expect(err(`for (const [a, b] of [[1, 2], [3]]) out(a + b);`)).toMatch(/it has only 1 element/);
+  });
+});
+
+describe("pos(), neighbors() and plan()", () => {
+  it("pos() has x and y and is still [x, y]", () => {
+    expect(ok(`out(pos().x); out(pos().y); const { x, y } = pos(); out([x, y]); const [a, b] = pos(); out(a + b); out(pos().length); out([...pos()]);`, true)).toEqual([
+      "3",
+      "4",
+      "[3,4]",
+      "7",
+      "2",
+      "[3,4]",
+    ]);
+    expect(err(`out(pos().z);`, true)).toBe("`pos()` has no property `z` (it has: x, y, and elements 0 to 1)");
+    expect(err(`out(pos()[2]);`, true)).toBe("index 2 is past the end of `pos()` (length 2): indexes run from 0 to 1");
+  });
+
+  it("engine data follows the same rules: broadcasts are read with ?? or checked with in", () => {
+    expect(err(`const n = neighbors()[1]; out(n.data.n);`, true)).toBe("`n.data` has no property `n` (it is empty). If it may be missing, write `n.data.n ?? fallback`");
+    expect(ok(`const n = neighbors()[1]; out(n.data.n ?? null); out("n" in n.data); out(neighbors()[0].data.n);`, true)).toEqual(["null", "false", "2"]);
+    expect(err(`out(plan()[1].r); out(plan()[0].r);`, true)).toBe("`plan()[0]` has no property `r` (it has: x, y). If it may be missing, write `plan()[0].r ?? fallback`");
+    expect(err(`out(plan()[5]);`, true)).toBe("index 5 is past the end of `plan()` (length 2): indexes run from 0 to 1");
+  });
+
+  it("a missing method names the object", () => {
+    expect(err(`const o = { f: 1 }; out(o.g());`)).toBe("`o` has no method `g` (it has: f)");
+  });
+});
+
+describe("Head count regression (the player's code)", () => {
+  const MY_RANK = `function my_rank() { const my_x = pos().x; return neighbors().filter(n=>n.x < my_x).length; }`;
+  const source = (body: string) => `${body}\nconst me = plan()[my_rank()];\nfunction step() {\n  const { x, y } = pos();\n  light(me.r, me.g, me.b);\n  if (x < me.x) move(1, 0);\n  else if (x > me.x) move(-1, 0);\n  else if (y < me.y) move(0, 1);\n}\n`;
+  const run = (body: string) => verifySolution({ level: levelById("head-count")!.config, source: source(body), tests: levelById("head-count")!.tests, runtime: createJsRuntime() });
+
+  it("pos().x is fine, and n.x is an error that points at dx", () => {
+    const r = run(MY_RANK);
+    expect(r.passed).toBe(false);
+    expect(r.tests[0]!.reason).toBe("script failed to load: drone:1: `n` has no property `x`; did you mean `dx`? (it has: id, dx, dy, dist, data)");
+  });
+
+  it("with n.dx < 0 it solves the level", () => {
+    expect(run(`function my_rank() { return neighbors().filter((n) => n.dx < 0).length; }`).passed).toBe(true);
+  });
+});

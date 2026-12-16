@@ -24,15 +24,15 @@ function mySlot(x) {
 }
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   const s = mySlot(x);
   const placed = y === s.y;
   if (placed) {
     let low = NEED;
     for (const n of neighbors()) {
-      const nf = n.data.f;
-      let v = n.data.s;
-      if (nf === undefined || nf < frame) {
+      const nf = n.data.f ?? null; // null: it hasn't broadcast yet
+      let v = n.data.s ?? 0;
+      if (nf === null || nf < frame) {
         v = 0;
       } else if (nf > frame) {
         v = NEED;

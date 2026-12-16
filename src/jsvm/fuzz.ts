@@ -7,6 +7,12 @@
 // bounded, there is no recursion, and the generator stays inside what the VM
 // promises to run exactly as JS does (no fractional powers, sort always with a
 // comparator, no Object.prototype names as keys).
+//
+// The strict rules (docs/jsvm.md, "Missing values") get their own share: reads
+// of missing properties and out-of-range indexes, the same under `??`, `?.` and
+// typeof, calls with too few arguments, using the result of a function that
+// returned nothing, short array patterns, and reads of the drone API (pos(),
+// neighbors() and plan(), answered by testutil's fuzzHost() and FUZZ_PLAN).
 
 import { runOurs, runV8 } from "./testutil";
 
@@ -40,6 +46,8 @@ const KEYS = ["a", "b", "c", "k1", "x", "y"];
 export class Gen {
   private vars: Record<Exclude<T, "any">, string[]> = { num: [], str: [], bool: [], arr: [], obj: [] };
   private fns: string[] = [];
+  /** Functions of one number that return nothing when it is not positive. */
+  private gfns: string[] = [];
   private n = 0;
   private depth = 0;
   private lines: string[] = [];
@@ -50,6 +58,7 @@ export class Gen {
     for (const t of ["num", "str", "arr", "obj", "bool"] as const) this.declare(t);
     const nf = r.int(3);
     for (let i = 0; i < nf; i++) this.func();
+    if (r.chance(0.5)) this.gfunc();
     const ns = 6 + r.int(14);
     for (let i = 0; i < ns; i++) this.stmt(0);
     for (const t of ["num", "str", "arr", "obj", "bool"] as const) for (const v of this.vars[t]) this.lines.push(`out(${v});`);
@@ -79,6 +88,14 @@ export class Gen {
     this.fns.push(name);
   }
 
+  private gfunc(): void {
+    const name = `g${this.gfns.length}`;
+    const body = this.withLocals({ num: ["p"] }, () => this.expr("num"));
+    if (this.r.chance(0.5)) this.lines.push(`function ${name}(p) { if (p > 0) return ${body}; }`);
+    else this.lines.push(`function ${name}(p) { if (p > 0) { return ${body}; } else { return; } }`);
+    this.gfns.push(name);
+  }
+
   private withLocals<R>(locals: Partial<Record<Exclude<T, "any">, string[]>>, f: () => R): R {
     const saved = this.vars;
     this.vars = { num: [...saved.num], str: [...saved.str], bool: [...saved.bool], arr: [...saved.arr], obj: [...saved.obj] };
@@ -98,7 +115,7 @@ export class Gen {
   private stmt(d: number): void {
     const r = this.r;
     const pad = "  ".repeat(d);
-    const k = r.int(d > 1 ? 7 : 11);
+    const k = r.int(d > 1 ? 7 : 14);
     const L = (s: string): void => void this.lines.push(pad + s);
     switch (k) {
       case 0:
@@ -157,10 +174,33 @@ export class Gen {
       case 9: {
         const a = this.fresh(),
           b = this.fresh();
-        L(`const { a: ${a}, ...${b} } = ${this.expr("obj")};`);
+        L(`const { a: ${a}${r.chance(0.85) ? ` = ${this.expr("num")}` : ""}, ...${b} } = ${this.expr("obj")};`);
         L(`out(${a}); out(${b});`);
         return;
       }
+      case 11: {
+        // array patterns need their elements, unless they have defaults
+        const a = this.fresh(),
+          b = this.fresh();
+        L(`const [${a}${r.chance(0.5) ? ` = ${this.expr("num")}` : ""}, ${b}${r.chance(0.7) ? ` = ${this.expr("num")}` : ""}] = ${r.chance(0.3) ? "pos()" : this.expr("arr")};`);
+        L(`out(${a}); out(${b});`);
+        return;
+      }
+      case 12: {
+        // object patterns: a missing key needs a default
+        const a = this.fresh(),
+          b = this.fresh();
+        // [source, its keys]; a key from another source is (mostly) missing
+        const [src, keys] = r.pick([["pos()", ["x", "y"]], ["neighbors()[0]", ["dx", "dy", "id"]], ["neighbors()[0].data", ["n", "lead"]], ["plan()[1]", ["x", "r"]], [this.expr("obj"), ["a", "b"]]] as const);
+        const k = () => (r.chance(0.85) ? r.pick(keys) : r.pick(["x", "n", "r", "k1"]));
+        L(`const { ${k()}: ${a}${r.chance(0.4) ? ` = ${this.expr("num")}` : ""}, ${k()}: ${b}${r.chance(0.6) ? ` = ${this.expr("num")}` : ""} } = ${src};`);
+        L(`out(${a}); out(${b});`);
+        return;
+      }
+      case 13:
+        // a call whose result is dropped may return nothing
+        if (this.gfns.length) return L(`${r.pick(this.gfns)}(${this.expr("num")});`);
+        return L(`out(${this.expr("num")});`);
       default:
         return this.declare(r.pick(["num", "str", "arr", "obj", "bool"] as const));
     }
@@ -213,13 +253,15 @@ export class Gen {
       case "obj":
         return `{ a: ${r.pick(NUMS)}, b: ${r.pick(STRS)} }`;
       default:
-        return r.pick(["null", "undefined", ...NUMS.slice(0, 5), ...STRS.slice(0, 4), "[]", "[1, [2]]", "{}"]);
+        // undefined is rare: most operators refuse it (strict rules)
+        return r.chance(0.04) ? "undefined" : r.pick(["null", ...NUMS.slice(0, 5), ...STRS.slice(0, 4), "[]", "[1, [2]]", "{}"]);
     }
   }
 
   private num(): string {
     const r = this.r;
     const e = (tt: T = "num") => this.expr(tt);
+    if (r.chance(0.05)) return this.strictNum();
     switch (r.int(28)) {
       case 24:
         return `${e(r.chance(0.3) ? "any" : "str")}.length`;
@@ -279,6 +321,52 @@ export class Gen {
         return `Math.max(...${e("arr")})`;
       default:
         return `(${e("obj")}?.${r.pick(KEYS)} ?? ${e()})`;
+    }
+  }
+
+  /** Numbers read in the ways the strict rules are about. */
+  private strictNum(): string {
+    const r = this.r;
+    const e = (tt: T = "num") => this.expr(tt);
+    const key = () => r.pick([...KEYS, "dx", "n"]);
+    switch (r.int(16)) {
+      case 0:
+        return `${e("arr")}[${r.int(5) - 1}]`;
+      case 1:
+        return `${e("obj")}.${key()}`;
+      case 2:
+        // reading through a missing link is JS's own TypeError, soft or not
+        return `(${e("obj")}.${key()}${r.chance(0.85) ? "?." : "."}${key()} ?? ${e()})`;
+      case 3:
+        return `(${e("obj")}?.${key()} ?? ${e()})`;
+      case 4:
+        return `(${e("arr")}[${r.int(5) - 1}] ?? ${e()})`;
+      case 5:
+        return `pos().${r.pick(["x", "y", "x", "y", "z", "length"])}`;
+      case 6:
+        return `pos()[${r.int(3)}]`;
+      case 7:
+        return `neighbors()[${r.int(3)}].${r.pick(["dx", "dy", "dist", "id", "x"])}`;
+      case 8:
+        return `(neighbors()[${r.int(2)}].data.${r.pick(["n", "lead", "count"])} ?? ${e()})`;
+      case 9:
+        return `neighbors()[${r.int(2)}].data.${r.pick(["n", "lead", "count"])}`;
+      case 10:
+        return `plan()[${r.int(3)}].${r.pick(["x", "y", "r"])}`;
+      case 11:
+        return `(plan()[${r.int(3)}]?.${r.pick(["x", "y", "r"])} ?? ${e()})`;
+      case 12:
+        // too few arguments: p has no default
+        return this.fns.length ? `${r.pick(this.fns)}()` : `${e("arr")}.length`;
+      case 13:
+        // the result of a function that may return nothing
+        return this.gfns.length ? `${r.pick(this.gfns)}(${e()})` : `${e("arr")}.length`;
+      case 14:
+        return `(typeof ${e("obj")}.${key()}.${key()} === "undefined" ? 1 : 0)`;
+      default: {
+        const x = this.param();
+        return `(${e("arr")}.find((${x}) => ${x} > ${e()}) ?? ${e()})`;
+      }
     }
   }
 
@@ -367,7 +455,7 @@ export class Gen {
       case 9:
         return `Number.${r.pick(["isInteger", "isFinite", "isNaN"])}(${e("any")})`;
       case 10:
-        return `(${JSON.stringify(r.pick(KEYS))} in ${e("obj")})`;
+        return r.chance(0.3) ? `(${JSON.stringify(r.pick(["n", "lead", "count"]))} in neighbors()[${r.int(2)}].data)` : `(${JSON.stringify(r.pick(KEYS))} in ${e("obj")})`;
       case 11:
         return `(typeof ${e("any")} === ${r.pick(['"number"', '"string"', '"object"', '"undefined"'])})`;
       case 12:
@@ -395,6 +483,8 @@ export class Gen {
       case 3:
         return `[...${e("arr")}, ${e("num")}]`;
       case 4:
+        // a callback that may return nothing
+        if (this.gfns.length && r.chance(0.2)) return `${e("arr")}.map((x) => ${r.pick(this.gfns)}(x))`;
         return `${e("arr")}.map((x, i) => x ${r.pick(["+", "*", "-"])} i)`;
       case 5:
       {
@@ -432,7 +522,7 @@ export class Gen {
       case 1:
         return this.leaf("obj");
       case 2:
-        return `{ ${r.pick(KEYS)}: ${e("num")}, ${r.pick(KEYS)}: ${e("str")} }`;
+        return `{ ${r.chance(0.5) ? "a" : r.pick(KEYS)}: ${e("num")}, ${r.pick(KEYS)}: ${e("str")} }`;
       case 3:
         return `{ ...${e("obj")}, ${r.pick(KEYS)}: ${e("any")} }`;
       case 4:
@@ -458,19 +548,20 @@ export function generate(seed: number): string {
   return new Gen(new Rng(seed)).program();
 }
 
-export type Comparison = { kind: "same" | "skipped"; why?: string } | { kind: "diverged"; report: string };
+/** `error`: the error class both sides ended with, if any. */
+export type Comparison = { kind: "same"; error: string | null; message?: string } | { kind: "skipped"; why: string } | { kind: "diverged"; report: string };
 
 /** Run program `seed` in our VM and in V8 and compare (see testutil.ts). Programs that exhaust our
  *  instruction budget, or that we refuse on purpose ("Unsupported"), are skipped. Our compile errors
  *  count as V8's SyntaxError. */
 export function compare(seed: number): Comparison {
   const src = generate(seed);
-  const ours = runOurs(src);
+  const ours = runOurs(src, {}, true);
   if (ours.error === "Budget" || ours.error === "Unsupported") return { kind: "skipped", why: ours.error };
-  const v8 = runV8(src);
+  const v8 = runV8(src, { api: true });
   const ourErr = ours.error === "Compile" ? "SyntaxError" : ours.error;
   const same = ourErr === v8.error && ours.out.length === v8.out.length && ours.out.every((x, i) => x === v8.out[i]);
-  if (same) return { kind: "same" };
+  if (same) return { kind: "same", error: ourErr, message: ours.message };
   const i = ours.out.findIndex((x, k) => x !== v8.out[k]);
   return {
     kind: "diverged",

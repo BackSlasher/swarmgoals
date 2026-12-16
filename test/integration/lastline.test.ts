@@ -10,7 +10,7 @@ const SRC = `function helper() {
   [0].forEach(() => stop());
 }
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (id() === 0) {
     move(1, 0);
   } else if (id() === 1) {

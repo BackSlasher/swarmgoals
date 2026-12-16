@@ -5,11 +5,11 @@
 // Drones keep their left-to-right order and every pixel has its own column,
 // so two sliding drones never want the same cell.
 
-const [x0, y0] = pos();
+const x0 = pos().x;
 const me = plan()[x0 - 3];
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (x < me.x) {
     move(1, 0);

@@ -40,7 +40,7 @@ function step() {
   if (fns.length > 3) fns.shift();
   acc = acc === undefined ? NaN : t;
   const ns = neighbors();
-  const [x, y] = pos();
+  const { x, y } = pos();
   log(JSON.stringify([t, c, x, y, ns.length, history.at(-1), Object.keys(seen), pair[0] === pair[1], self.me === self, fns.map((f) => f(1)), String(acc)]));
 }
 `;

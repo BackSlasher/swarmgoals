@@ -41,10 +41,11 @@ function deq(a, b, path) {
     return null;
   }
   for (const k of Object.keys(a)) {
+    if (!(k in b)) return \`\${path}.\${k} is not in the original\`;
     const d = deq(a[k], b[k], \`\${path}.\${k}\`);
     if (d !== null) return d;
   }
-  for (const k of Object.keys(b)) if (a[k] === undefined) return \`\${path}.\${k} missing in the copy\`;
+  for (const k of Object.keys(b)) if (!(k in a)) return \`\${path}.\${k} missing in the copy\`;
   return null;
 }
 function step() {

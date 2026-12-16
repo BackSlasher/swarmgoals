@@ -5,6 +5,7 @@
 import { runInNewContext } from "node:vm";
 import type { HostBridge, DroneValue, Neighbor, StepResult, VMLimits } from "../engine/vm";
 import { CompileError, compileProgram } from "./compile";
+import { STRICT_API, STRICT_SETUP, strictTransform } from "./strictv8";
 import { Fn } from "./values";
 import { JsDroneVM, JsRuntime } from "./vm";
 
@@ -40,11 +41,23 @@ export function testHost(overrides: Partial<HostBridge> = {}): TestHost {
   return h;
 }
 
-export function makeVM(source: string, limits: Partial<VMLimits> = {}, host: HostBridge = testHost(), seed = 1) {
+export function makeVM(source: string, limits: Partial<VMLimits> = {}, host: HostBridge = testHost(), seed = 1, plan?: DroneValue) {
   const rt = new JsRuntime();
   const vm = rt.createDroneVM({ drone: 0, seed, limits: { ...LIMITS, ...limits }, host }) as JsDroneVM;
+  if (plan !== undefined) vm.loadPlan(plan);
   const load = vm.load(source, "drone");
   return { vm, rt, host, load };
+}
+
+/** The drone API data the fuzzer's programs see; strictv8.ts's STRICT_API gives V8 the same. */
+export const FUZZ_PLAN: DroneValue = [{ x: 1, y: 2 }, { x: 5, y: 0, r: 255 }];
+export function fuzzHost(): TestHost {
+  const h = testHost();
+  h.neighborList = [
+    { id: 1, dx: 1, dy: 0, dist: 1, data: Object.freeze({ n: 2, lead: 0 }) },
+    { id: 5, dx: -2, dy: 1, dist: 2, data: Object.freeze({}) },
+  ];
+  return h;
 }
 
 /** A canonical text for a value from either engine: -0, NaN, undefined and functions survive, cycles don't loop. */
@@ -76,8 +89,8 @@ export interface Outcome {
 
 const PRELUDE = "const __out = [];\nfunction out(v) { __out.push(v); }\n";
 
-/** Run `body` (top-level code calling out(v)) in our VM. */
-export function runOurs(body: string, limits: Partial<VMLimits> = {}): Outcome {
+/** Run `body` (top-level code calling out(v)) in our VM. `api`: the drone API answers with fuzzHost() and FUZZ_PLAN. */
+export function runOurs(body: string, limits: Partial<VMLimits> = {}, api = false): Outcome {
   const src = `${PRELUDE}${body}\nfunction step() {}`;
   let vm: JsDroneVM;
   try {
@@ -86,7 +99,7 @@ export function runOurs(body: string, limits: Partial<VMLimits> = {}): Outcome {
     if (e instanceof CompileError) return { out: [], error: "Compile", message: `${e.line}:${e.column}: ${e.message}` };
     throw e;
   }
-  const r = makeVM(src, limits);
+  const r = api ? makeVM(src, limits, fuzzHost(), 1, FUZZ_PLAN) : makeVM(src, limits);
   vm = r.vm;
   const outs = (vm.globalValue("__out") as unknown[] | undefined) ?? [];
   const out = outs.map((x) => canon(x));
@@ -96,8 +109,21 @@ export function runOurs(body: string, limits: Partial<VMLimits> = {}): Outcome {
   return { out, error: kind, message: msg };
 }
 
-/** Run `body` in V8 (a fresh node:vm context, strict mode), with `extra` globals stubbed. */
-export function runV8(body: string, extra: Record<string, unknown> = {}): Outcome {
+/** Run `body` in V8 under the strict rules (strictv8.ts: missing reads, short calls, results never
+ *  returned and undefined in operators throw), in a fresh node:vm context in strict mode. `api`: the
+ *  drone API stubs matching runOurs(..., api). A program the transform can't parse is a SyntaxError. */
+export function runV8(body: string, opts: { api?: boolean } = {}): Outcome {
+  let code: string;
+  try {
+    code = strictTransform(body);
+  } catch (e) {
+    return { out: [], error: "SyntaxError", message: e instanceof Error ? e.message : String(e) };
+  }
+  return runV8Raw(`${STRICT_SETUP}\n${opts.api ? STRICT_API : ""}\n${code}`);
+}
+
+/** Run `body` in plain V8 (a fresh node:vm context, strict mode), with `extra` globals stubbed. */
+export function runV8Raw(body: string, extra: Record<string, unknown> = {}): Outcome {
   const outs: unknown[] = [];
   const sandbox: Record<string, unknown> = { __sink: outs, ...extra };
   try {

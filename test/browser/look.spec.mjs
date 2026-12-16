@@ -141,7 +141,7 @@ test("look: editor hover tooltip and autocomplete", async ({ page, openApp, shot
   await setCode(page, `// First light
 function step() {
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   light(me.r, me.g, me.b);
   if (y < me.y) {
     move(0, 1);

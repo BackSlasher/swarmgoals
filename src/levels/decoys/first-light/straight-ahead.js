@@ -3,7 +3,7 @@
 
 function step() {
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < me.y) {
     move(0, 1);
   } else {

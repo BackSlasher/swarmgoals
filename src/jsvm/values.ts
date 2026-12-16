@@ -189,6 +189,11 @@ export function show(v: unknown, depth = 0): string {
   if (v === null || typeof v !== "object") return Object.is(v, -0) ? "-0" : String(v);
   if (v instanceof Fn) return `function ${v.name}`;
   if (depth > 2) return Array.isArray(v) ? "[...]" : "{...}";
+  if (Array.isArray(v)) {
+    // a position from pos() (an array with its own x and y) prints as {x: 3, y: 4}
+    const keys = Object.keys(v);
+    if (keys.length > v.length) return "{" + keys.filter((k) => arrayIndex(k) < 0).map((k) => `${k}: ${show((v as unknown as Record<string, unknown>)[k], depth + 1)}`).join(", ") + "}";
+  }
   if (Array.isArray(v)) return "[" + v.slice(0, 20).map((x) => show(x, depth + 1)).join(", ") + (v.length > 20 ? ", ..." : "") + "]";
   const keys = Object.keys(v);
   return "{" + keys.slice(0, 20).map((k) => `${k}: ${show((v as Record<string, unknown>)[k], depth + 1)}`).join(", ") + (keys.length > 20 ? ", ..." : "") + "}";

@@ -103,15 +103,15 @@ describe("semantics match JS", () => {
   it("arrays, objects, destructuring, templates", () => {
     sameAsJs(`
       const xs = [3, 1, 2];
-      out(xs.length); out(xs[0]); out(xs[5]); out(xs.includes(2)); out(xs.indexOf(2)); out(xs.indexOf(9));
+      out(xs.length); out(xs[0]); out(xs[5] ?? "none"); out(xs.includes(2)); out(xs.indexOf(2)); out(xs.indexOf(9));
       xs.push(7, 8); out(xs.pop()); out(xs); out(xs.slice(1, 3)); out(xs.slice(-2)); out(xs.join("-"));
       out(xs.filter((x) => x > 1)); out(xs.find((x) => x > 1)); out(xs.find((x) => x > 100));
       out(xs.findIndex((x) => x === 2)); out(xs.some((x) => x > 6)); out(xs.every((x) => x > 0));
       out(xs.reduce((a, b) => a + b, 0)); out(xs.reduce((a, b) => a * b));
       const o = { x: 1, y: 2, "z w": 3 };
-      o.x = 5; o["q"] = 9; out(o); out(o.nope); out(Object.keys(o)); out(Object.values(o));
+      o.x = 5; o["q"] = 9; out(o); out(o.nope ?? "none"); out(Object.keys(o)); out(Object.values(o));
       const { x: ox, y: oy } = o; out(ox + oy);
-      const [p, q, r] = [7, 8]; out([p, q, r]);
+      const [p, q, r = 0] = [7, 8]; out([p, q, r]);
       const [, second] = [1, 2]; out(second);
       const name = "bee"; out(\`hello \${name} \${1 + 1} \${[1, 2]}\`);
       out({ a: [1, { b: 2 }] }); out(Array.isArray([])); out(Array.isArray({}));
@@ -132,11 +132,12 @@ describe("drone API", () => {
     const vm = rt.createDroneVM({ drone: 0, seed: 1, limits: LIMITS, host: { ...host, id: () => 0 } }) as JsDroneVM;
     vm.loadPlan([{ x: 2, y: 4 }, { x: 9, y: 9 }]);
     const load = vm.load(
-      `let me; let n; let p;
+      `let me = null; let n = null; let p = null; let q = null;
        function step() {
          me = plan()[id()];
          const [x, y] = pos();
          p = [x, y];
+         q = pos();
          n = neighbors()[0];
          move(1, 0); light(1, 2, 3); broadcast("hi", { a: [1] }); status("ok"); log("x", 1, [2]);
        }`,
@@ -148,6 +149,7 @@ describe("drone API", () => {
     expect(g.me).toEqual({ x: 2, y: 4 });
     expect(g.n).toEqual({ id: 1, dx: 1, dy: 0, dist: 1, data: { k: 5 } });
     expect(g.p).toEqual([3, 4]);
+    expect(g.q).toEqual({ x: 3, y: 4 }); // the inspector shows a position as {x, y}
     expect(host.moves).toEqual([[1, 0]]);
     expect(host.broadcasts).toEqual([["hi", { a: [1] }]]);
     expect(host.logs).toEqual(["x 1 [1, 2]".replace("[1, 2]", "[2]")]);
@@ -186,8 +188,8 @@ describe("friendly errors", () => {
   });
 
   it("member access on undefined names the expression", () => {
-    expect(runErr("let me;\nfunction step() { light(me.x, 0, 0); }")).toBe("drone:2: cannot read `x` of undefined (`me` is undefined)");
-    expect(runErr("function step() { const p = plan(); return p[3].y; }")).toMatch(/cannot read `[^`]+` of (undefined|null)/);
+    expect(runErr("let me = undefined;\nfunction step() { light(me.x, 0, 0); }")).toBe("drone:2: cannot read `x` of undefined (`me` is undefined)");
+    expect(runErr("function step() { const p = [undefined]; return p[0].y; }")).toBe("drone:1: cannot read `y` of undefined (`p[0]` is undefined)");
     expect(runErr("function step() { const o = null; o.k = 1; }")).toBe("drone:1: cannot set `k` of null (`o` is null)");
   });
 
@@ -201,7 +203,8 @@ describe("friendly errors", () => {
   });
 
   it("errors inside array callbacks report the player's line", () => {
-    expect(runErr("function step() {\n  [1, 2].map((v) => v.q.r);\n}")).toBe("drone:2: cannot read `r` of undefined (`v.q` is undefined)");
+    expect(runErr("function step() {\n  [{}, {}].map((v) => v.q?.r);\n}")).toBe("drone:2: `v` has no property `q` (it is empty). If it may be missing, write `v.q ?? fallback`");
+    expect(runErr("function step() {\n  [{}, {}].map((v) => v.q.r ?? 0);\n}")).toBe("drone:2: cannot read `r` of undefined (`v.q` is undefined)");
   });
 });
 

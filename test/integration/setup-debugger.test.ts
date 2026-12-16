@@ -19,7 +19,7 @@ const solution = readFileSync(new URL("../../src/levels/solutions/head_count.js"
 const lineOf = (src: string, text: string) => src.split("\n").findIndex((l) => l.includes(text)) + 1;
 const ME = lineOf(solution, "const me = plan()[rank];");
 const RANK = lineOf(solution, "if (n.dx < 0) rank += 1;");
-const STEP_FIRST = lineOf(solution, "const [x, y] = pos();");
+const STEP_FIRST = lineOf(solution, "const { x, y } = pos();");
 
 function world(level: LevelConfig, seed: number, source: string, deferSetup = true) {
   return new World({ level, seed, runtime: createJsRuntime(), source, chunkName: "drone", deferSetup });
@@ -266,7 +266,7 @@ describe("debugging the setup phase (top-level code)", () => {
     it("reads work in setup: id, pos, neighbors, plan, random, and log", () => {
       const src = [
         "const me = id();",
-        "const [x0, y0] = pos();",
+        "const { x: x0, y: y0 } = pos();",
         "const nb = neighbors().length;",
         "const row = plan()[me];",
         "const r = random();",

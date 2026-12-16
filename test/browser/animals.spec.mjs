@@ -15,7 +15,7 @@ function before(a, b) {
 }
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (target === null) {
     const k = x - 2;
     for (const p of plan()) {
@@ -122,9 +122,9 @@ test.describe("animals and assigned cells", () => {
 
   test("a runtime error ends the run with the crash toast", async ({ page, openApp, shot }) => {
     await open(page, openApp, "first-light", "3d");
-    await setCode(page, `// plan is a function: plan[id()] is undefined, so me.r is a runtime error
+    await setCode(page, `// plan is a function: plan[id()] reads a property it doesn't have, a runtime error
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y >= 2) {
     const me = plan[id()];
     light(me.r, me.g, me.b);
@@ -135,16 +135,16 @@ function step() {
     await page.locator("#run").click();
     const toast = page.locator('[data-toast="crash"]');
     await expect(toast).toBeVisible();
-    await expect(toast.locator(".toast-title")).toHaveText(/^Crash at tick 3: drone 0's code failed at line 6: .*cannot read.*\(and 7 more crashes\)$/);
+    await expect(toast.locator(".toast-title")).toHaveText(/^Crash at tick 3: drone 0's code failed at line 5: `plan` is a function: it has no property `0`.*\(and 7 more crashes\)$/);
     const o = await page.evaluate(() => window.swarm.state.snap.outcome);
     expect(o.kind).toBe("crash");
-    expect(o.crashes.every((c) => c.reason === "error" && c.line === 6)).toBe(true);
+    expect(o.crashes.every((c) => c.reason === "error" && c.line === 5)).toBe(true);
     expect(await page.evaluate(() => window.swarm.state.runState)).toBe("ended");
     await page.waitForTimeout(1600); // past the burst
     await shot("error-crash-toast");
     await toast.getByRole("button", { name: "Inspect" }).click();
     await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(0);
-    await expect(page.locator("#inspector")).toContainText("line 6");
+    await expect(page.locator("#inspector")).toContainText("line 5");
     await page.waitForTimeout(300);
     await shot("error-crash-inspect");
   });

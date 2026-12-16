@@ -12,7 +12,7 @@ function mySlot(x) {
 }
 
 function step() {
-  const [x, y] = pos();
+  const { x, y } = pos();
   const s = mySlot(x);
   if (y < s.y) {
     move(0, 1);

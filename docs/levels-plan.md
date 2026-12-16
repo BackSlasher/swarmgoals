@@ -32,7 +32,7 @@ Act 1 goals are static pictures, so the player can always see what "right" looks
 6. **Every histogram has a story.** Each level description says what a player chasing code size, ticks or energy would try. Where a histogram is flat by construction (ticks in 1-1), that is said, and it is acceptable only in the first levels.
 7. **Each level ships three scripts for the content tests:** the reference solution (passes every test), and at least one named *decoy* (the naive solution, which must fail at least one test). A level whose decoy passes is broken. This is a cheap content-pipeline check, built: see roadmap item 1 and the rule at the top of `test/levels/decoys.test.ts`.
 8. **A job, a client, a joke.** Briefings are two short paragraphs: what the client wants, and what is different this time. New rules (a randomness step, a limit) are announced in the briefing in plain words.
-9. **Spoonfeed early (designer review, 2026-12-16).** The audience knows some code but not swarm programming. In the first levels the starter and the first "How to proceed" hint state the intended approach outright, and the player implements it. Without that, players invent mechanisms far more complex than the lesson (a play-tester read 1-2 as "drones must negotiate swapping places"). Each later hint goes one step further, ending with nearly the code. Hints get less explicit as the act goes on. Starters also model good JavaScript for players to copy: plain top-level `const NAME = ...` for constants and plan data, top-level `let` for state, both declared once at the top, and `const [x, y] = pos()`. Ids, plan rows and frames all count from 0, so `plan()[id()]` is a drone's own row; the starters' comments say "counting from 0" wherever an index appears.
+9. **Spoonfeed early (designer review, 2026-12-16).** The audience knows some code but not swarm programming. In the first levels the starter and the first "How to proceed" hint state the intended approach outright, and the player implements it. Without that, players invent mechanisms far more complex than the lesson (a play-tester read 1-2 as "drones must negotiate swapping places"). Each later hint goes one step further, ending with nearly the code. Hints get less explicit as the act goes on. Starters also model good JavaScript for players to copy: plain top-level `const NAME = ...` for constants and plan data, top-level `let` for state, both declared once at the top, and `const { x, y } = pos()`. Ids, plan rows and frames all count from 0, so `plan()[id()]` is a drone's own row; the starters' comments say "counting from 0" wherever an index appears.
 
 ### 1.3 Difficulty curve
 
@@ -216,7 +216,7 @@ Summary:
 - **Drones:** 10. **Plan:** `plan()[k]` is the pixel for pad cell *k*, counting from 0 at the left (pixels are in strictly increasing x). The pad's first column is given in the briefing and in the starter's comment. **Goal:** the smile, any drone in any pixel, held 10 ticks. **Tests:** four: in id order, two shuffles, reversed.
 - **Limits:** comm range 3 (unused).
 - **Solutions:**
-  - *Intended:* `const [x0, y0] = pos(); const me = plan()[x0 - 3];` at the top of the script, so it is read on the pad and kept; slide along the pad row to the pixel's column, then fly forward.
+  - *Intended:* `const x0 = pos().x; const me = plan()[x0 - 3];` at the top of the script, so it is read on the pad and kept; slide along the pad row to the pixel's column, then fly forward.
   - *Naive failure:* `plan()[id()]`. It passes Test 1 and crashes in Test 2, where the shuffled drones cross on the pad row. Passing one tab and failing the next is the lesson about tests.
   - *Why the intended route is safe:* drones keep their left-to-right order and the pixels have distinct columns, so two drones sliding on row 0 never want the same cell, and a drone leaves row 0 the moment it reaches its column. Flying forward first and sliding second, as in 1-1, also works on this picture. (Both routes checked by simulation; the `plan()[id()]` decoy crashed on every shuffle but 11 of 2,000, and on the reversed pad.)
   - *Optimisation:* ticks are bounded by the farthest drone (8 or 9). Code size is the contest: computing the index without storing it, since rank never changes during the slide.
@@ -303,7 +303,7 @@ Summary:
           if (o.dx < 0 && (left === null || o.dx > left.dx)) left = o;
         }
         if (left === null) rank = 0;
-        else if (left.data.n !== undefined) rank = left.data.n + 1;
+        else if ("n" in left.data) rank = left.data.n + 1;
       }
       if (rank !== null) broadcast("n", rank);
       if (t <= plan().length) return; // let the count reach the far end
@@ -351,7 +351,7 @@ Summary:
     let want = null;
     function step() {
       t += 1;
-      const [x, y] = pos();
+      const { x, y } = pos();
       if (y === 0) return; // landed
       const nb = neighbors();
       const taken = (cx, cy) => nb.some((n) => x + n.dx === cx && y + n.dy === cy);
@@ -410,7 +410,7 @@ Summary:
     let l = null; // my place from the left end, counting from 0
     let r = null; // and from the right end
     function step() {
-      const [x, y] = pos();
+      const { x, y } = pos();
       let seenL = false;
       let seenR = false;
       for (const n of neighbors()) {
@@ -505,7 +505,7 @@ Summary:
     let slot = null;
     function step() {
       t += 1;
-      const [x, y] = pos();
+      const { x, y } = pos();
       const chain = plan().chain;
       if (slot === null) slot = x - 2; // pad column 2 is chain slot 0
       let c = chain[slot];

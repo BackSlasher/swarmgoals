@@ -20,7 +20,7 @@ const level = {
 // Gets stuck: once x == me.x, line 7 becomes move(0, 0) and replaces line 5's move(0, 1).
 const STUCK = `function step() {
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < me.y) {
     move(0, 1);
   }
@@ -30,7 +30,7 @@ const STUCK = `function step() {
 // Works: the second move only runs while the drone is in the wrong column.
 const WORKS = `function step() {
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < me.y) {
     move(0, 1);
   }

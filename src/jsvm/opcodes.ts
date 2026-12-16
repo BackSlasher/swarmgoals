@@ -63,8 +63,8 @@ export const JT = 53; // t: pop; jump if truthy
 export const JFK = 54; // t: if falsy jump (keep) else pop     (&&)
 export const JTK = 55; // t: if truthy jump (keep) else pop    (||)
 export const JNNK = 56; // t: if not nullish jump (keep) else pop (??)
-export const CALL = 57; // argc: callee args... -> result
-export const CALLM = 58; // k argc: obj args... -> result (method call: array methods, or a function stored in an object)
+export const CALL = 57; // argc|mode<<16: callee args... -> result (mode: what the caller does with the result, CALL_USE/DISCARD/PASS)
+export const CALLM = 58; // k argc|mode<<16: obj args... -> result (method call: array methods, or a function stored in an object)
 export const CALLN = 59; // id argc: args... -> result (builtin by id: host API, Math.*, ...)
 export const RET = 60;
 export const RETU = 61;
@@ -98,15 +98,28 @@ export const APPEND = 86; // arr v -> arr   (array literal element after a sprea
 export const SPREADA = 87; // arr iterable -> arr   ([...xs]; +1 per element)
 export const OBJSPREAD = 88; // obj src -> obj   ({...o}; +1 per key)
 export const OBJSET = 89; // k: obj v -> obj   (object literal key after a spread)
-export const CALLV = 90; // callee argsArray -> result   (f(...xs); +1 per argument)
-export const CALLMV = 91; // k: obj argsArray -> result   (o.m(...xs); +1 per argument)
+export const CALLV = 90; // mode: callee argsArray -> result   (f(...xs); +1 per argument)
+export const CALLMV = 91; // k mode: obj argsArray -> result   (o.m(...xs); +1 per argument)
 export const TOARR = 92; // v -> array   (array destructuring source: arrays pass, strings split into code points)
 export const OBJCHK = 93; // v -> v   (object destructuring source: null/undefined throw)
 export const RESTA = 94; // n: arr -> arr.slice(n)   (+1 per element)
 export const RESTO = 95; // k: obj -> copy without keys consts[k]   (+1 per key)
 export const JNUNDEF = 96; // t: if top !== undefined jump to t (keep) else pop   (default values)
+// soft reads: a missing property or index gives undefined instead of an error
+// (the left of `??`, after `?.`, under `typeof`, destructuring with a default)
+export const GETPS = 97; // k: like GETP
+export const GETLPS = 98; // s k: like GETLP
+export const GETES = 99; // like GETE
 
-export const OP_NAMES: readonly string[] = ["NOP", "CONST", "UNDEF", "NULL", "TRUE", "FALSE", "INT", "POP", "DUP", "DUP2", "LOAD", "STORE", "SET", "LOADB", "STOREB", "SETB", "NEWBOX", "WRAPBOX", "COPYBOX", "LOADU", "STOREU", "SETU", "LOADG", "STOREG", "SETG", "DEFG", "UNDEFREF", "LOADBI", "GETP", "GETLP", "GETE", "SETP", "SETE", "ADD", "SUB", "MUL", "DIV", "MOD", "LT", "LE", "GT", "GE", "SEQ", "SNE", "NEG", "POS", "NOT", "TYPEOF", "INC", "DEC", "INCL", "JMP", "JF", "JT", "JFK", "JTK", "JNNK", "CALL", "CALLM", "CALLN", "RET", "RETU", "ARR", "OBJ", "CLOSURE", "FOROF_INIT", "FOROF", "TEMPLATE", "LINE", "UNPACK", "UNPACKO", "JLT", "JLE", "JGT", "JGE", "JSEQ", "JSNE", "ADDI", "SUBI", "MULI", "MODI", "ADDL", "FOROFL", "POW", "IN", "JNIL", "APPEND", "SPREADA", "OBJSPREAD", "OBJSET", "CALLV", "CALLMV", "TOARR", "OBJCHK", "RESTA", "RESTO", "JNUNDEF"];
+/** What a call's caller does with the result (high bits of CALL/CALLM's argc word, CALLV/CALLMV's operand).
+ *  A script function that ends without `return value` is an error when its result is used. */
+export const CALL_USE = 0;
+/** `f();` as a statement (or a for-loop clause): the result is dropped. */
+export const CALL_DISCARD = 1;
+/** `return f()` / `() => f()`: the result is the caller's own result, so the caller's caller decides. */
+export const CALL_PASS = 2;
+
+export const OP_NAMES: readonly string[] = ["NOP", "CONST", "UNDEF", "NULL", "TRUE", "FALSE", "INT", "POP", "DUP", "DUP2", "LOAD", "STORE", "SET", "LOADB", "STOREB", "SETB", "NEWBOX", "WRAPBOX", "COPYBOX", "LOADU", "STOREU", "SETU", "LOADG", "STOREG", "SETG", "DEFG", "UNDEFREF", "LOADBI", "GETP", "GETLP", "GETE", "SETP", "SETE", "ADD", "SUB", "MUL", "DIV", "MOD", "LT", "LE", "GT", "GE", "SEQ", "SNE", "NEG", "POS", "NOT", "TYPEOF", "INC", "DEC", "INCL", "JMP", "JF", "JT", "JFK", "JTK", "JNNK", "CALL", "CALLM", "CALLN", "RET", "RETU", "ARR", "OBJ", "CLOSURE", "FOROF_INIT", "FOROF", "TEMPLATE", "LINE", "UNPACK", "UNPACKO", "JLT", "JLE", "JGT", "JGE", "JSEQ", "JSNE", "ADDI", "SUBI", "MULI", "MODI", "ADDL", "FOROFL", "POW", "IN", "JNIL", "APPEND", "SPREADA", "OBJSPREAD", "OBJSET", "CALLV", "CALLMV", "TOARR", "OBJCHK", "RESTA", "RESTO", "JNUNDEF", "GETPS", "GETLPS", "GETES"];
 
 export const OP_SIZE: Record<number, number> = {};
 const sizes: [number, number][] = [
@@ -116,7 +129,7 @@ const sizes: [number, number][] = [
   [INCL, 3], [JMP, 2], [JF, 2], [JT, 2], [JFK, 2], [JTK, 2], [JNNK, 2], [CALL, 2], [CALLM, 3],
   [CALLN, 3], [ARR, 2], [OBJ, 3], [CLOSURE, 2], [FOROF, 3], [TEMPLATE, 2], [LINE, 2], [UNPACK, 2], [UNPACKO, 3],
   [JLT, 2], [JLE, 2], [JGT, 2], [JGE, 2], [JSEQ, 2], [JSNE, 2], [ADDI, 2], [SUBI, 2], [MULI, 2], [MODI, 2], [ADDL, 2], [FOROFL, 4],
-  [JNIL, 3], [OBJSET, 2], [CALLMV, 2], [RESTA, 2], [RESTO, 2], [JNUNDEF, 2],
+  [JNIL, 3], [OBJSET, 2], [CALLV, 2], [CALLMV, 3], [RESTA, 2], [RESTO, 2], [JNUNDEF, 2], [GETPS, 2], [GETLPS, 3],
 ];
 for (const [op, n] of sizes) OP_SIZE[op] = n;
 export const opSize = (op: number): number => OP_SIZE[op] ?? 1;

@@ -16,7 +16,7 @@ const hc = applyTestCase(headCount.config, headCount.tests[0]!);
 const solution = readFileSync(new URL("../../src/levels/solutions/head_count.js", import.meta.url), "utf8");
 const lineOf = (text: string) => solution.split("\n").findIndex((l) => l.includes(text)) + 1;
 const ME = lineOf("const me = plan()[rank];"); // top level: runs in setup
-const STEP_FIRST = lineOf("const [x, y] = pos();"); // first line of step()
+const STEP_FIRST = lineOf("const { x, y } = pos();"); // first line of step()
 
 const world = () => new World({ level: hc.level, seed: hc.seed, runtime: createJsRuntime(), source: solution, chunkName: "drone", deferSetup: true });
 

@@ -16,7 +16,7 @@ function step() {
   t += 1;
   if (t <= id() * GAP) return; // wait for my turn
   const me = plan()[id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (x !== me.x && y < LANE) {
     move(0, 1);
   } else if (x < me.x) {

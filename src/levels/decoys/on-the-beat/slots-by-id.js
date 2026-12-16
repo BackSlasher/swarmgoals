@@ -7,7 +7,7 @@ let t = 0;
 function step() {
   t += 1;
   const s = plan().frames[frame][id()];
-  const [x, y] = pos();
+  const { x, y } = pos();
   if (y < s.y) {
     move(0, 1);
   } else if (x < s.x) {
