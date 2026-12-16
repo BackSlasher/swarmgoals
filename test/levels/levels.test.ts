@@ -27,7 +27,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "wake-up-call"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -87,11 +87,15 @@ describe("level registry", () => {
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
       expect((l.config.plan as unknown[]).length).toBe(l.config.droneCount);
     }
-    const beat = levelById("on-the-beat")!;
-    const frames = (beat.config.plan as unknown as { frames: Slot[][] }).frames;
-    const kfs = keyframesOf(beat.config.goal!);
-    expect(frames.length).toBe(kfs.length);
-    kfs.forEach((k, i) => expect(slotKeys(frames[i]!)).toEqual(cellsOf(k.predicate).map((c) => key(c, c.color)).sort()));
+    for (const id of ["on-the-beat", "wake-up-call"]) {
+      const beat = levelById(id)!;
+      const frames = (beat.config.plan as unknown as { frames: Slot[][] }).frames;
+      const kfs = keyframesOf(beat.config.goal!);
+      expect(frames.length, id).toBe(kfs.length);
+      kfs.forEach((k, i) => expect(slotKeys(frames[i]!), id).toEqual(cellsOf(k.predicate).map((c) => key(c, c.color)).sort()));
+      // one slot per pad column, in every frame
+      for (const f of frames) expect(f.map((s) => s.x), id).toEqual(Array.from({ length: beat.config.droneCount }, (_, i) => i + 2));
+    }
   });
 
   it("Crossing paths assigns every pixel to the drone whose plan entry it is (binding)", () => {
@@ -156,6 +160,7 @@ describe("Act 1 on the JS runtime", () => {
       "head-count": { codeSize: 116, ticks: 22, drones: 8, energy: 251 },
       "count-off": { codeSize: 203, ticks: 33, drones: 12, energy: 353 },
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
+      "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
     });
   });
 
@@ -226,6 +231,28 @@ describe("Act 1 on the JS runtime", () => {
     expect(r.passed).toBe(false);
     expect(r.tests.slice(1).every((s) => !s.passed)).toBe(true);
     expect(r.tests.slice(1).some((s) => s.outcome?.kind === "crash")).toBe(true);
+  });
+
+  it("Wake-up call: staggered boots defeat every clock; waiting for the whole swarm passes with room to spare", () => {
+    const l = levelById("wake-up-call")!;
+    const boots = l.tests.map((t) => t.boot!);
+    expect(boots.every((b) => b.length === l.config.droneCount)).toBe(true);
+    expect(boots[0]!.every((b) => b === 1)).toBe(true); // Test 1: everyone together
+    expect(Math.max(...boots.flat())).toBe(91); // one drone 90 ticks late
+    // Frame 1 is low enough that a drone still on the pad is in radio range of its neighbours' slots.
+    const frames = (l.config.plan as unknown as { frames: { x: number; y: number }[][] }).frames;
+    expect(frames[0]!.every((s) => s.y <= l.config.comm.range)).toBe(true);
+    const ref = verify(l, solutionFor(l));
+    const worst = Math.max(...ref.tests.map((t) => t.ticks));
+    expect(worst).toBeLessThanOrEqual(l.config.maxTicks * 0.75); // at least 25% to spare
+    // On the beat's clock wins only when everyone boots together.
+    expect(verify(l, read("decoys/wake-up-call/clock-from-on-the-beat.js")).tests.map((t) => t.passed)).toEqual([true, false, false, false, false]);
+    // A timer padded for the 90-tick boot would finish, but only long after the licence.
+    const padded = read("decoys/wake-up-call/timer-padded-for-late-boot.js");
+    expect(verify(l, padded).tests[4]!.outcome?.kind).toBe("timeout");
+    const unlimited = verifySolution({ level: { ...l.config, maxTicks: 1000 }, source: padded, tests: [l.tests[4]!], runtime: createJsRuntime() });
+    expect(unlimited.passed).toBe(true);
+    expect(unlimited.tests[0]!.ticks).toBeGreaterThan(l.config.maxTicks);
   });
 
   it("verification is deterministic: identical reports across reruns", () => {

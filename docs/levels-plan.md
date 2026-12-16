@@ -65,7 +65,8 @@ Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3
 | 1-5 Count off | `broadcast()` | **comm range** (2) | 2 | Pixels, left to right |
 | 1-6 Dibs | `random()` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
 | 1-7 Centre stage | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
-| 1-8 On the beat | (none) | | **4a: boot times** | Frames, by pad column |
+| On the beat (built, after 1-5) | (none; a tick counter as a clock) | | 2 | Frames, by pad column |
+| 1-8 Wake-up call | (none) | time limit 240 | **4a: boot times** | Frames, by pad column |
 | 1-9 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
 | 1-10 Encore | (none) | all of the above, default sizes | 3 | **The picture only** |
 | 2-1 | `sense()` | sensor range | 3 | Nothing about obstacles |
@@ -113,7 +114,8 @@ Summary:
 | 1-5 | Count off | `broadcast()`: when you can't see the whole line, pass the count along it. | 3 | 45 min | 12 min |
 | 1-6 | Dibs | Say where you are going before you go; the lowest id wins. | 3 | 60 min | 20 min |
 | 1-7 | Centre stage | One small number per message: pack it, or take turns on the wire. | 4 | 90 min | 25 min |
-| 1-8 | On the beat | Nobody moves on until everyone is ready, and "everyone" needs a protocol. | 4 | 90 min | 30 min |
+| (after 1-5) | On the beat | Frames on a shared clock: everyone starts together, so a padded timer keeps the swarm in step. | 2 | 20 min | 5 min |
+| 1-8 | Wake-up call | Nobody moves on until everyone is ready, and "everyone" needs a protocol. | 4 | 90 min | 30 min |
 | 1-9 | The show must go on | Notice who has gone quiet, and close the gap. | 4 | 90 min | 30 min |
 | 1-10 | Encore | Gossip until everyone knows the same facts; then everyone computes the same plan. | 5 | 2-3 h | 45 min |
 
@@ -440,38 +442,45 @@ Summary:
 
 ---
 
-### 1-8 On the beat (existing, revised and moved from 1-3)
+### On the beat (built, an early clock level)
+
+- **Status (2026-12-16):** built and kept as an easy frames level right after Count off (`on_the_beat.json`). Every drone starts on the same tick, and a frame only has to be held for *at least* 10 ticks, so a padded shared clock is the intended solution: the starter declares `let t = 0;` and says what it is for, the first nudge states the clock approach, the last gives nearly the code and names the optimisation (give each frame its real flight time plus the hold instead of 20 ticks). The goal text says the finale just stays. The reference is the clock (53 ticks). The synchronisation lesson moved to 1-8 Wake-up call, which reuses its frame format and its old streak reference.
+
+---
+
+### 1-8 Wake-up call (built, draft)
 
 - **Client:** Tidewater Arts Festival.
-- **Briefing draft:** Tidewater wants movement: a wave, a valley and a golden finale, each held for a beat before the next. The sound desk has no time code for us. Worse, the drones spent the afternoon in a damp van and they don't all wake up together. Some boot at once, some take a minute, and in one test a drone sits on the pad with its radio on and its brain off until someone changes its battery. The festival's licence ends at tick 240.
-- **Lesson:** agreement. Nobody moves on until *everyone* is ready, and since no drone can see everyone, "everyone is ready" has to be built from local facts and carried across the swarm.
-- **Newly introduced:** **randomness step 4a** (boot times differ per drone and per test); sequence goals with keyframes become central.
-- **The fix for the known issue:** today a fixed timer computed from the plan passes, so `broadcast` is optional. With **NEW: staggered boot**, drones start `step()` on different ticks, so private counters no longer agree and one drone may be 90 ticks late. By estimate, a timer long enough to cover the latest boot needs about 320 ticks for three frames; the licence is 240. A solution that waits for actual readiness should finish around tick 180 in the worst test. Both numbers need measuring once staggered boot exists. The existing frames, plan and reference solution carry over almost unchanged.
-- **What a booting drone looks like (proposed):** it sits on the pad, dark, and is listed in `neighbors()` with empty `data` ("radio on, brain off"). The current reference solution already treats a neighbour with no data as "not ready", so it passes as written.
+- **Briefing (as built):** The Tidewater Arts Festival liked the beat, and they want us back for the last morning of the festival: a sunrise over the bay. Dawn on the horizon, the sun coming up, then full morning, each held for a beat before the next. As on every job now, the pad order changes between tests. / This time the drones spent the night in a damp van, and they don't all wake up together. Some boot at once, some take a while, and in one test a drone sits on the pad for 90 ticks before it boots. A drone that hasn't booted yet sits dark on the pad: its neighbours can see it, but it says nothing. Each drone's tick count starts when it boots, so counting ticks no longer keeps the swarm together. The festival's licence ends at tick 240.
+- **Lesson:** agreement. Nobody moves on until *everyone* is ready, and since no drone can see everyone, "everyone is ready" has to be built from local facts and carried across the swarm. On the beat's clock is exactly the code that fails here.
+- **Newly introduced:** **randomness step 4a** (boot times differ per drone and per test).
 
 ```
- 9 . . . . . . . . . . . . . .       wave (shown), then valley, then a straight golden line on row 5
- 8 . . . . . . . . . . . . . .
- 7 . . . . . . # # . . . . . .
- 6 . . . . . # . . # . . . . .
- 5 . . . . # . . . . # . . . .
- 4 . . . # . . . . . . # . . .
- 3 . . # . . . . . . . . # . .
- 2 . . . . . . . . . . . . . .
+ 9 . . . . . . . . . . . . . .       dawn: a horizon line on row 2 (shown);
+ 8 . . . . . . . . . . . . . .       sunrise: the middle six rise into an arc (rows 4-6);
+ 7 . . . . . . . . . . . . . .       morning: the sun higher (rows 6-8), the ends turn sky blue on row 3
+ 6 . . . . . . . . . . . . . .
+ 5 . . . . . . . . . . . . . .
+ 4 . . . . . . . . . . . . . .
+ 3 . . . . . . . . . . . . . .
+ 2 . . # # # # # # # # # # . .
  1 . . . . . . . . . . . . . .
  0 . . d d d d d d d d d d . .
    0 1 2 3 4 5 6 7 8 9 0 1 2 3      14 x 10; every frame has one slot per pad column
 ```
 
-- **Drones:** 10. **Plan:** `plan().frames[k]`, the slots of frame *k* by pad column (a slot with a black colour is a drone that must stay dark), and `plan().hold`. **Goal:** three keyframes in order, each held 10 ticks; each is a checkpoint. **Tests:** five, all with shuffled pads: everyone boots together; boots ripple left to right three ticks apart; random boots within 20 ticks; the left half 40 ticks late; one drone 90 ticks late.
+- **Drones:** 10. **Plan:** `plan().frames[k]`, the slots of frame *k* by pad column, and `plan().hold`. **Goal:** three keyframes in order, each held 10 ticks; each is a checkpoint; after the last the drones stay. **Tests:** five, all with shuffled pads: everyone boots together; boots ripple left to right three ticks apart (last at tick 28); random boots within 20 ticks; the left half 40 ticks late; one drone (pad column 8) 90 ticks late.
+- **Why frame 1 is low:** a drone still asleep on the pad must be within radio range (3) of its neighbours' first-frame slots, or nobody would notice it. Row 2 keeps it two cells away.
 - **Limits:** comm range 3; time limit 240.
-- **Solutions:**
-  - *Intended (the shipped reference):* each drone keeps a streak, the number of ticks it has been in place, capped at one more than the lowest streak any neighbour reports; a neighbour on an earlier frame or with no data counts as zero. A streak of *k* then means everyone within *k* hops has been in place for a while. When the streak passes hold + drone count + 2, the frame has been held everywhere and the drone advances. A neighbour already on a later frame counts as done, which pulls stragglers along.
-  - *Naive failure 1:* a fixed timer. With staggered boots the drones' clocks disagree, the early ones leave the wave before the late ones arrive, and the first frame is never held: half a wave next to half a valley. Stretching the timer to cover a 90-tick boot runs past tick 240.
-  - *Naive failure 2:* "advance when all the neighbours I can see are in place". Drones at the left end agree among themselves and move on while a drone six hops away is still asleep. Locally consistent, globally wrong, and visibly so.
-  - *Optimisation (ticks):* the reference waits a conservative hold + N + 2 after readiness. Tighter: carry an explicit "ready since tick..." wavefront and leave at the first provably safe tick, which needs a synchronised clock (take the maximum of your neighbours' clocks: clock sync as its own small discovery). *Code size:* the streak rule is compact, and the reference has slack in it. *Energy:* stay dark while travelling; frames 2 and 3 are short hops if each drone keeps its column.
-- **Engine:** **NEW staggered boot** (per-test boot tick per drone, by pad cell or by id). Sequence goals exist.
-- **Difficulty 4.** Beginner 90 min (the starter keeps the frame lookup and the fly-to-slot code), experienced 30 min.
+- **Solutions (measured 2026-12-16):**
+  - *Intended (the reference: On the beat's old streak solution, code unchanged):* each drone keeps a streak, the number of ticks it has been in place, capped at one more than the lowest streak any neighbour reports; a neighbour on an earlier frame or with no data (still booting) counts as zero, one on a later frame as done. A streak of *k* means everyone within *k* hops has been in place for a while. When the streak reaches hold + drone count + 2 (22), the drone advances. Goal at ticks 62, 89, 82, 102 and 152 in Tests 1 to 5: 37% to spare in the worst test.
+  - *Naive failure 1 (decoy `clock-from-on-the-beat`):* On the beat's reference, 20 ticks per frame. Passes Test 1 (tick 53) and never completes the first frame in any other test: the early drones leave dawn before the late ones arrive.
+  - *Naive failure 2 (decoy `timer-padded-for-late-boot`):* a timer long enough to cover the 90-tick boot (105 ticks per frame). It would work, but finishes at tick 313 in Test 5 (and 249 even in Test 2); within the licence it reaches 2 of 3 frames. Any pure timer needs roughly 2 x (90 + flight + hold) + 100, about 300, for Test 5.
+  - *Naive failure 3 (decoy `advance-when-neighbours-ready`):* "move on once every neighbour I can see has been in place for the hold". Passes Test 1 (tick 40); in every staggered test the end far from a sleeping drone moves on without it and the first frame is never held.
+  - *Optimisation (ticks):* the reference waits a conservative 22 after readiness. Tighter: carry an explicit "ready since tick..." wavefront and leave at the first provably safe tick, which needs a synchronised clock (take the maximum of your neighbours' clocks: clock sync as its own small discovery). *Code size:* the streak rule is compact (reference 296 tokens). *Energy:* stay dark while waiting as well as while travelling (the reference stays lit: 1430).
+- **Starter:** the frame lookup and the fly-to-slot code, with TODOs for the protocol; comments state the goal (move on only when the whole swarm has held the frame) without the mechanism. The nudges lead to the streak: in words, then the broadcast and cap rules, then nearly the code.
+- **Engine:** staggered boot (built: `boot` per test, roadmap item 5). Sequence goals exist.
+- **Difficulty 4.** Beginner 90 min, experienced 30 min.
 
 ---
 

@@ -16,7 +16,7 @@ test("the title opens the level picker; a level row navigates and closes it", as
   await expect(picker).toBeVisible();
   await expect(where).toHaveAttribute("aria-expanded", "true");
   await expect(picker.locator(".picker-act")).toContainText("Act 1 · Light shows");
-  await expect(picker.locator("[data-level]")).toHaveCount(6);
+  await expect(picker.locator("[data-level]")).toHaveCount(await page.evaluate(() => window.swarm.puzzles.length)); // every registered level
   await expect(picker.locator('[data-level="crossing-paths"]')).toHaveClass(/active/);
   await expect(picker.locator('[data-level="crossing-paths"]')).toBeFocused();
   await expect(page.locator("#modeSwitch")).toHaveAttribute("aria-checked", "false");
@@ -77,5 +77,5 @@ test("the mode switch flips to the sandbox list and back; a sandbox can be saved
   await page.locator("#modeSwitch").click();
   await page.waitForFunction(() => document.body.dataset.mode === "campaign");
   await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("first-light");
-  await expect(picker.locator("[data-level]")).toHaveCount(6);
+  await expect(picker.locator("[data-level]")).toHaveCount(await page.evaluate(() => window.swarm.puzzles.length)); // every registered level
 });

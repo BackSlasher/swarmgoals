@@ -95,4 +95,34 @@ describe("hint stages", () => {
     );
     expect(r.passed).toBe(true);
   });
+
+  it("Wake-up call: the streak from the nudges solves it; the starter stays on the first frame", () => {
+    expect(run("wake-up-call", (s) => s).passed).toBe(false);
+    const r = run("wake-up-call", (s) =>
+      patch(
+        patch(
+          patch(s, "let frame = 0; // the frame being shown, counting from 0\n", "const NEED = plan().hold + frames[0].length + 2;\nlet frame = 0;\nlet streak = 0;\n"),
+          "  // TODO: listen to your neighbours, and tell them how you are doing (broadcast)\n",
+          `  if (placed) {
+    let low = NEED;
+    for (const n of neighbors()) {
+      const nf = n.data.f ?? null;
+      let v = n.data.s ?? 0;
+      if (nf === null || nf < frame) { v = 0; } else if (nf > frame) { v = NEED; }
+      if (v < low) low = v;
+    }
+    streak = Math.min(NEED, low + 1);
+  } else {
+    streak = 0;
+  }
+  broadcast("f", frame);
+  broadcast("s", streak);
+`,
+        ),
+        "    // TODO: once the whole swarm has held this frame, move on: frame += 1\n    // (but not past the last frame, frames.length - 1)\n",
+        "    if (streak >= NEED && frame < frames.length - 1) frame += 1;\n",
+      ),
+    );
+    expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+  });
 });

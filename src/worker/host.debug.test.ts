@@ -224,10 +224,14 @@ describe("SimHost rewind", () => {
 });
 
 describe("SimHost rewind on an Act 1 sequence level", () => {
-  it("on-the-beat with the reference solution: rewinding to T equals a fresh run to T, goal state included", async () => {
-    const beat = levelById("on-the-beat")!;
-    const solution = readFileSync(new URL("../levels/solutions/on_the_beat.js", import.meta.url), "utf8");
-    const test = beat.tests[1]!; // a shuffled pad
+  // On the beat: a shuffled pad. Wake-up call: one drone boots at tick 91, so rewinds cross its boot.
+  it.each([
+    ["on-the-beat", "on_the_beat.js", 1],
+    ["wake-up-call", "wake_up_call.js", 4],
+  ] as const)("%s with the reference solution: rewinding to T equals a fresh run to T, goal state included", async (id, file, testIndex) => {
+    const beat = levelById(id)!;
+    const solution = readFileSync(new URL(`../levels/solutions/${file}`, import.meta.url), "utf8");
+    const test = beat.tests[testIndex]!;
     const { level: testLevel, seed } = applyTestCase(beat.config, test);
     const { env: e, out } = env("js");
     const host = new SimHost(e);
@@ -246,7 +250,12 @@ describe("SimHost rewind on an Act 1 sequence level", () => {
       expect(s.hash).toBe(hex32(w.hashState()));
       expect(s.snapshot.goal).toEqual(w.goalState());
       expect(s.snapshot.stats).toEqual(w.snapshot().stats);
+      expect(s.snapshot.drones).toEqual(w.snapshot().drones); // booting flags included
       w.dispose();
+    }
+    if (id === "wake-up-call") {
+      await host.handle(toWorker({ type: "rewind", tick: 40 }));
+      expect(lastSnap(out).snapshot.drones.filter((d) => d.booting).length).toBe(1); // still asleep at tick 40
     }
   });
 });

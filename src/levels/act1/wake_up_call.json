@@ -1,0 +1,187 @@
+{
+  "id": "wake-up-call",
+  "act": 1,
+  "order": 9,
+  "title": "Wake-up call",
+  "client": "Tidewater Arts Festival",
+  "briefing": "The Tidewater Arts Festival liked the beat, and they want us back for the last morning of the festival: a sunrise over the bay. Dawn on the horizon, the sun coming up, then full morning, each held for a beat before the next. As on every job now, the pad order changes between tests.\n\nThis time the drones spent the night in a damp van, and they don't all wake up together. Some boot at once, some take a while, and in one test a drone sits on the pad for 90 ticks before it boots. A drone that hasn't booted yet sits dark on the pad: its neighbours can see it, but it says nothing. Each drone's tick count starts when it boots, so counting ticks no longer keeps the swarm together. The festival's licence ends at tick 240.",
+  "goal": "Show the three frames in order: dawn, sunrise, morning. A frame counts once every pixel is filled with the right colour and it has been held for at least 10 ticks; then the next frame can start. Once morning has been held for 10 ticks the show is done, so after the last frame the drones just stay where they are. All by tick 240.",
+  "nudges": [
+    "A clock can't work here: each drone's count starts when it boots, and some boot 90 ticks late. Move on only once everyone has held the frame, and work that out from your neighbours with a streak. Your streak counts the ticks in a row you've been in place, but it may never be more than one above the lowest streak among your neighbours. A neighbour that says nothing (it hasn't booted yet) or is still on an earlier frame counts as 0. Then a drone that isn't ready holds down every streak around it, one more per hop: a streak of k means everyone within k hops has been in place for a while. When your streak is longer than the hold plus the number of hops across the swarm, the whole swarm has held the frame: move on.",
+    "Broadcast your frame and your streak every tick: `broadcast(\"f\", frame)` and `broadcast(\"s\", streak)`. When you're in place, start from a cap `NEED` and lower it to each neighbour's streak, `n.data.s ?? 0`, using 0 instead if its frame, `n.data.f ?? null`, is null or lower than yours. A neighbour already on a later frame has finished this one: count it as `NEED`, or the drones left behind can never catch up. Your streak is the lowest you found plus one (at most `NEED`); when you're not in place it's 0. Ten drones in a row are nine hops apart, so `NEED = plan().hold + 10 + 2` is safe. Move on when `streak >= NEED`.",
+    "In code: at the top, `const NEED = plan().hold + frames[0].length + 2;` and `let streak = 0;`. In `step()`, after `placed`: `if (placed) { let low = NEED; for (const n of neighbors()) { const nf = n.data.f ?? null; let v = n.data.s ?? 0; if (nf === null || nf < frame) { v = 0; } else if (nf > frame) { v = NEED; } if (v < low) low = v; } streak = Math.min(NEED, low + 1); } else { streak = 0; }` then `broadcast(\"f\", frame); broadcast(\"s\", streak);`. Where the drone is in place: `if (streak >= NEED && frame < frames.length - 1) frame += 1;`. To finish sooner, the waiting is where the slack is: the streak only has to outlast the hops that really separate the drones."
+  ],
+  "hints": [
+    "plan().frames[k] lists frame k's slots (frames count from 0), one per pad column, left to right: {x, y, r, g, b}. plan().hold is how long each frame must be held.",
+    "A drone that hasn't booted yet is in neighbors() like any other, but its data is empty: `n.data.f ?? null` is null. It stays dark on its pad cell until it boots.",
+    "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]. Say it again every tick you want it heard.",
+    "Radio range is 3: neighbors() lists drones within three cells of you. Nobody hears the whole swarm."
+  ],
+  "starter": "wake_up_call.js",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "everyone boots together",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 7, "y": 0}, {"x": 3, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 2, "y": 0}, {"x": 9, "y": 0}, {"x": 11, "y": 0}, {"x": 4, "y": 0}, {"x": 6, "y": 0}, {"x": 8, "y": 0}]
+      },
+      "boot": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    },
+    {
+      "name": "Test 2",
+      "label": "boots ripple left to right, 3 ticks apart",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 4, "y": 0}, {"x": 6, "y": 0}, {"x": 10, "y": 0}, {"x": 8, "y": 0}, {"x": 2, "y": 0}, {"x": 11, "y": 0}, {"x": 9, "y": 0}, {"x": 3, "y": 0}, {"x": 7, "y": 0}, {"x": 5, "y": 0}]
+      },
+      "boot": [7, 13, 25, 19, 1, 28, 22, 4, 16, 10]
+    },
+    {
+      "name": "Test 3",
+      "label": "random boots within 20 ticks",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 6, "y": 0}, {"x": 3, "y": 0}, {"x": 4, "y": 0}, {"x": 10, "y": 0}, {"x": 7, "y": 0}, {"x": 5, "y": 0}, {"x": 2, "y": 0}, {"x": 9, "y": 0}, {"x": 11, "y": 0}, {"x": 8, "y": 0}]
+      },
+      "boot": [4, 1, 15, 6, 12, 21, 8, 18, 11, 1]
+    },
+    {
+      "name": "Test 4",
+      "label": "the left half boots 40 ticks late",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 8, "y": 0}, {"x": 2, "y": 0}, {"x": 4, "y": 0}, {"x": 9, "y": 0}, {"x": 11, "y": 0}, {"x": 7, "y": 0}, {"x": 6, "y": 0}, {"x": 5, "y": 0}, {"x": 10, "y": 0}, {"x": 3, "y": 0}]
+      },
+      "boot": [1, 41, 41, 1, 1, 1, 41, 41, 1, 41]
+    },
+    {
+      "name": "Test 5",
+      "label": "one drone boots 90 ticks late",
+      "spawn": {
+        "mode": "fixed",
+        "cells": [{"x": 11, "y": 0}, {"x": 10, "y": 0}, {"x": 9, "y": 0}, {"x": 8, "y": 0}, {"x": 7, "y": 0}, {"x": 6, "y": 0}, {"x": 5, "y": 0}, {"x": 4, "y": 0}, {"x": 3, "y": 0}, {"x": 2, "y": 0}]
+      },
+      "boot": [1, 1, 1, 91, 1, 1, 1, 1, 1, 1]
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, frames and numbers await designer review."},
+  "config": {
+    "name": "Wake-up call",
+    "width": 14,
+    "height": 10,
+    "droneCount": 10,
+    "spawn": {
+      "mode": "fixed",
+      "cells": [{"x": 7, "y": 0}, {"x": 3, "y": 0}, {"x": 10, "y": 0}, {"x": 5, "y": 0}, {"x": 2, "y": 0}, {"x": 9, "y": 0}, {"x": 11, "y": 0}, {"x": 4, "y": 0}, {"x": 6, "y": 0}, {"x": 8, "y": 0}]
+    },
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 240,
+    "goal": {
+      "predicate": {
+        "type": "sequence",
+        "keyframes": [
+          {
+            "label": "Dawn",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 2, "y": 2, "color": [150, 30, 60]},
+                {"x": 3, "y": 2, "color": [180, 40, 55]},
+                {"x": 4, "y": 2, "color": [210, 55, 45]},
+                {"x": 5, "y": 2, "color": [235, 75, 40]},
+                {"x": 6, "y": 2, "color": [255, 95, 35]},
+                {"x": 7, "y": 2, "color": [255, 95, 35]},
+                {"x": 8, "y": 2, "color": [235, 75, 40]},
+                {"x": 9, "y": 2, "color": [210, 55, 45]},
+                {"x": 10, "y": 2, "color": [180, 40, 55]},
+                {"x": 11, "y": 2, "color": [150, 30, 60]}
+              ]
+            }
+          },
+          {
+            "label": "Sunrise",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 2, "y": 2, "color": [235, 90, 45]},
+                {"x": 3, "y": 2, "color": [235, 90, 45]},
+                {"x": 4, "y": 4, "color": [255, 170, 40]},
+                {"x": 5, "y": 5, "color": [255, 170, 40]},
+                {"x": 6, "y": 6, "color": [255, 170, 40]},
+                {"x": 7, "y": 6, "color": [255, 170, 40]},
+                {"x": 8, "y": 5, "color": [255, 170, 40]},
+                {"x": 9, "y": 4, "color": [255, 170, 40]},
+                {"x": 10, "y": 2, "color": [235, 90, 45]},
+                {"x": 11, "y": 2, "color": [235, 90, 45]}
+              ]
+            }
+          },
+          {
+            "label": "Morning",
+            "predicate": {
+              "type": "picture",
+              "cells": [
+                {"x": 2, "y": 3, "color": [110, 190, 255]},
+                {"x": 3, "y": 3, "color": [110, 190, 255]},
+                {"x": 4, "y": 6, "color": [255, 235, 110]},
+                {"x": 5, "y": 7, "color": [255, 235, 110]},
+                {"x": 6, "y": 8, "color": [255, 235, 110]},
+                {"x": 7, "y": 8, "color": [255, 235, 110]},
+                {"x": 8, "y": 7, "color": [255, 235, 110]},
+                {"x": 9, "y": 6, "color": [255, 235, 110]},
+                {"x": 10, "y": 3, "color": [110, 190, 255]},
+                {"x": 11, "y": 3, "color": [110, 190, 255]}
+              ]
+            }
+          }
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": {
+      "frames": [
+        [
+          {"x": 2, "y": 2, "r": 150, "g": 30, "b": 60},
+          {"x": 3, "y": 2, "r": 180, "g": 40, "b": 55},
+          {"x": 4, "y": 2, "r": 210, "g": 55, "b": 45},
+          {"x": 5, "y": 2, "r": 235, "g": 75, "b": 40},
+          {"x": 6, "y": 2, "r": 255, "g": 95, "b": 35},
+          {"x": 7, "y": 2, "r": 255, "g": 95, "b": 35},
+          {"x": 8, "y": 2, "r": 235, "g": 75, "b": 40},
+          {"x": 9, "y": 2, "r": 210, "g": 55, "b": 45},
+          {"x": 10, "y": 2, "r": 180, "g": 40, "b": 55},
+          {"x": 11, "y": 2, "r": 150, "g": 30, "b": 60}
+        ],
+        [
+          {"x": 2, "y": 2, "r": 235, "g": 90, "b": 45},
+          {"x": 3, "y": 2, "r": 235, "g": 90, "b": 45},
+          {"x": 4, "y": 4, "r": 255, "g": 170, "b": 40},
+          {"x": 5, "y": 5, "r": 255, "g": 170, "b": 40},
+          {"x": 6, "y": 6, "r": 255, "g": 170, "b": 40},
+          {"x": 7, "y": 6, "r": 255, "g": 170, "b": 40},
+          {"x": 8, "y": 5, "r": 255, "g": 170, "b": 40},
+          {"x": 9, "y": 4, "r": 255, "g": 170, "b": 40},
+          {"x": 10, "y": 2, "r": 235, "g": 90, "b": 45},
+          {"x": 11, "y": 2, "r": 235, "g": 90, "b": 45}
+        ],
+        [
+          {"x": 2, "y": 3, "r": 110, "g": 190, "b": 255},
+          {"x": 3, "y": 3, "r": 110, "g": 190, "b": 255},
+          {"x": 4, "y": 6, "r": 255, "g": 235, "b": 110},
+          {"x": 5, "y": 7, "r": 255, "g": 235, "b": 110},
+          {"x": 6, "y": 8, "r": 255, "g": 235, "b": 110},
+          {"x": 7, "y": 8, "r": 255, "g": 235, "b": 110},
+          {"x": 8, "y": 7, "r": 255, "g": 235, "b": 110},
+          {"x": 9, "y": 6, "r": 255, "g": 235, "b": 110},
+          {"x": 10, "y": 3, "r": 110, "g": 190, "b": 255},
+          {"x": 11, "y": 3, "r": 110, "g": 190, "b": 255}
+        ]
+      ],
+      "hold": 10
+    }
+  }
+}
