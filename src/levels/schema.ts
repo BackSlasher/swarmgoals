@@ -96,7 +96,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.js$/.test(starter)) fail(file, "starter must be a .js file name in src/levels/starter/");
   const tests = o.tests;
-  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?, droneCount?, goal?, plan?}");
+  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?, droneCount?, goal?, plan?, failures?}");
   const names = new Set<string>();
   for (const [i, t] of (tests as unknown[]).entries()) {
     const where = `tests[${i}]`;
@@ -112,6 +112,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
     if (tc.boot !== undefined && !Array.isArray(tc.boot)) fail(file, `${where}.boot must be an array of boot ticks, one per drone`);
     if (tc.droneCount !== undefined && !(Number.isInteger(tc.droneCount) && (tc.droneCount as number) >= 1)) fail(file, `${where}.droneCount must be a positive integer`);
     if (tc.goal !== undefined && (!tc.goal || typeof tc.goal !== "object" || Array.isArray(tc.goal))) fail(file, `${where}.goal must be a goal object`);
+    if (tc.failures !== undefined && !Array.isArray(tc.failures)) fail(file, `${where}.failures must be an array of failures`);
   }
   const meta = o.meta as LevelMeta | undefined;
   if (!meta || typeof meta !== "object" || typeof meta.draft !== "boolean") fail(file, "meta.draft must be a boolean");
@@ -129,7 +130,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   for (const t of tests as TestCase[]) {
     try {
       const run = applyTestCase(config, t);
-      placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed));
+      placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed)); // also validates the test's boot and failures
     } catch (e) {
       fail(file, `${t.name}: ${(e as Error).message}`);
     }

@@ -263,6 +263,12 @@ export class ResultsPanel {
       const more = wrong.length > 1 ? ` (+${wrong.length - 1} more)` : "";
       out.push(h("div", { class: "res-line warn wrong-drone", title: "This pixel is assigned to one drone; another drone there doesn't count." }, `(${w.x}, ${w.y}) wants ${mascotLabel(w.want)}, not ${mascotLabel(w.have)}${more}`));
     }
+    const lost = s.failures ?? [];
+    if (lost.length) {
+      const n = lost.reduce((k, f) => k + f.drones.length, 0);
+      const list = lost.map((f) => `${f.drones.map((d) => `#${d}`).join(", ")} at tick ${f.tick} (${f.cause})`).join("; ");
+      out.push(h("div", { class: "res-line warn lost-drones", title: "Level-caused failures are part of the level, not crashes: the run goes on without these drones." }, `lost to the level: ${plural(n, "drone", "drones")}: ${list}`));
+    }
     const st = s.stats;
     if (st.errors || st.budgetEvents || st.memoryDeaths || st.fried) {
       out.push(h("div", { class: "res-line warn" }, `errors ${st.errors} · budget ${st.budgetEvents} · out of memory ${st.memoryDeaths} · fried ${st.fried}`));

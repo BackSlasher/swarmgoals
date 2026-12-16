@@ -27,6 +27,8 @@ export interface TestResult {
   moves: number;
   ledTicks: number;
   energy: number;
+  /** Drones the level took out (LevelConfig.failures); not crashes. */
+  lost: number;
   /** Script load error, if the program never started. */
   loadError: string | null;
   /** hashState() at the end, hex. */
@@ -102,11 +104,13 @@ export function verifyTest(base: LevelConfig, source: string, test: TestCase, ru
     const snap = world.snapshot();
     const g = snap.goal;
     const loadError = loadErrors.length ? loadErrors[0]!.message : null;
+    const lost = (snap.failures ?? []).reduce((k, f) => k + f.drones.length, 0);
+    const lostText = lost ? ` (${lost === 1 ? "1 drone" : `${lost} drones`} lost to failures)` : "";
     return {
       name: test.name,
       label: test.label ?? null,
       passed: outcome?.kind === "goal",
-      reason: loadError ? `script failed to load: ${loadError}` : describeRun(outcome, g),
+      reason: loadError ? `script failed to load: ${loadError}` : `${describeRun(outcome, g)}${lostText}`,
       outcome,
       ticks: snap.tick,
       checkpoint: g.checkpoint,
@@ -115,6 +119,7 @@ export function verifyTest(base: LevelConfig, source: string, test: TestCase, ru
       moves: snap.stats.moves,
       ledTicks: snap.stats.ledTicks,
       energy: energyOf(snap.stats),
+      lost,
       loadError,
       hash: hex32(world.hashState()),
     };

@@ -2,12 +2,13 @@
 // "Test 2: shuffled", ...). Players pick tests, never seeds. A test may
 // override the level's spawn (e.g. an explicit fixed cell list) and may carry
 // a seed, which only feeds math.random and any generated spawn, and may give
-// every drone its own boot tick (staggered boot). It may also replace the
-// level's drone count, goal and plan (a level whose swarm size differs between
-// tests: Centre stage). Each test's resulting config is validated on its own
-// (src/levels/schema.ts runs normalizeLevel and the spawn on every test).
+// every drone its own boot tick (staggered boot) and schedule level-caused
+// failures. It may also replace the level's drone count, goal and plan (a
+// level whose swarm size differs between tests: Centre stage). Each test's
+// resulting config is validated on its own (src/levels/schema.ts runs
+// normalizeLevel and the spawn on every test).
 
-import type { GoalConfig, LevelConfig, SpawnConfig } from "./types";
+import type { FailureConfig, GoalConfig, LevelConfig, SpawnConfig } from "./types";
 import type { DroneValue } from "./vm";
 
 export interface TestCase {
@@ -28,10 +29,12 @@ export interface TestCase {
   goal?: GoalConfig;
   /** Replaces the level's plan() data for this test. */
   plan?: DroneValue;
+  /** Replaces the level's failure schedule for this test (LevelConfig.failures). */
+  failures?: FailureConfig[];
 }
 
 /** The fields a test case may carry (the level file validator refuses others). */
-export const TEST_CASE_FIELDS = ["name", "label", "seed", "spawn", "boot", "droneCount", "goal", "plan"] as const;
+export const TEST_CASE_FIELDS = ["name", "label", "seed", "spawn", "boot", "droneCount", "goal", "plan", "failures"] as const;
 
 export const DEFAULT_TEST_SEED = 1;
 
@@ -44,6 +47,7 @@ export function applyTestCase(level: LevelConfig, test: TestCase): { level: Leve
   if (test.droneCount !== undefined) run = { ...run, droneCount: test.droneCount };
   if (test.goal) run = { ...run, goal: test.goal };
   if (test.plan !== undefined) run = { ...run, plan: test.plan };
+  if (test.failures) run = { ...run, failures: test.failures };
   return {
     level: run,
     seed: (test.seed ?? DEFAULT_TEST_SEED) >>> 0,

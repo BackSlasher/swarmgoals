@@ -23,3 +23,16 @@ describe("formatValue", () => {
     expect(formatValue("x".repeat(200), 10)).toBe(`"${"x".repeat(8)}…`);
   });
 });
+
+describe("describeAction", () => {
+  it("a drone the level took out says why, and that it wasn't the player's code", async () => {
+    const { describeAction } = await import("./inspectorView");
+    const { formatInspect } = await import("./inspector");
+    const d = {
+      id: 4, x: 9, y: 7, status: "", led: [255, 200, 0] as [number, number, number], alive: false, intent: { dx: 0, dy: 0 }, vmState: "dead" as const,
+      lost: { tick: 21, cause: "battery failure" }, lastError: null, events: [], log: [], globals: {}, memoryUsed: 0, instructionsLastTick: 0, broadcasts: {}, lastEnd: null,
+    };
+    expect(describeAction(d)).toMatch(/^lost: battery failure at tick 21\. The level took it out of the show \(not your code\)/);
+    expect(formatInspect(d).split("\n")[0]).toBe("drone #4  was at (9, 7)  LOST: battery failure at tick 21");
+  });
+});

@@ -83,7 +83,7 @@ export const DRONE_API: readonly ApiDoc[] = [
       "A key the neighbour didn't broadcast is missing, and reading it is an error. Check with `\"count\" in n.data`, or read `n.data.count ?? null` (null if it wasn't sent).",
       "Positions are those at the start of this tick.",
       "Example: `for (const n of neighbors()) { if (n.dist === 1) ... }`",
-      "Fried drones are still listed for now (this will change).",
+      "Only live drones are listed. A drone that has failed is gone: it isn't in the list and says nothing more.",
     ],
     apply: "neighbors()",
   },

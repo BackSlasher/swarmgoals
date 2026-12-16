@@ -157,7 +157,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 12px var(--side-w); 
 /* range sliders: a pill track filled up to the value (--fill, set by syncRangeFill) */
 input[type="range"] {
   -webkit-appearance: none; appearance: none; height: 8px; padding: 0; margin: 0 8px; border: none; border-radius: 99px; cursor: pointer;
-  background: linear-gradient(90deg, var(--accent), var(--accent3)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--glass-hi);
+  background: var(--marks,) linear-gradient(90deg, var(--accent), var(--accent3)) 0 0 / var(--fill, 0%) 100% no-repeat, var(--glass-hi);
 }
 input[type="range"]:hover:not(:disabled) { border: none; }
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 0 10px var(--accent3); }
@@ -465,6 +465,7 @@ legend { color: var(--muted); }
 .pill-paused { background: var(--warning); color: var(--on-accent); }
 .pill-fried, .pill-dead { background: var(--danger); color: var(--on-accent); }
 .pill-booting { background: var(--glass-hi); color: var(--muted); }
+.pill-lost { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--warning); }
 .pill-thinking { background: color-mix(in srgb, var(--accent2) 18%, transparent); color: var(--accent2); }
 .insp-sec { margin-top: 10px; }
 /* one sub-heading style in every tab (Brief, Drone, Results): .sub-head and these */

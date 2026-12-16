@@ -86,6 +86,7 @@ export function describeMove(dx: number, dy: number, x: number, y: number): stri
 
 /** The engine-known current action, in words. */
 export function describeAction(d: DroneInspect): string {
+  if (d.lost) return `lost: ${d.lost.cause} at tick ${d.lost.tick}. The level took it out of the show (not your code); it has vanished and says nothing more`;
   if (!d.alive) return d.vmState === "dead" ? "dead (memory cap exceeded)" : "fried: no longer runs; stays as an obstacle";
   if (d.paused) {
     const sofar = d.tickIntent && (d.tickIntent.dx || d.tickIntent.dy) ? `; so far this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)}` : "";
@@ -173,15 +174,15 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   }
   const [r, g, b] = d.led;
   const mascot = describeMascot(d.id, d.x, d.y, ctx.snapshot);
-  const state = d.alive ? (d.paused ? "PAUSED" : d.booting ? "booting" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
+  const state = d.lost ? "LOST" : d.alive ? (d.paused ? "PAUSED" : d.booting ? "booting" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
   el.append(
     h(
       "div",
       { class: "insp-head" },
       h("span", { class: "led", style: `background:rgb(${r},${g},${b})`, title: `LED rgb(${r}, ${g}, ${b})` }),
       h("b", null, `Drone #${d.id}`),
-      h("span", { class: "muted" }, `at (${d.x}, ${d.y})`),
-      h("span", { class: `pill pill-${state.toLowerCase()}` }, state),
+      h("span", { class: "muted" }, `${d.lost ? "was at" : "at"} (${d.x}, ${d.y})`),
+      h("span", { class: `pill pill-${state.toLowerCase()}`, ...(d.lost ? { title: `${d.lost.cause} at tick ${d.lost.tick}` } : {}) }, state),
     ),
     ...(mascot !== null ? [h("div", { class: "insp-mascot muted" }, mascot)] : []),
   );

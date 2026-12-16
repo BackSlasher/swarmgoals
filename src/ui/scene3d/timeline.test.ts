@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { paletteFromTheme, NEON_NIGHT, rgb01 } from "./palette";
-import { ease, heldTargets, neighboursOf, padCells, padFor, padFromSpawn, SnapshotTimeline } from "./timeline";
+import { ease, heldTargets, LOST_FX_MS, neighboursOf, padCells, padFor, padFromSpawn, SnapshotTimeline } from "./timeline";
 
 function drone(id: number, x: number, y: number, led: [number, number, number] = [0, 0, 0]): DroneSnapshot {
   return { id, x, y, mdx: 0, mdy: 0, idx: 0, idy: 0, led, status: "", alive: true, lastError: null };
@@ -24,6 +24,31 @@ function snap(tick: number, drones: DroneSnapshot[], extra: Partial<WorldSnapsho
     ...extra,
   };
 }
+
+describe("lost drones (level-caused failures)", () => {
+  const lost = (d: DroneSnapshot, tick: number): DroneSnapshot => ({ ...d, alive: false, lost: { tick, cause: "battery failure" } });
+
+  it("a drone lost since the last snapshot fades out where it was drawn, in its last LED colour", () => {
+    const tl = new SnapshotTimeline();
+    tl.push(snap(4, [drone(0, 2, 1, [255, 0, 0]), drone(1, 3, 1)]), 0, 100);
+    tl.push(snap(5, [lost(drone(0, 2, 1, [255, 0, 0]), 5), drone(1, 3, 2)]), 1000, 100);
+    expect(tl.lostFx).toEqual([{ id: 0, start: 1000, at: { x: 2, y: 1 }, led: [255, 0, 0] }]);
+    expect(tl.fading(1000 + LOST_FX_MS - 1)).toBe(true);
+    expect(tl.fading(1000 + LOST_FX_MS)).toBe(false);
+    // still lost in the next snapshot: no second fade
+    tl.push(snap(6, [lost(drone(0, 2, 1, [255, 0, 0]), 5), drone(1, 3, 3)]), 1100, 100);
+    expect(tl.lostFx.length).toBe(1);
+  });
+
+  it("a drone already lost when the view arrives (a reload or a rewind) is simply gone", () => {
+    const tl = new SnapshotTimeline();
+    tl.push(snap(9, [lost(drone(0, 2, 1), 5)]), 0, 100);
+    expect(tl.lostFx).toEqual([]);
+    tl.push(snap(12, [drone(0, 2, 1)]), 10, 100);
+    tl.push(snap(3, [lost(drone(0, 2, 1), 2)]), 20, 100); // backwards: not the same run going on
+    expect(tl.lostFx).toEqual([]);
+  });
+});
 
 describe("interpolation", () => {
   it("eases with smoothstep, clamped", () => {

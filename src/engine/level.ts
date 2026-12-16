@@ -115,6 +115,8 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
     for (const [i, t] of b.entries()) if (!isInt(t) || t < 1) throw new LevelError(`boot[${i}] must be an integer tick >= 1 (1: boots before tick 1, as usual)`);
   }
 
+  if (config.failures !== undefined) validateFailures(config, grid);
+
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {
     if (!isInt(c.x) || !isInt(c.y) || !grid.inBounds(c.x, c.y)) throw new LevelError(`obstacle (${c.x}, ${c.y}) is off the map`);
@@ -133,6 +135,49 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
   for (let i = 0; i < blocked.length; i++) if (blocked[i]) obstacleCells.push(grid.cellOf(i));
 
   return { config, grid, blocked, obstacleCells, maxKeyLength, maxValueBytes, maxKeys, onError };
+}
+
+/** Longest FailureConfig.cause, in characters. */
+export const MAX_FAILURE_CAUSE = 60;
+
+/** LevelConfig.failures: each says exactly one "when" and exactly one "who". */
+function validateFailures(config: LevelConfig, grid: Grid): void {
+  const fs = config.failures;
+  if (!Array.isArray(fs)) throw new LevelError("failures must be an array");
+  const checkpoints = config.goal ? keyframesOf(config.goal).length : 0;
+  for (const [i, f] of fs.entries()) {
+    const where = `failures[${i}]`;
+    if (!f || typeof f !== "object") throw new LevelError(`${where} must be an object`);
+    for (const k of Object.keys(f)) {
+      if (!["tick", "afterCheckpoint", "delay", "drones", "cells", "randomLit", "cause"].includes(k)) throw new LevelError(`${where}: unknown field "${k}"`);
+    }
+    if ((f.tick === undefined) === (f.afterCheckpoint === undefined)) throw new LevelError(`${where} needs exactly one of tick or afterCheckpoint (with a delay)`);
+    if (f.tick !== undefined && (!isInt(f.tick) || f.tick < 1)) throw new LevelError(`${where}.tick must be an integer tick >= 1`);
+    if (f.afterCheckpoint !== undefined) {
+      if (!isInt(f.afterCheckpoint) || f.afterCheckpoint < 1 || f.afterCheckpoint > checkpoints) {
+        throw new LevelError(`${where}.afterCheckpoint must name a checkpoint of the goal, 1-${checkpoints}`);
+      }
+      if (!isInt(f.delay) || f.delay < 1) throw new LevelError(`${where}.delay must be an integer >= 1 (ticks after the checkpoint)`);
+    } else if (f.delay !== undefined) throw new LevelError(`${where}.delay only goes with afterCheckpoint`);
+    const who = [f.drones, f.cells, f.randomLit].filter((v) => v !== undefined).length;
+    if (who !== 1) throw new LevelError(`${where} needs exactly one of drones, cells or randomLit`);
+    if (f.drones !== undefined) {
+      if (!Array.isArray(f.drones) || f.drones.length === 0) throw new LevelError(`${where}.drones must list drone ids`);
+      for (const d of f.drones) {
+        if (!isInt(d) || d < 0 || d >= config.droneCount) throw new LevelError(`${where}.drones: ${String(d)} is not a drone id (0-${config.droneCount - 1})`);
+      }
+    }
+    if (f.cells !== undefined) {
+      if (!Array.isArray(f.cells) || f.cells.length === 0) throw new LevelError(`${where}.cells must list cells`);
+      for (const c of f.cells) {
+        if (!c || !isInt(c.x) || !isInt(c.y) || !grid.inBounds(c.x, c.y)) throw new LevelError(`${where}.cells: (${c?.x}, ${c?.y}) is off the map`);
+      }
+    }
+    if (f.randomLit !== undefined && (!isInt(f.randomLit) || f.randomLit < 1)) throw new LevelError(`${where}.randomLit must be a positive integer`);
+    if (f.cause !== undefined && (typeof f.cause !== "string" || f.cause.trim() === "" || f.cause.length > MAX_FAILURE_CAUSE)) {
+      throw new LevelError(`${where}.cause must be a short text (1-${MAX_FAILURE_CAUSE} characters)`);
+    }
+  }
 }
 
 /** Place config.droneCount drones. Deterministic from rng. Result index i = drone index i. */

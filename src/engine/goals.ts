@@ -8,6 +8,7 @@
 //   keyframe is a checkpoint. A plain goal is a sequence of one.
 // - Fried and memory-dead drones are ignored by every predicate (they are
 //   obstacles, not performers); a target cell occupied by one is not filled.
+//   So are drones the level took out (LevelConfig.failures): they have vanished.
 // - A picture cell without a `color` (colourless cell) is filled by its
 //   occupant whatever the LED shows.
 // - A picture cell with a `drone` id (assigned cell) is filled only by that
@@ -249,6 +250,11 @@ export class GoalTracker {
 
   get done(): boolean {
     return this.k >= this.frames.length;
+  }
+
+  /** The tick checkpoint `n` (1 = the first keyframe) was reached on, or null if not yet. */
+  reachedAt(n: number): number | null {
+    return this.reached[n - 1] ?? null;
   }
 
   /** Evaluate once for tick `tick`. Returns true when the final keyframe completes this tick. */

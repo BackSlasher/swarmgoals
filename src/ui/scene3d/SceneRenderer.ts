@@ -76,7 +76,7 @@ import { NEON_NIGHT, rgb01, type ScenePalette } from "./palette";
 import { InstancePool } from "./pool";
 import { Scenery } from "./scenery";
 import { animalTexture, axisAtlas, digitAtlas, displayFontReady, solvedTexture } from "./textures";
-import { heldTargets, neighboursOf, SnapshotTimeline } from "./timeline";
+import { heldTargets, LOST_FX_MS, neighboursOf, SnapshotTimeline } from "./timeline";
 
 ColorManagement.enabled = false; // colours are display values throughout the scene
 
@@ -476,7 +476,7 @@ export class SceneRenderer implements Renderer {
     const id = pickDrone(screenRay(px, py, this.target, this.basis, this.frustum), this.picks);
     if (id !== null) return id;
     const c = this.cellAt(px, py);
-    return c ? (s.drones.find((d) => d.x === c.x && d.y === c.y)?.id ?? null) : null;
+    return c ? (s.drones.find((d) => !d.lost && d.x === c.x && d.y === c.y)?.id ?? null) : null;
   }
 
   /** CSS px (canvas-relative) of a drone's drawn top-face centre, for tests and tools. */
@@ -521,7 +521,7 @@ export class SceneRenderer implements Renderer {
     const fresh = this.tl.version !== this.lastVersion;
     const crashT = this.tl.crashFx ? now - this.tl.crashFx.start : null;
     const solvedT = this.tl.solvedFx ? now - this.tl.solvedFx.start : null;
-    const animating = this.tl.gliding(now) || crashT !== null || (solvedT !== null && solvedT < 4500) || this.forceContinuous;
+    const animating = this.tl.gliding(now) || crashT !== null || (solvedT !== null && solvedT < 4500) || this.tl.fading(now) || this.forceContinuous;
     if (!resized && !fresh && !this.dirty && !animating && !this.wasAnimating) return;
     this.wasAnimating = animating;
     this.dirty = false;
@@ -820,7 +820,8 @@ export class SceneRenderer implements Renderer {
     if (this.animalsOn(s)) {
       const top = DRONE_SIZE;
       for (const d of s.drones) {
-        const q = where.get(d.id)!;
+        const q = where.get(d.id);
+        if (!q) continue; // lost: vanished
         const i = T.add();
         // standing on the far-left corner of the top face, clear of the id in the middle
         T.setTS(i, q.X - 0.2, q.hover + top - 0.02, q.Z - 0.27, 0.46, 0.46, 0.46);
@@ -867,6 +868,7 @@ export class SceneRenderer implements Renderer {
     const picks: PickDrone[] = [];
     const where = new Map<number, { X: number; Z: number; hover: number }>();
     for (const d of s.drones) {
+      if (d.lost) continue; // the level took it out: it has vanished (lostFx draws its last moment)
       const q = this.tl.pos(d, now);
       const { X, Z } = cellToWorld(q.x, q.y, s.width, s.height);
       const isCrashed = crashed?.has(d.id) ?? false;
@@ -905,6 +907,19 @@ export class SceneRenderer implements Renderer {
         Hh.set("aColor", h, ...glow, isCrashed ? 0.5 + 0.4 * pulse : 0.38);
         Hh.set("aRing", h, 1, 0, 0, 2.2);
       }
+    }
+    // Drones just lost: the body shrinks and fades into the field in its last colour.
+    for (const f of this.tl.lostFx) {
+      const a = (now - f.start) / LOST_FX_MS;
+      if (a < 0 || a >= 1) continue;
+      const { X, Z } = cellToWorld(f.at.x, f.at.y, s.width, s.height);
+      const k1 = 1 - 0.75 * a;
+      const lit = f.led[0] + f.led[1] + f.led[2] >= 30;
+      const c: [number, number, number] = lit ? [f.led[0] / 255, f.led[1] / 255, f.led[2] / 255] : body;
+      const i = B.add();
+      B.setTS(i, X, DRONE_HOVER * (1 - 0.5 * a) + (DRONE_SIZE * k1) / 2, Z, k1, k1, k1);
+      B.set("aColor", i, ...mix(c, dead, a));
+      B.set("aInfo", i, f.id, 0);
     }
     for (const pool of [B, R, Hh, P, S]) pool.end();
     this.picks = picks;
@@ -1010,7 +1025,20 @@ export class SceneRenderer implements Renderer {
         }
       }
     }
-    void now;
+    // A drone the level just took out: a ring of small sparks flying off where it was.
+    const sp = rgb01(p.spark);
+    for (const f of this.tl.lostFx) {
+      const a = (now - f.start) / LOST_FX_MS;
+      if (a < 0 || a >= 1) continue;
+      const { X, Z } = cellToWorld(f.at.x, f.at.y, s.width, s.height);
+      const y = DRONE_HOVER + DRONE_SIZE / 2;
+      ring(X, y, Z, 0.6 + a * 1.6, sp, 0.8 * (1 - a), 0.1);
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2 + 0.5;
+        const r = 0.3 + a * 0.9;
+        ring(X + Math.cos(ang) * r, y, Z + Math.sin(ang) * r, 0.16 * (1 - a) + 0.04, sp, 1 - a, 1);
+      }
+    }
     M.end();
   }
 

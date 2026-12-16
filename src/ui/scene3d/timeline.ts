@@ -15,6 +15,9 @@ export function ease(a: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** How long a drone the level took out takes to vanish (ms); the 2D view uses the same. */
+export const LOST_FX_MS = 700;
+
 export class SnapshotTimeline {
   cur: WorldSnapshot | null = null;
   private prevPos = new Map<number, Pos>();
@@ -24,6 +27,9 @@ export class SnapshotTimeline {
   crashFx: { key: string; start: number; drones: Set<number> } | null = null;
   /** Goal reached: start time of the celebration. */
   solvedFx: { key: string; start: number } | null = null;
+  /** Drones the level took out since the last snapshot of this run (LevelConfig.failures):
+   *  each shrinks and sparks where it was drawn for LOST_FX_MS. */
+  lostFx: { id: number; start: number; at: Pos; led: [number, number, number] }[] = [];
   /** Bumped on every push, so the renderer knows to rebuild static layers. */
   version = 0;
 
@@ -32,6 +38,11 @@ export class SnapshotTimeline {
     const sameWorld = !!cur && cur.width === snap.width && cur.drones.length === snap.drones.length && snap.tick > cur.tick;
     const from = new Map<number, Pos>();
     if (sameWorld) for (const d of cur.drones) from.set(d.id, this.pos(d, now));
+    // Only a loss seen happening fades out; a drone already lost (a reload, a rewind) is simply gone.
+    this.lostFx = sameWorld ? this.lostFx.filter((f) => now - f.start < LOST_FX_MS) : [];
+    if (sameWorld) {
+      for (const d of snap.drones) if (d.lost && !cur.drones[d.id]?.lost) this.lostFx.push({ id: d.id, start: now, at: from.get(d.id) ?? { x: d.x, y: d.y }, led: cur.drones[d.id]!.led });
+    }
     this.prevPos = from;
     this.cur = snap;
     const o = snap.outcome;
@@ -54,6 +65,11 @@ export class SnapshotTimeline {
     if (!p) return { x: d.x, y: d.y };
     const e = ease((now - this.arrivedAt) / this.glideMs);
     return { x: p.x + (d.x - p.x) * e, y: p.y + (d.y - p.y) * e };
+  }
+
+  /** True while a lost drone is still fading out. */
+  fading(now: number): boolean {
+    return this.lostFx.some((f) => now - f.start < LOST_FX_MS);
   }
 
   /** True while drones are still gliding towards the current snapshot. */

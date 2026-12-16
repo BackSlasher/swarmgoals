@@ -43,10 +43,49 @@ export type OnError =
   | "fry";
 
 /** Who caused a robot's death. Deaths caused by the player's code end the run;
- *  deaths caused by the level (a turret, injected failures, an empty battery) are
- *  a mechanic and the run continues. Only "code" exists today; level-caused deaths
- *  are roadmap item 6 in docs/levels-plan.md (see World.kill). */
+ *  deaths caused by the level (scheduled failures today: LevelConfig.failures;
+ *  later a turret or an empty battery) are a mechanic and the run continues
+ *  (see World.kill). */
 export type DeathCause = "code" | "level";
+
+/** A level-caused failure (LevelConfig.failures): when it happens and who it takes.
+ *  It happens at the start of its tick, before any drone runs: from then on the
+ *  victims are gone. A quadcopter that fails vanishes: it leaves no wreck, frees
+ *  its cell, says nothing more and is no longer in anyone's neighbors(). The run
+ *  goes on; goal predicates ignore the dead. */
+export interface FailureConfig {
+  /** When, one of: at the start of tick `tick` (>= 1), ... */
+  tick?: number;
+  /** ... or `delay` ticks (>= 1) after checkpoint `afterCheckpoint` (1 = the
+   *  goal's first keyframe) is reached. Never happens if the checkpoint isn't. */
+  afterCheckpoint?: number;
+  delay?: number;
+  /** Who, one of: these drone ids, ... */
+  drones?: number[];
+  /** ... whichever live drones are in these cells at the time, ... */
+  cells?: Cell[];
+  /** ... or this many live drones whose LED is lit (not dark), picked from the
+   *  test's seed (all of them if fewer are lit). */
+  randomLit?: number;
+  /** What happened, in the level's words, for the inspector and the timeline:
+   *  "battery failure" reads "battery failure at tick 21". Default "failure". */
+  cause?: string;
+}
+
+/** A failure that happened: the tick, the drones it took and where they were. */
+export interface FailureEvent {
+  tick: number;
+  /** Ascending ids. */
+  drones: number[];
+  cells: Cell[];
+  cause: string;
+}
+
+/** How a drone left the show when the level took it (a FailureEvent). */
+export interface LostInfo {
+  tick: number;
+  cause: string;
+}
 
 export interface CommConfig {
   /** Chebyshev radius, integer >= 2. */
@@ -135,6 +174,8 @@ export interface LevelConfig {
    *  it boots a drone sits in its cell, dark, runs no code and sends nothing; it
    *  is listed in neighbors() with empty `data`. One entry per drone, integers >= 1. */
   boot?: number[];
+  /** Level-caused failures, replaced per test like `boot` (see FailureConfig). */
+  failures?: FailureConfig[];
 }
 
 export type CrashReason =
@@ -166,7 +207,8 @@ export type RunOutcome =
   | { kind: "goal"; tick: number }
   | { kind: "timeout"; tick: number };
 
-export type DroneEventKind = "load" | "error" | "budget" | "suspended" | "memory" | "dead";
+/** "lost": the level took the drone out of the show (LevelConfig.failures); not an error. */
+export type DroneEventKind = "load" | "error" | "budget" | "suspended" | "memory" | "dead" | "lost";
 
 export interface DroneEvent {
   tick: number;
@@ -245,6 +287,9 @@ export interface DroneSnapshot {
   alive: boolean; // false once fried (or memory-dead)
   /** Present (true) while the drone has not booted yet (LevelConfig.boot). */
   booting?: true;
+  /** Present once the level took it out of the show (LevelConfig.failures): it
+   *  has vanished; x and y are where it was. alive is false. */
+  lost?: LostInfo;
   lastError: DroneEvent | null;
   /** The drone's latest replaced move()/stop(), if any (see MoveOverride). */
   lastOverride?: MoveOverride | null;
@@ -266,6 +311,8 @@ export interface WorldSnapshot {
   outcome: RunOutcome | null;
   goal: GoalState;
   stats: WorldStats;
+  /** Level-caused failures so far, in order (present when the level schedules any). */
+  failures?: FailureEvent[];
 }
 
 export interface WorldStats {
@@ -293,6 +340,8 @@ export interface DroneInspect {
   bootTick?: number;
   /** True while it has not booted yet: it runs no code until bootTick. */
   booting?: boolean;
+  /** Present once the level took it out of the show (LevelConfig.failures). */
+  lost?: LostInfo;
   lastError: DroneEvent | null;
   events: DroneEvent[];
   log: LogLine[];

@@ -13,7 +13,7 @@
 
 import { buildBadge } from "./ui/buildInfo";
 import { applyTestCase, DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
-import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
+import type { DroneInspect, FailureEvent, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
 import { ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
@@ -98,6 +98,9 @@ const state = {
   pause: null as PauseInfo | null,
   /** Furthest tick reached since the last load: the timeline's end. */
   maxTick: 0,
+  /** Level-caused failures seen since the last load, by tick: marked on the timeline
+   *  (kept after a rewind: the run is deterministic, so they come round again). */
+  failureMarks: new Map<number, FailureEvent[]>(),
   lastRewind: null as { ms: number; resimulated: number; checkpointTick: number | null } | null,
   /** Source of the world the worker is running. */
   loaded: { source: "" },
@@ -171,6 +174,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       state.message = m.loadErrors.length ? { text: `Script failed to load: ${describeLoadError(m.loadErrors[0]!.message)}`, cls: "crash" } : null;
       state.loadError = m.loadErrors[0]?.message ?? null;
       state.maxTick = 0;
+      state.failureMarks.clear();
       state.lastRewind = null;
       renderResultsLive();
       // A code error that stops the run brings Results forward (not when a level is just being opened).
@@ -223,6 +227,7 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
   state.tps = m.ticksPerSecond;
   state.hash = m.hash;
   state.maxTick = Math.max(state.maxTick, m.snapshot.tick);
+  for (const f of m.snapshot.failures ?? []) if (!state.failureMarks.has(f.tick)) state.failureMarks.set(f.tick, m.snapshot.failures!.filter((g) => g.tick === f.tick));
   // Outcomes show as the state pill and in Results; other notes ("rewinding...") last until the next snapshot.
   if (state.message && state.message.cls !== "crash") state.message = null;
   if (m.state !== "break" && state.pause) {
@@ -879,6 +884,7 @@ function load(): void {
   state.message = null;
   state.pause = null;
   state.maxTick = 0;
+  state.failureMarks.clear();
   state.autoSubmitted = false;
   state.loadError = null;
   resultsPanel.loaded(source);
@@ -981,11 +987,18 @@ function renderStatus(): void {
             : "Checkpoint: the goal picture. It counts as done once it has been formed and held long enough.";
       parts.push(span(goal.text, goal.done ? "good" : "", `${tip}${goal.done ? "" : `\n${goalProgress(s.goal)}`}`));
     }
+    const lost = s.failures?.flatMap((f) => f.drones) ?? [];
+    if (lost.length) parts.push(span(`${lost.length} lost`, "warn", `The level took ${lost.length === 1 ? "a drone" : `${lost.length} drones`} out of the show (not your code; the run goes on):\n${s.failures!.map(failureText).join("\n")}`));
     if (DEV) parts.push(span(`${state.tps} t/s`), span(`${s.drones.length} drones`), span(`hash ${state.hash}`, "dev-hash"));
   }
   // Transient messages (rewinding..., worker errors); outcomes and load errors are in the pills above.
   if (state.message && !state.loadError) parts.push(span(state.message.text, state.message.cls));
   statusEl.replaceChildren(...parts);
+}
+
+/** "drone #4: battery failure at tick 21" (several drones: "drones #2, #5: ..."). */
+function failureText(f: FailureEvent): string {
+  return `${f.drones.length === 1 ? "drone" : "drones"} ${f.drones.map((d) => `#${d}`).join(", ")}: ${f.cause} at tick ${f.tick}`;
 }
 
 /** Paused in the setup phase (the top-level code, before tick 1). */
@@ -1027,9 +1040,19 @@ function renderDebugUi(): void {
 
 function renderTimeline(): void {
   const tick = state.snap?.tick ?? 0;
-  scrub.max = String(Math.max(state.maxTick, tick));
+  const end = Math.max(state.maxTick, tick);
+  scrub.max = String(end);
   if (!state.scrubbing) scrub.value = String(tick);
   syncRangeFill(scrub);
+  // Level-caused failures: a warning-coloured notch with dark edges on the track at each
+  // (the edges keep it visible over the filled part too).
+  const marks = [...state.failureMarks.keys()].filter((t) => t <= end);
+  const notch = "linear-gradient(90deg, var(--surface) 0 1px, var(--warning) 1px 4px, var(--surface) 4px)";
+  scrub.style.setProperty("--marks", marks.map((t) => `${notch} ${end > 0 ? ((t / end) * 100).toFixed(2) : 0}% 50% / 5px 100% no-repeat, `).join(""));
+  scrub.dataset.failures = marks.join(" ");
+  scrub.title = marks.length
+    ? `Timeline: drag to rewind or replay up to the furthest tick reached. Marks: ${[...state.failureMarks.values()].flat().map(failureText).join("; ")}`
+    : "Timeline: drag to rewind or replay up to the furthest tick reached";
   const lr = state.lastRewind;
   const from = lr?.checkpointTick === null ? "" : ` from tick ${lr?.checkpointTick}`;
   timelineLabel.textContent = `${tick} / ${state.maxTick}`;

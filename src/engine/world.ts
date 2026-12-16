@@ -5,7 +5,7 @@
 import { HostError } from "./vm";
 import { type Breakpoint, breakpointLinesFor, normalizeBreakpoints } from "./breakpoints";
 import type { DroneVM, HostBridge, DroneRuntime, DroneValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
-import { GoalTracker, type GoalView, noGoalState } from "./goals";
+import { GoalTracker, type GoalView, isDark, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
@@ -20,9 +20,11 @@ import type {
   DroneEventKind,
   DroneInspect,
   DroneSnapshot,
+  FailureEvent,
   GoalState,
   LevelConfig,
   LogLine,
+  LostInfo,
   PauseInfo,
   RGB,
   RunOutcome,
@@ -178,6 +180,9 @@ interface Drone {
   booted: boolean;
   /** Its top-level code is still to run, at its boot tick (boot > 1, a VM with setup()). */
   setupPending: boolean;
+  /** Set when the level took it out of the show (LevelConfig.failures): it has
+   *  vanished. Its state is then "dead"; separate from booting. */
+  lost: LostInfo | null;
 }
 
 const EMPTY_INBOX: { [key: string]: DroneValue } = Object.freeze({}) as { [key: string]: DroneValue };
@@ -236,6 +241,8 @@ export class World implements HostBridge {
   private cur = 0;
   /** Errors and memory deaths in the tick being simulated that end the run (onError "end"). */
   private codeDeaths: CrashReport[] = [];
+  /** Level-caused failures so far, in order (LevelConfig.failures). */
+  private failureLog: FailureEvent[] = [];
 
   constructor(opts: WorldOptions) {
     this.level = normalizeLevel(opts.level);
@@ -288,6 +295,7 @@ export class World implements HostBridge {
         bootTick,
         booted: bootTick <= 1,
         setupPending: false,
+        lost: null,
       });
     }
     this.goal = config.goal ? new GoalTracker(config.goal) : null;
@@ -387,26 +395,81 @@ export class World implements HostBridge {
       d.outbox.clear();
     }
 
-    // 2. Run every drone in id order: see advanceTick().
+    // 2. Level-caused failures due this tick: the victims vanish before anyone runs.
+    for (const f of this.dueFailures(this.cur)) {
+      const cells = f.drones.map((i) => ({ x: this.xs[i]!, y: this.ys[i]! }));
+      for (const i of f.drones) this.kill(this.drones[i]!, "dead", "level", f.cause);
+      this.failureLog.push({ tick: this.cur, drones: f.drones, cells, cause: f.cause });
+    }
+
+    // 3. Run every drone in id order: see advanceTick().
+  }
+
+  /** The failures due at the start of tick `tick`, with the drones each takes:
+   *  live ones only, each drone at most once, ascending. Pure: it reads the state
+   *  at the tick boundary before `tick`, which beginTick() has not changed yet
+   *  (the debugger asks ahead, between ticks). "n random lit drones" are drawn
+   *  from the test seed and the failure's index, so a rewind redraws the same. */
+  private dueFailures(tick: number): { cause: string; drones: number[] }[] {
+    const fs = this.level.config.failures;
+    if (!fs || fs.length === 0) return [];
+    const out: { cause: string; drones: number[] }[] = [];
+    const taken = new Set<number>();
+    const n = this.drones.length;
+    const live = (i: number) => this.alive(i) && !taken.has(i);
+    for (const [k, f] of fs.entries()) {
+      let at: number | null = f.tick ?? null;
+      if (f.afterCheckpoint !== undefined) {
+        const r = this.goal?.reachedAt(f.afterCheckpoint) ?? null;
+        at = r === null ? null : r + (f.delay ?? 1);
+      }
+      if (at !== tick) continue;
+      let ids: number[] = [];
+      if (f.drones) ids = f.drones.filter(live);
+      else if (f.cells) {
+        for (const c of f.cells) {
+          for (let i = 0; i < n; i++) if (live(i) && this.xs[i] === c.x && this.ys[i] === c.y) ids.push(i);
+        }
+      } else if (f.randomLit !== undefined) {
+        const lit: number[] = [];
+        for (let i = 0; i < n; i++) if (live(i) && this.drones[i]!.booted && !isDark(this.drones[i]!.led)) lit.push(i);
+        const rng = Xoshiro128ss.fromSeed((this.seed + Math.imul(k + 1, 0x9e3779b9)) >>> 0);
+        const m = Math.min(f.randomLit, lit.length);
+        for (let j = 0; j < m; j++) {
+          const r = j + rng.nextInt(lit.length - j);
+          const t = lit[j]!;
+          lit[j] = lit[r]!;
+          lit[r] = t;
+        }
+        ids = lit.slice(0, m);
+      }
+      ids = [...new Set(ids)].sort((a, b) => a - b);
+      if (ids.length === 0) continue;
+      for (const i of ids) taken.add(i);
+      out.push({ cause: f.cause ?? "failure", drones: ids });
+    }
+    return out;
   }
 
   /** Tick phases 3-5, after every drone has run; toX/toY are the intended cells. */
   private finishTick(toX: Int32Array, toY: Int32Array): RunOutcome | null {
     const n = this.drones.length;
 
-    // 3. Resolve moves.
-    const ids: number[] = new Array(n);
-    const from: Cell[] = new Array(n);
-    const to: Cell[] = new Array(n);
+    // 3. Resolve moves. Drones the level took out have vanished: they hold no cell.
+    const ids: number[] = [];
+    const from: Cell[] = [];
+    const to: Cell[] = [];
     for (let i = 0; i < n; i++) {
-      ids[i] = i;
-      from[i] = { x: this.xs[i]!, y: this.ys[i]! };
-      to[i] = { x: toX[i]!, y: toY[i]! };
+      if (this.drones[i]!.lost) continue;
+      ids.push(i);
+      from.push({ x: this.xs[i]!, y: this.ys[i]! });
+      to.push({ x: toX[i]!, y: toY[i]! });
     }
     const { grid, blocked, config } = this.level;
     const res = resolveMoves({ width: grid.width, height: grid.height, blocked, ids, from, to });
-    for (let i = 0; i < n; i++) {
-      if (!res.moved[i]) continue;
+    for (let k = 0; k < ids.length; k++) {
+      if (!res.moved[k]) continue;
+      const i = ids[k]!;
       const d = this.drones[i]!;
       d.movedX = toX[i]! - this.xs[i]!;
       d.movedY = toY[i]! - this.ys[i]!;
@@ -524,8 +587,9 @@ export class World implements HostBridge {
     const p = this.pausedAt;
     if (p) this.setStepping(p.index, mode, false);
     else if (mode !== "none") {
-      // A drone that runs next tick: live, and booted by then.
-      const runs = (k: number) => this.alive(k) && this.drones[k]!.bootTick <= this.tick + 1;
+      // A drone that runs next tick: live, booted by then, and not failing at its start.
+      const failing = new Set(this.dueFailures(this.tick + 1).flatMap((f) => f.drones));
+      const runs = (k: number) => this.alive(k) && this.drones[k]!.bootTick <= this.tick + 1 && !failing.has(k);
       let i = droneId !== undefined ? droneId : -1;
       if (!this.drones[i] || !runs(i)) i = this.drones.findIndex((_, k) => runs(k));
       this.follow = i >= 0 ? i : null;
@@ -824,22 +888,30 @@ export class World implements HostBridge {
     }
   }
 
-  /** Take a drone out of the show. `cause` is the hook for level-caused deaths
-   *  (roadmap item 6, not built yet): a "level" death would be a mechanic, so it
-   *  must not call endRun(); the run continues and goal predicates already ignore
-   *  dead drones. Every death today is caused by the player's code. */
-  private kill(d: Drone, state: "fried" | "dead", cause: DeathCause): void {
-    void cause;
+  /** Take a drone out of the show. A death caused by the player's code ("code")
+   *  counts as fried; the caller ends the run where the level says so (endRun).
+   *  A "level" death (LevelConfig.failures) is a mechanic: it never ends the run.
+   *  The drone vanishes (no wreck, no cell, no radio, out of neighbors()), its
+   *  `lost` says why, and goal predicates ignore it like any dead drone. */
+  private kill(d: Drone, state: "fried" | "dead", cause: DeathCause, why = "failure"): void {
     if (d.state === "fried" || d.state === "dead") return;
     d.state = state;
     d.ix = d.iy = 0;
-    this.stats.fried++;
+    if (cause === "code") {
+      this.stats.fried++;
+      return;
+    }
+    d.lost = { tick: this.cur, cause: why };
+    d.setupPending = false;
+    d.outbox.clear();
+    d.inbox = EMPTY_INBOX;
+    this.record(d, "lost", `${why} at tick ${this.cur}: the level took this drone out of the show (not your code)`, null);
   }
 
   private record(d: Drone, kind: DroneEventKind, message: string, line: number | null): void {
     const ev: DroneEvent = { tick: this.cur, kind, message, line };
     d.events.push(ev);
-    if (kind !== "suspended") d.lastError = ev;
+    if (kind !== "suspended" && kind !== "lost") d.lastError = ev;
   }
 
   // ---------------------------------------------------------------- goals
@@ -941,8 +1013,9 @@ export class World implements HostBridge {
     const x = this.xs[drone]!;
     const y = this.ys[drone]!;
     const found: number[] = [];
+    // Only live robots: the dead (fried, out of memory, or taken by the level) say nothing and aren't listed.
     this.hash.queryChebyshev(x, y, this.level.config.comm.range, this.xs, this.ys, (j) => {
-      if (j !== drone) found.push(j);
+      if (j !== drone && this.alive(j)) found.push(j);
     });
     found.sort((a, b) => a - b); // index order == id order
     return found.map((j) => {
@@ -1012,7 +1085,7 @@ export class World implements HostBridge {
       const d = this.drones[i]!;
       h.int(d.id).int(this.xs[i]!).int(this.ys[i]!);
       h.int(d.led[0]).int(d.led[1]).int(d.led[2]);
-      h.int(d.state === "fried" ? 1 : d.state === "dead" ? 2 : 0);
+      h.int(d.state === "fried" ? 1 : d.lost ? 3 : d.state === "dead" ? 2 : 0);
     }
     return h.digest();
   }
@@ -1041,6 +1114,7 @@ export class World implements HostBridge {
         lastOverride: d.lastOverride,
       };
       if (!d.booted && this.alive(i)) drones[i]!.booting = true;
+      if (d.lost) drones[i]!.lost = { ...d.lost };
     }
     const links: number[] = [];
     let truncated = false;
@@ -1074,6 +1148,7 @@ export class World implements HostBridge {
       outcome: this.outcome,
       goal: this.goalState(),
       stats: { ...this.stats },
+      ...(this.level.config.failures?.length ? { failures: this.failureLog.map((f) => ({ ...f, drones: [...f.drones], cells: f.cells.map((c) => ({ ...c })) })) } : {}),
     };
   }
 
@@ -1101,6 +1176,7 @@ export class World implements HostBridge {
       intent: { dx: d.reqX, dy: d.reqY },
       vmState: d.state,
       ...(d.bootTick > 1 ? { bootTick: d.bootTick, booting: !d.booted } : {}),
+      ...(d.lost ? { lost: { ...d.lost } } : {}),
       lastError: d.lastError,
       events: d.events.toArray(),
       log: d.log.toArray(),

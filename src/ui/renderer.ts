@@ -18,6 +18,7 @@ import { ARROW_GAP, ARROW_HEAD, axisFontPx, type DrawnAxes, gutter2d, LABEL_GAP,
 import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
 import { type CellRect, commRangeRect, type Highlight, type Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
+import { LOST_FX_MS } from "./scene3d/timeline";
 
 /** "#rrggbb" (or "#rrggbbaa") with its alpha replaced by `a` (0..1), as rgba(). */
 export function withAlpha(hex: string, a: number): string {
@@ -52,6 +53,14 @@ export function cellAt(px: number, py: number, l: GridLayout): { x: number; y: n
   return { x, y };
 }
 
+interface LostFx {
+  id: number;
+  start: number;
+  /** Where it was drawn when it was lost (cells, fractional mid-glide). */
+  at: { x: number; y: number };
+  led: [number, number, number];
+}
+
 export class GridRenderer implements Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private cur: WorldSnapshot | null = null;
@@ -69,6 +78,8 @@ export class GridRenderer implements Renderer {
   insets = { top: 0, bottom: 0 };
   /** Crash effect: burst at the crash cells, involved drones pulse red until the crash is gone. */
   private crashFx: { key: string; start: number; drones: Set<number> } | null = null;
+  /** Drones the level just took out (LevelConfig.failures): each fades out with a small spark where it was. */
+  private lostFx: LostFx[] = [];
   /** Bumped on every push(); part of the redraw signature. */
   private pushes = 0;
   /** What the last frame drew from; draw() skips a frame when nothing in it changed. */
@@ -156,7 +167,8 @@ export class GridRenderer implements Renderer {
       return;
     }
     for (const d of s.drones) {
-      const p = pos.get(d.id)!;
+      const p = pos.get(d.id);
+      if (!p) continue;
       this.stamp(animalIndex(d.id), ox + (p.x + 0.23) * cell, top(p.y) + 0.23 * cell, cell * 0.42);
     }
     for (const t of assigned) {
@@ -184,6 +196,12 @@ export class GridRenderer implements Renderer {
     const sameWorld = !!cur && cur.width === snap.width && cur.drones.length === snap.drones.length && snap.tick > cur.tick;
     const from = new Map<number, { x: number; y: number }>();
     if (sameWorld) for (const d of cur.drones) from.set(d.id, this.drawnPos(d, now));
+    // A drone lost since the last snapshot of this run fades out where it was drawn;
+    // one already lost (a reload, a rewind) is simply gone.
+    this.lostFx = sameWorld ? this.lostFx.filter((f) => now - f.start < LOST_FX_MS) : [];
+    if (sameWorld) {
+      for (const d of snap.drones) if (d.lost && !cur.drones[d.id]?.lost) this.lostFx.push({ id: d.id, start: now, at: from.get(d.id) ?? { x: d.x, y: d.y }, led: cur.drones[d.id]!.led });
+    }
     this.prevPos = from;
     this.cur = snap;
     const o = snap.outcome;
@@ -219,7 +237,7 @@ export class GridRenderer implements Renderer {
   droneAt(px: number, py: number): number | null {
     const c = this.cellAt(px, py);
     if (!c || !this.cur) return null;
-    return this.cur.drones.find((d) => d.x === c.x && d.y === c.y)?.id ?? null;
+    return this.cur.drones.find((d) => !d.lost && d.x === c.x && d.y === c.y)?.id ?? null;
   }
 
   /** Selected drone's neighbours (and links when showLinks is on); the drone paused at in the debugger. */
@@ -294,7 +312,8 @@ export class GridRenderer implements Renderer {
     }
     // Draw on demand: a full redraw with glows is slow on software canvases, and
     // redrawing an unchanged frame 60 times a second starves the rest of the page.
-    const moving = now - this.arrivedAt <= this.glideMs || (!!this.crashFx && !this.still);
+    const fading = !this.still && this.lostFx.some((f) => now - f.start < LOST_FX_MS);
+    const moving = now - this.arrivedAt <= this.glideMs || (!!this.crashFx && !this.still) || fading;
     const sig = `${moving}|${this.signature(cssW, cssH, dpr)}`; // the first still frame after a glide is drawn too
     if (!moving && sig === this.lastSig) return;
     this.lastSig = sig;
@@ -378,8 +397,9 @@ export class GridRenderer implements Renderer {
       }
     }
 
+    // Drones the level took out have vanished: no body, no label, no selection ring.
     const pos = new Map<number, { x: number; y: number }>();
-    for (const d of s.drones) pos.set(d.id, this.drawnPos(d, now));
+    for (const d of s.drones) if (!d.lost) pos.set(d.id, this.drawnPos(d, now));
     const center = (id: number) => {
       const p = pos.get(id)!;
       return [ox + (p.x + 0.5) * cell, top(p.y) + 0.5 * cell] as const;
@@ -403,6 +423,7 @@ export class GridRenderer implements Renderer {
     const pad = Math.max(1, Math.floor(cell * 0.12));
     const r = cell * 0.2;
     for (const d of s.drones) {
+      if (d.lost) continue;
       const p = pos.get(d.id)!;
       const x = ox + p.x * cell + pad;
       const y = top(p.y) + pad;
@@ -474,6 +495,7 @@ export class GridRenderer implements Renderer {
     }
 
     this.drawAnimals(s, pos, top, pal, "drones");
+    this.drawLostFx(now, top, pal);
     this.drawCrashBurst(s, now, top, pal);
     this.drawDebugOverlay(s, pos, center, cell);
     this.drawHighlight(pos, top, pal);
@@ -499,6 +521,7 @@ export class GridRenderer implements Renderer {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const d of s.drones) {
+        if (d.lost) continue;
         const [cx, cy] = center(d.id);
         const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
         ctx.fillStyle = lit && brightness(d.led) > 110 ? pal.labelOnLit : pal.labelOnDark;
@@ -621,6 +644,42 @@ export class GridRenderer implements Renderer {
       this.rr(ox + p.x * cell - 3, top(p.y) - 3, cell + 6, cell + 6, cell * 0.3);
       ctx.stroke();
       this.noGlow();
+    }
+  }
+
+  /** A lost drone (LOST_FX_MS): its body, in its last LED colour, shrinks and fades
+   *  while a few short sparks fly out. Brief on purpose: the show goes on.
+   *  With reduced motion it simply vanishes. */
+  private drawLostFx(now: number, top: (y: number) => number, pal: ScenePalette): void {
+    if (this.still) return;
+    const { ctx, cell, ox } = this;
+    for (const f of this.lostFx) {
+      const a = (now - f.start) / LOST_FX_MS;
+      if (a < 0 || a >= 1) continue;
+      const cx = ox + (f.at.x + 0.5) * cell;
+      const cy = top(f.at.y) + 0.5 * cell;
+      const lit = f.led[0] + f.led[1] + f.led[2] >= 30;
+      const body = lit ? rgb(f.led) : pal.droneBody;
+      const w = (cell - 2 * Math.max(1, Math.floor(cell * 0.12))) * (1 - 0.7 * a);
+      ctx.globalAlpha = 1 - a;
+      ctx.fillStyle = body;
+      this.glow(lit ? rgb(f.led, 0.85) : pal.spark, Math.max(4, cell * 0.35 * (1 - a)));
+      this.rr(cx - w / 2, cy - w / 2, w, w, w * 0.25);
+      ctx.fill();
+      this.noGlow();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = withAlpha(pal.spark, 1 - a);
+      ctx.lineWidth = Math.max(1.5, cell * 0.06);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2 + 0.5;
+        const r0 = cell * (0.25 + a * 0.55);
+        const r1 = r0 + cell * 0.22 * (1 - a);
+        ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+        ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+      }
+      ctx.stroke();
     }
   }
 
