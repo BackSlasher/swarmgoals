@@ -4,8 +4,8 @@
 // load errors.
 
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { javascript } from "@codemirror/legacy-modes/mode/javascript";
+import { HighlightStyle, LanguageSupport, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { javascriptLanguage, localCompletionSource } from "@codemirror/lang-javascript";
 import { type Diagnostic, forceLinting, linter, lintGutter } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip, MatchDecorator, ViewPlugin, type ViewUpdate } from "@codemirror/view";
@@ -341,8 +341,13 @@ const pageTheme = EditorView.theme(
 
 // ---------------------------------------------------------------- API
 
-/** The drone language: the JS subset (src/jsvm). */
-const language = StreamLanguage.define(javascript);
+/** The drone language: the JS subset (src/jsvm), parsed by the Lezer JS grammar (indentation,
+ *  folding, bracket matching). No stock snippets: they offer class, try and other constructs
+ *  the subset rejects. Completion offers the drone API and names in scope. */
+const language = new LanguageSupport(javascriptLanguage, [
+  javascriptLanguage.data.of({ autocomplete: completeApi }),
+  javascriptLanguage.data.of({ autocomplete: localCompletionSource }),
+]);
 
 export interface CodeEditorOptions {
   parent: HTMLElement;
@@ -390,7 +395,6 @@ export class CodeEditor {
           lintGutter(),
           lint,
           language,
-          language.data.of({ autocomplete: completeApi }),
           apiHover,
           lastLineState,
           EditorState.tabSize.of(2),
