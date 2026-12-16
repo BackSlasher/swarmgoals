@@ -26,8 +26,11 @@ export interface DebugReportInput {
   userAgent: string;
 }
 
+/** JSON would write NaN, Infinity and -Infinity (in drone variables, say) as null: write them as the strings "NaN", "Infinity", "-Infinity". */
+const keepNonFinite = (_k: string, v: unknown): unknown => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+
 export function buildDebugReport(i: DebugReportInput, createdAt: string): string {
-  return JSON.stringify({ kind: "swarmgoals-debug-report", format: 1, createdAt, ...i }, null, 2);
+  return JSON.stringify({ kind: "swarmgoals-debug-report", format: 1, createdAt, ...i }, keepNonFinite, 2);
 }
 
 export function reportFileName(i: Pick<DebugReportInput, "context" | "tick">): string {

@@ -57,7 +57,7 @@ describe("semantics match JS", () => {
       out(2 < 3); out(3 <= 3); out("a" < "b"); out(1 === 1); out(1 !== "1");
       out(0 || "x"); out(1 && 2); out(null ?? 5); out(0 ?? 5); out(!0); out(!!"");
       out(true ? "y" : "n"); out(typeof 1); out(typeof "s"); out(typeof undefined); out(typeof null);
-      out(typeof step); out(typeof nope); out("n" + 1); out(1 + 2 + "x"); out(-(-3)); out(+"4");
+      out(typeof step); out(typeof nope); out("n" + 1); out(1 + 2 + "x"); out(-(-3)); out(+4);
       out(Math.floor(-2.5)); out(Math.round(2.5)); out(Math.round(-2.5)); out(Math.max(1, 9, 3)); out(Math.min());
       out(Math.sign(-4)); out(Math.sqrt(2)); out(Math.trunc(-1.7)); out(Math.abs(-3)); out(Math.ceil(0.1));
     `);

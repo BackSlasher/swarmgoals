@@ -6,15 +6,22 @@
 import { expect, it } from "vitest";
 import { compare } from "../src/jsvm/fuzz";
 
-/** Our messages for the strict rules, to count how often each fired (docs/jsvm.md, "Missing values"). */
+/** Our messages for the strict rules, to count how often each fired (docs/jsvm.md, "Missing values" and "Numbers"). */
 const STRICT_KINDS: [string, RegExp][] = [
+  ["Math argument", /^drone:\d+: Math\.\w+ takes/],
   ["missing property", /has no property/],
   ["index out of range", /past the end|before the start|is not a number|is not a whole number/],
   ["read of undefined/null", /cannot read/],
   ["too few arguments", /expects .*argument.* but got/],
   ["no return value", /didn't return a value/],
   ["short array pattern", /cannot destructure/],
-  ["undefined operand", /is undefined/],
+  ["undefined operand", /is undefined|uses undefined/],
+  // docs/jsvm.md, "Numbers"
+  ["non-number operand", /but arithmetic needs numbers|but `\+` adds two numbers|but comparisons need|compares a string with a number|uses (null|true|false), but/],
+  ["sort comparator", /given to `sort\(\)` must return a number/],
+  // compile-time checks (section 1, "Certain mistakes")
+  ["lint: array to Math", /^\d+:\d+: Math\.\w+ takes/],
+  ["lint: always false/true", /this is always (false|true)/],
 ];
 
 it("fuzz: our VM vs V8", () => {

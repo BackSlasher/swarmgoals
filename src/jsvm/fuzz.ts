@@ -13,6 +13,12 @@
 // typeof, calls with too few arguments, using the result of a function that
 // returned nothing, short array patterns, and reads of the drone API (pos(),
 // neighbors() and plan(), answered by testutil's fuzzHost() and FUZZ_PLAN).
+//
+// The number rules ("Numbers") too: operators and Math given other types
+// (mixedNum), comparators that return a boolean or a string, and the
+// compile-time checks for an array passed to Math and for comparing with a
+// literal. Since mixing types is now mostly an error, "any" operands are rare
+// elsewhere, so that most programs still get far.
 
 import { runOurs, runV8 } from "./testutil";
 
@@ -42,6 +48,9 @@ export class Rng {
 const STRS = ['""', '"a"', '"bc"', '"Hello"', '" x y "', '"1,2,3"', '"7"', '"-0.5"', '"héllo"', '"a😀b"', '"ab"', '"0x1F"', '"12px"'];
 const NUMS: readonly string[] = ["0", "1", "2", "3", "-1", "7", "10", "-4", "0.5", "1.25", "-3.75", "1e21", "0.1", "255", "-0", "NaN", "Infinity"];
 const KEYS = ["a", "b", "c", "k1", "x", "y"];
+/** Keys that hold numbers when an object has them (read as numbers); the others may hold anything. */
+const NUM_KEYS = ["a", "x", "y"];
+const ANY_KEYS = ["b", "c", "k1"];
 
 export class Gen {
   private vars: Record<Exclude<T, "any">, string[]> = { num: [], str: [], bool: [], arr: [], obj: [] };
@@ -128,7 +137,7 @@ export class Gen {
         if (t === "num") return L(`${v} ${r.pick(["=", "+=", "-=", "*=", "%="])} ${this.expr("num")};`);
         if (t === "str") return L(r.chance(0.5) ? `${v} = ${this.expr("str")};` : `${v} += ${this.expr(r.pick(["str", "num"] as const))};`);
         if (t === "arr") return L(r.chance(0.6) ? `${v}.push(${this.expr("num")});` : `${v} = ${this.expr("arr")};`);
-        if (t === "obj") return L(`${v}.${r.pick(KEYS)} = ${this.expr(r.pick(["num", "str"] as const))};`);
+        if (t === "obj") return L(r.chance(0.5) ? `${v}.${r.pick(NUM_KEYS)} = ${this.expr("num")};` : `${v}.${r.pick(ANY_KEYS)} = ${this.expr("str")};`);
         return L(`${v} = ${this.expr("bool")};`);
       }
       case 3:
@@ -262,6 +271,7 @@ export class Gen {
     const r = this.r;
     const e = (tt: T = "num") => this.expr(tt);
     if (r.chance(0.05)) return this.strictNum();
+    if (r.chance(0.015)) return this.mixedNum();
     switch (r.int(28)) {
       case 24:
         return `${e(r.chance(0.3) ? "any" : "str")}.length`;
@@ -314,13 +324,14 @@ export class Gen {
       case 19:
         return `Object.keys(${e("obj")}).length`;
       case 20:
-        return `(${e("any")} ${r.pick(["-", "*", "/"])} ${e("any")})`;
+        // mixed types are mostly type errors now (docs/jsvm.md, "Numbers"): keep them rare, see mixedNum()
+        return `(${e(r.chance(0.05) ? "any" : "num")} ${r.pick(["-", "*", "/"])} ${e(r.chance(0.05) ? "any" : "num")})`;
       case 21:
-        return `(+${e("any")})`;
+        return `(+${e(r.chance(0.05) ? "any" : "num")})`;
       case 22:
         return `Math.max(...${e("arr")})`;
       default:
-        return `(${e("obj")}?.${r.pick(KEYS)} ?? ${e()})`;
+        return `(${e("obj")}?.${r.pick([...NUM_KEYS, "z"])} ?? ${e()})`;
     }
   }
 
@@ -328,7 +339,7 @@ export class Gen {
   private strictNum(): string {
     const r = this.r;
     const e = (tt: T = "num") => this.expr(tt);
-    const key = () => r.pick([...KEYS, "dx", "n"]);
+    const key = () => r.pick([...NUM_KEYS, "dx", "n"]);
     switch (r.int(16)) {
       case 0:
         return `${e("arr")}[${r.int(5) - 1}]`;
@@ -367,6 +378,34 @@ export class Gen {
         const x = this.param();
         return `(${e("arr")}.find((${x}) => ${x} > ${e()}) ?? ${e()})`;
       }
+    }
+  }
+
+  /** Numbers from operators and Math given anything (docs/jsvm.md, "Numbers"): mostly type errors, some fine. */
+  private mixedNum(): string {
+    const r = this.r;
+    const e = (tt: T = "num") => this.expr(tt);
+    switch (r.int(10)) {
+      case 0:
+        return `Math.${r.pick(["floor", "ceil", "round", "abs", "sign", "trunc", "sqrt"])}(${e("any")})`;
+      case 1:
+        return `Math.${r.pick(["min", "max", "hypot"])}(${e()}, ${e("any")})`;
+      case 2:
+        return `Math.${r.pick(["min", "max"])}(...[${e()}, ${e("any")}])`;
+      case 3:
+        return `Math.pow(${e()}, ${r.chance(0.5) ? r.pick(["2", "0", "-1"]) : e("any")})`;
+      case 4:
+        return `(${e()} ${r.pick(["+", "-", "*", "/", "%", "**"])} ${e("any")})`;
+      case 5:
+        return `(${e("any")} ${r.pick(["<", "<=", ">", ">="])} ${e(r.pick(["num", "str", "any"] as const))} ? 1 : 0)`;
+      case 6:
+        return `${e("arr")}.map(Math.${r.pick(["floor", "abs", "floor", "max"])}).length`;
+      case 7:
+        return `[...${e("arr")}].sort((a, b) => ${r.pick(["a > b", "String(a - b)", "a - b", "b - a"])}).length`;
+      case 8:
+        return `Math.${r.pick(["floor", "max", "pow"])}()`;
+      default:
+        return `(-${e("any")} + +${e(r.pick(["bool", "str", "num"] as const))})`;
     }
   }
 
@@ -426,7 +465,8 @@ export class Gen {
       case 20:
         return `${e("arr")}.map(String).join()`;
       default:
-        return `(${e("any")} + ${e("any")} + "")`;
+        // a string first, so + joins whatever follows (conversions of every type)
+        return `("" + ${e("any")} + ${e("any")})`;
     }
   }
 
@@ -440,8 +480,12 @@ export class Gen {
         return `(${e("num")} ${r.pick(["<", "<=", ">", ">=", "===", "!=="])} ${e("num")})`;
       case 2:
         return `(${e("str")} ${r.pick(["<", ">=", "===", "!=="])} ${e("str")})`;
-      case 3:
-        return `(${e("any")} ${r.pick(["<", ">", "<=", "===", "!=="])} ${e("any")})`;
+      case 3: {
+        const op = r.pick(["<", ">", "<=", "===", "!==", "===", "!=="]);
+        if (op.length === 3 || r.chance(0.2)) return `(${e("any")} ${op} ${e("any")})`;
+        const t = r.pick(["num", "str"] as const);
+        return `(${e(t)} ${op} ${e(t)})`;
+      }
       case 4:
         return `!${e("bool")}`;
       case 5:
@@ -504,7 +548,8 @@ export class Gen {
       case 11:
         return `${e("str")}.split("").map((c) => c.charCodeAt(0))`;
       case 12:
-        return `[[${e("num")}], [${e("num")}, [${e("num")}]]].flat(${r.int(3)})`;
+        // flat enough to stay an array of numbers (nested arrays in arithmetic are errors now)
+        return r.chance(0.5) ? `[[${e("num")}], [${e("num")}, [${e("num")}]]].flat(${r.pick(["2", "Infinity"])})` : `[[${e("num")}], [${e("num")}]].flat(${r.pick(["", "1"])})`;
       case 13:
         return `${e("arr")}.map((x) => x * x).fill(${e("num")}, ${r.int(3)})`;
       case 14:
@@ -522,9 +567,9 @@ export class Gen {
       case 1:
         return this.leaf("obj");
       case 2:
-        return `{ ${r.chance(0.5) ? "a" : r.pick(KEYS)}: ${e("num")}, ${r.pick(KEYS)}: ${e("str")} }`;
+        return `{ ${r.chance(0.5) ? "a" : r.pick(NUM_KEYS)}: ${e("num")}, ${r.pick(ANY_KEYS)}: ${e("str")} }`;
       case 3:
-        return `{ ...${e("obj")}, ${r.pick(KEYS)}: ${e("any")} }`;
+        return r.chance(0.8) ? `{ ...${e("obj")}, ${r.pick(ANY_KEYS)}: ${e("any")} }` : `{ ...${e("obj")}, ${r.pick(NUM_KEYS)}: ${e("num")} }`;
       case 4:
         return `JSON.parse(JSON.stringify(${e("obj")}))`;
       case 5:
@@ -538,7 +583,7 @@ export class Gen {
     const r = this.r;
     const t = r.pick(["num", "str", "bool", "arr", "obj", "leaf", "leaf", "mix"] as const);
     if (t === "leaf") return this.leaf("any");
-    if (t === "mix") return `(${this.expr("any")} ${r.pick(["+", "-", "??", "||", "&&"])} ${this.expr("any")})`;
+    if (t === "mix") return `(${this.expr("any")} ${r.chance(0.1) ? r.pick(["+", "-"]) : r.pick(["??", "||", "&&"])} ${this.expr("any")})`;
     return this.expr(t);
   }
 }

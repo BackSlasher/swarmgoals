@@ -216,6 +216,26 @@ describe("broadcast", () => {
       "ok", "HostError", "HostError", "ok", "HostError", "ok", "HostError",
     ]);
   });
+  it("refuses NaN and the infinities anywhere in the value (JSON would send null)", () => {
+    const msgs: string[] = [];
+    const w = world([{ x: 0, y: 0 }], (api) => {
+      for (const v of [NaN, { best: [1, Infinity] }, [{ "a b": -Infinity }], { ok: [1, null, "NaN"] }]) {
+        try {
+          api.broadcast("rank", v as never);
+          msgs.push("ok");
+        } catch (e) {
+          msgs.push(e instanceof HostError ? e.message : "other");
+        }
+      }
+    });
+    w.step();
+    expect(msgs).toEqual([
+      "can't broadcast NaN: the value for `rank` is NaN, and JSON would send it as null. Check the arithmetic that produced it",
+      "can't broadcast Infinity: the value for `rank` has Infinity at `.best[1]`, and JSON would send it as null. Check the arithmetic that produced it",
+      'can\'t broadcast -Infinity: the value for `rank` has -Infinity at `[0]["a b"]`, and JSON would send it as null. Check the arithmetic that produced it',
+      "ok",
+    ]);
+  });
   it("limits the number of keys per tick", () => {
     const w = world([{ x: 0, y: 0 }], (api) => {
       for (let k = 0; k < 17; k++) api.broadcast(`k${k}`, k);

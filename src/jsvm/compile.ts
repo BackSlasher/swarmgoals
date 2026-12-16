@@ -1730,7 +1730,9 @@ class Compiler {
           fs.emit(O.CALLV, mode);
         } else {
           this.args(e.arguments);
-          fs.emit(O.CALLN, id, argc);
+          const at = fs.emit(O.CALLN, id, argc);
+          // Math calls keep their arguments' text, for the "takes numbers" error (builtins.ts)
+          if (c.object.name === "Math" && argc > 0) fs.desc[at] = e.arguments.map((a: N) => this.text(a)).join("\0");
         }
         return;
       }

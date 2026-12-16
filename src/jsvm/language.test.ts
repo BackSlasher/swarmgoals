@@ -53,13 +53,19 @@ describe("strings", () => {
   });
 
   it("string conversions in operators", () => {
+    // a string on either side of + joins text; everything else needs numbers (docs/jsvm.md, "Numbers")
     same(`
-      out("3" * "4"); out("10" / 4); out("a" * 2); out("5" - 2); out("5" + 2); out(+"  42  "); out(-"x"); out(+[]); out(+[7]); out(+[1, 2]);
-      out([1, 2] + [3]); out({} + "!"); out(1 + null); out(true + 1); out("b" > "a"); out("10" < "9"); out("10" < 9); out(null >= 0); out("a" + undefined); out(\`\${undefined}\`);
-      out([2] * [3]); out([] + {}); out(\`\${[1, [2]]}|\${{}}|\${null}\`);
-      let s = "a"; s += 1; s += [2]; out(s);
-      let n = "5"; n++; out(n); let m = "x"; m--; out(m);
+      out("5" + 2); out(2 + "5"); out("b" > "a"); out("10" < "9"); out("a" + undefined); out(\`\${undefined}\`); out({} + "!"); out("x" + null + true);
+      out(\`\${[1, [2]]}|\${{}}|\${null}\`); out("[" + [1, 2] + "]");
+      let s = "a"; s += 1; s += [2]; s += null; out(s);
+      out(0 / 0); out(1 / 0); out(-1 / 0); out(NaN + 1); out(NaN < 1);
     `);
+    for (const bad of ['"3" * "4"', '"10" / 4', '"5" - 2', '+"  42  "', '-"x"', "+[]", "+[7]", "[1, 2] + [3]", "[] + {}", "1 + null", "true + 1", "null + null", "[2] * [3]", '"10" < 9', "null >= 0", "[1] < [2]", "1 + [2]", "({}) - 1", "true < false"]) {
+      expect(same(`out(${bad});`), bad).toEqual([]);
+      expect(runOurs(`out(${bad});`).error, bad).toBe("TypeError");
+    }
+    expect(runOurs(`let n = "5"; n++;`).error).toBe("TypeError");
+    expect(runOurs(`let m = null; m -= 1;`).error).toBe("TypeError");
   });
 });
 
@@ -125,7 +131,7 @@ describe("Object, Array, Number, JSON, Math", () => {
       out(Math.hypot(1e200, 1e200)); out(Math.hypot(0.1, 0.2)); out(Math.PI); out(Math.E);
       out(2 ** 10); out((-2) ** 3); out(2 ** -2); out(0 ** 0); out(1.5 ** 2); out(10 ** 15); out(3 ** 20); out(2 ** 0.5); out(9 ** 0.5);
       out((-8) ** 0.5); out(NaN ** 0); out(1 ** Infinity); out((-0) ** -3); out(0 ** -1); out(Infinity ** -1); out((-Infinity) ** 3);
-      out(Math.pow(2, 8)); out(Math.pow("3", 2)); out(2 ** 3 ** 2); out((-2) ** 2);
+      out(Math.pow(2, 8)); out(Math.pow(3, 2)); out(2 ** 3 ** 2); out((-2) ** 2);
       let x = 3; x **= 2; out(x);
       out(-7 % 3); out(7 % -3); out(-7 % -3); out(-0 % 5); out(5.5 % 2); out(-5.5 % 2); out(5 % 0); out(-1 % 1);
     `);
@@ -138,6 +144,13 @@ describe("Object, Array, Number, JSON, Math", () => {
 });
 
 describe("array methods", () => {
+  it("a comparator must return a number", () => {
+    for (const cmp of ["(a, b) => a > b", "(a, b) => String(a - b)", "(a, b) => null"]) {
+      expect(same(`out([10, 9, 1].sort(${cmp}));`), cmp).toEqual([]);
+      expect(runOurs(`out([10, 9, 1].sort(${cmp}));`).message, cmp).toMatch(/^drone:\d+: the function given to `sort\(\)` must return a number/);
+    }
+  });
+
   it("sort with a comparator is stable and puts undefined last", () => {
     same(`
       const xs = [5, 1, 4, 1, 3, 9, 2, 6]; out(xs.sort((a, b) => a - b)); out(xs);
@@ -146,7 +159,6 @@ describe("array methods", () => {
       out([3, undefined, 1, undefined, 2].sort((a, b) => b - a));
       out([].sort((a, b) => a - b)); out([1].sort((a, b) => a - b));
       out(["b", "a", "c"].sort((a, b) => (a < b ? 1 : -1)));
-      out([10, 9, 1].sort((a, b) => "" + (a - b)));
       out(["pear", "fig", "apple", undefined].sort());
       const big = []; for (let i = 0; i < 100; i++) big.push((i * 37) % 101); out(big.sort((a, b) => a - b).join(","));
     `);
@@ -208,7 +220,7 @@ describe("operators", () => {
   it("default and rest parameters, destructuring with defaults and rest", () => {
     same(`
       function f(a, b = a * 2, c = b + 1) { return [a, b, c]; }
-      out(f(1)); out(f(1, undefined, 0)); out(f(1, null));
+      out(f(1)); out(f(1, undefined, 0)); out(f(1, 5));
       function g(first, ...rest) { return [first, rest]; } out(g(undefined)); out(g(1)); out(g(1, 2, 3));
       const h = ({ x, y = 10 }, [p, q = "d"] = []) => [x, y, p, q]; out(h({ x: 1 })); out(h({ x: 1, y: 2 }, ["a"]));
       const { a: first_a, b: renamed = 5, ...others } = { a: 1, c: 3, d: 4 }; out([first_a, renamed, others]);

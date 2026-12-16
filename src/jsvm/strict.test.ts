@@ -243,3 +243,58 @@ describe("Head count regression (the player's code)", () => {
     expect(run(`function my_rank() { return neighbors().filter((n) => n.dx < 0).length; }`).passed).toBe(true);
   });
 });
+
+describe("numbers: arithmetic and Math take numbers (docs/jsvm.md, \"Numbers\")", () => {
+  it("arithmetic names the operand that is not a number", () => {
+    expect(err(`const xs = [1, 2]; out(xs * 2);`)).toBe("`xs` is an array in `xs * 2`, but arithmetic needs numbers: use an element (`xs[0]`) or its length (`xs.length`)");
+    expect(err(`const s = "3"; out(10 - s);`)).toBe("`s` is a string in `10 - s`, but arithmetic needs numbers: convert it first, e.g. `Number(s)`");
+    expect(err(`const r = null; out(r + 1);`)).toBe("`r` is null in `r + 1`, but `+` adds two numbers, or joins text when one side is a string. If it may be null, check for that first, or give it a default: `(r ?? 0)`");
+    expect(err(`const b = true; out(b + 1);`)).toBe("`b` is a boolean in `b + 1`, but `+` adds two numbers, or joins text when one side is a string: for 1 or 0, write `(b ? 1 : 0)`");
+    expect(err(`const o = { a: 1 }; out(-o);`)).toBe("`o` is an object in `-o`, but arithmetic needs numbers: use one of its fields (it has: a)");
+    expect(err(`function f() { return 1; } out(f * 2);`)).toBe("`f` is a function in `f * 2`, but arithmetic needs numbers: did you mean to call it, `f()`?");
+    expect(err(`out(null * 2);`)).toBe("`null * 2` uses null, but arithmetic needs numbers");
+    expect(err(`let n = [1]; n++;`)).toMatch(/^`n` is an array in `n\+\+`/);
+    expect(err(`let n = 1; n *= "2";`)).toMatch(/^`"2"` is a string in `n \*= "2"`/);
+    expect(err(`let n = [1]; n -= 1;`)).toMatch(/^`n` is an array in `n -= 1`/);
+    expect(err(`out(2 ** "3");`)).toMatch(/^`"3"` is a string in `2 \*\* "3"`/);
+  });
+
+  it("comparisons need two numbers or two strings", () => {
+    expect(err(`const a = "10"; out(a < 9);`)).toBe("`a < 9` compares a string with a number: convert the string first, e.g. `Number(a)`, or compare two strings");
+    expect(err(`const r = null; out(3 > r);`)).toBe("`r` is null in `3 > r`, but comparisons need two numbers or two strings. If it may be null, check for that first, or give it a default: `(r ?? 0)`");
+    expect(err(`out([1] < [2]);`)).toMatch(/^`\[1\]` is an array in `\[1\] < \[2\]`, but comparisons need two numbers or two strings/);
+    expect(err(`const r = null; if (r >= 0) out(1);`)).toMatch(/^`r` is null in `r >= 0`/);
+    expect(ok(`out("b" > "a"); out("10" < "9"); out(NaN < 1); out(1 < Infinity);`)).toEqual(["true", "true", "false", "true"]);
+  });
+
+  it("+ joins text when either side is a string, and adds two numbers", () => {
+    expect(ok(`out("a" + 1); out(1 + "a"); out("a" + null); out("a" + [1, 2]); out("a" + {}); out("x" + undefined); let s = "a"; s += true; out(s);`)).toEqual(['"a1"', '"1a"', '"anull"', '"a1,2"', '"a[object Object]"', '"xundefined"', '"atrue"']);
+    expect(err(`out([1] + [2]);`)).toMatch(/^`\[1\]` is an array in `\[1\] \+ \[2\]`, but `\+` adds two numbers/);
+    expect(err(`out(1 + [2]);`)).toMatch(/^`\[2\]` is an array in `1 \+ \[2\]`/);
+  });
+
+  it("NaN from two numbers is real arithmetic, and allowed", () => {
+    expect(ok(`out(0 / 0); out(Infinity - Infinity); out(NaN + 1); out(Math.sqrt(-1)); out(Math.max(NaN, 1));`)).toEqual(["NaN", "NaN", "NaN", "NaN", "NaN"]);
+  });
+
+  it("Math functions take numbers, and say how to fix the call", () => {
+    expect(err(`const left_ranks = [1, 2].map((r) => r); out(Math.max(left_ranks) + 1);`)).toBe("Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?");
+    expect(err(`const xs = [1, 2].map((r) => r); out(Math.min(0, xs));`)).toBe("Math.min takes numbers, not an array (`xs`): did you mean `Math.min(0, ...xs)`?");
+    expect(err(`const xs = [1.5].map((r) => r); out(Math.floor(xs));`)).toBe("Math.floor takes a number, not an array (`xs`): to apply it to each element, use `xs.map(Math.floor)`");
+    expect(err(`const s = "2.5"; out(Math.round(s));`)).toBe("Math.round takes a number, not a string (`s`): convert it first, e.g. `Number(s)`");
+    expect(err(`const r = null; out(Math.abs(r));`)).toBe("Math.abs takes a number, not null (`r`): if it may be null, check for that first, or give it a default: `(r ?? 0)`");
+    expect(err(`const u = [].pop(); out(Math.sqrt(u));`)).toBe("Math.sqrt takes a number, but `u` is undefined. If it may be missing, give it a default: `(u ?? 0)`");
+    expect(err(`out(Math.floor());`)).toBe("Math.floor takes a number, but it got none");
+    expect(err(`out(Math.pow(2));`)).toBe("Math.pow takes two numbers, but it got only 1");
+    expect(err(`out(Math.hypot(3, true));`)).toBe("Math.hypot takes numbers, not a boolean (`true`)");
+    expect(err(`out(Math.max(...[1, null]));`)).toBe("Math.max takes numbers, not null (argument 2)");
+    expect(err(`out(Math.max(...[[1]]));`)).toBe("Math.max takes numbers, not an array (argument 1): spread it, e.g. `Math.max(...list)`");
+    expect(err(`out([1, 2].map(Math.max));`)).toBe("Math.max takes numbers, not an array (argument 3): spread it, e.g. `Math.max(...list)`");
+    expect(ok(`out([1.5, 2.7].map(Math.floor)); out(Math.max()); out(Math.hypot()); out(Math.floor(2.5, "extra"));`)).toEqual(["[1,2]", "-Infinity", "0", "2"]);
+  });
+
+  it("the player's Count off case: Math.max of an array was NaN, now an error at the call", () => {
+    const src = `const left_ranks = neighbors().filter((n) => n.dx < 0).map((n) => n.data.n ?? null);\nfunction rank() { return Math.max(...left_ranks) + 1; }\nout(rank());`;
+    expect(err(src, true)).toBe("Math.max takes numbers, not null (argument 1)");
+  });
+});

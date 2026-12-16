@@ -68,7 +68,6 @@ import {
   RuntimeErr,
   setStringLimit,
   toKey,
-  toNum,
   toStr,
   typeOf,
   type ErrKind,
@@ -452,6 +451,13 @@ export class JsDroneVM implements DroneVM, NativeCtx {
 
   fail(message: string, kind: ErrKind = "TypeError"): never {
     throw new RuntimeErr(message, kind);
+  }
+
+  callArgs(): string[] | null {
+    const f = this.nativeFrame;
+    if (!f || f.proto.code[this.nativeAt] !== O.CALLN) return null;
+    const d = f.proto.desc[this.nativeAt];
+    return d === undefined ? null : d.split("\0");
   }
 
   /** Measure live memory (plus `pending` bytes about to be created); throw if over the cap. Deterministic: depends only on the drone's state. */
@@ -1167,20 +1173,48 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     throw new RuntimeErr(`index ${n} is past the end of \`${what}\` (${range})${len ? `: indexes run from 0 to ${len - 1}` : ""}`);
   }
 
-  /** An operator met undefined (desc "whole\0left\0right"). `a` is the left (or only) operand. */
-  private undefOperand(f: Frame, at: number, a: unknown, compare: boolean): never {
+  /**
+   * An operator met an operand of the wrong type (docs/jsvm.md, "Numbers"); desc is
+   * "whole\0left\0right". `kind`: arithmetic (also unary `-`/`+`, `++`/`--`), `+`,
+   * or a comparison (`<` `<=` `>` `>=`). For a unary operator `b` is a number.
+   */
+  private badOperands(f: Frame, at: number, a: unknown, b: unknown, kind: "arith" | "add" | "compare"): never {
+    if (f.proto.prelude && f.proto.name === "Array.sort") {
+      // the prelude's `+f(x, y)` on a comparator's answer
+      throw new RuntimeErr(`the function given to \`sort()\` must return a number (negative: first argument first, positive: second first, 0: keep their order), but it returned ${describeType(a)}: e.g. \`(a, b) => a - b\``);
+    }
     const parts = (f.proto.desc[at] ?? "").split("\0");
     const whole = parts[0] || "this expression";
-    const name = (a === undefined ? parts[1] : parts[2]) || "a value";
-    if (name === "undefined") throw new RuntimeErr(`\`${whole}\` uses undefined, ${compare ? "which can't be compared" : "and arithmetic on undefined gives NaN"}`);
-    if (compare) throw new RuntimeErr(`\`${name}\` is undefined in \`${whole}\`, so it can't be compared. If it may be missing, check \`${name} !== undefined\` first`);
-    throw new RuntimeErr(`\`${name}\` is undefined in \`${whole}\` (arithmetic on undefined gives NaN). If it may be missing, give it a default: \`(${name} ?? 0)\``);
+    if (kind === "compare" && ((typeof a === "string" && typeof b === "number") || (typeof a === "number" && typeof b === "string"))) {
+      const s = (typeof a === "string" ? parts[1] : parts[2]) || "the string";
+      throw new RuntimeErr(`\`${whole}\` compares a string with a number: convert the string first, e.g. \`Number(${s})\`, or compare two strings`);
+    }
+    const ok = (v: unknown): boolean => typeof v === "number" || (kind === "compare" && typeof v === "string");
+    const left = !ok(a);
+    const v = left ? a : b;
+    const name = (left ? parts[1] : parts[2]) || "a value";
+    if (v === undefined) {
+      if (name === "undefined") throw new RuntimeErr(`\`${whole}\` uses undefined, ${kind === "compare" ? "which can't be compared" : "and arithmetic on undefined gives NaN"}`);
+      if (kind === "compare") throw new RuntimeErr(`\`${name}\` is undefined in \`${whole}\`, so it can't be compared. If it may be missing, check \`${name} !== undefined\` first`);
+      throw new RuntimeErr(`\`${name}\` is undefined in \`${whole}\` (arithmetic on undefined gives NaN). If it may be missing, give it a default: \`(${name} ?? 0)\``);
+    }
+    const type = describeType(v);
+    const need = kind === "compare" ? "comparisons need two numbers or two strings" : kind === "add" ? "`+` adds two numbers, or joins text when one side is a string" : "arithmetic needs numbers";
+    if ((v === null || typeof v === "boolean") && name === String(v)) throw new RuntimeErr(`\`${whole}\` uses ${name}, but ${need}`);
+    let hint = "";
+    if (typeof v === "string") hint = `: convert it first, e.g. \`Number(${name})\``;
+    else if (v === null) hint = `. If it may be null, check for that first, or give it a default: \`(${name} ?? 0)\``;
+    else if (typeof v === "boolean") hint = `: for 1 or 0, write \`(${name} ? 1 : 0)\``;
+    else if (Array.isArray(v)) hint = `: use an element (\`${name}[0]\`) or its length (\`${name}.length\`)`;
+    else if (v instanceof Fn) hint = `: did you mean to call it, \`${name}()\`?`;
+    else if (isScriptObject(v)) hint = `: use one of its fields (${hasList(Object.keys(v))})`;
+    throw new RuntimeErr(`\`${name}\` is ${type} in \`${whole}\`, but ${need}${hint}`);
   }
 
-  /** ToNumber for an arithmetic operand: undefined is an error. */
+  /** An arithmetic operand (unary operators, `++`/`--`, the left of SUBI/MULI/MODI): numbers only. */
   private num(a: unknown, f: Frame, at: number): number {
-    if (a === undefined) this.undefOperand(f, at, a, false);
-    return toNum(a);
+    if (typeof a !== "number") this.badOperands(f, at, a, 0, "arith");
+    return a as number;
   }
 
   private setSlow(o: unknown, k: unknown, v: unknown, f: Frame, at: number): void {
@@ -1222,23 +1256,22 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return Object.prototype.hasOwnProperty.call(o, sk) || sk in Object.prototype;
   }
 
+  /** `+` off the fast path: a string on either side joins text (as JS does); otherwise both must be numbers. */
   private add(a: unknown, b: unknown, f: Frame, at: number): unknown {
-    const pa = prim(a),
-      pb = prim(b);
-    if (typeof pa === "string" || typeof pb === "string") {
-      const sa = toStr(pa),
-        sb = toStr(pb);
+    if (typeof a === "string" || typeof b === "string") {
+      const sa = toStr(a),
+        sb = toStr(b);
       this.alloc(strBytes(sa.length + sb.length));
       return sa + sb;
     }
-    if (pa === undefined || pb === undefined) this.undefOperand(f, at, pa, false);
-    return (pa as number) + (pb as number); // primitives, neither a string: numeric addition
+    if (typeof a !== "number" || typeof b !== "number") this.badOperands(f, at, a, b, "add");
+    return (a as number) + (b as number);
   }
 
   private arith(op: number, a: unknown, b: unknown, f: Frame, at: number): number {
-    if (a === undefined || b === undefined) this.undefOperand(f, at, a, false);
-    const x = toNum(a),
-      y = toNum(b);
+    if (typeof a !== "number" || typeof b !== "number") this.badOperands(f, at, a, b, "arith");
+    const x = a as number,
+      y = b as number;
     switch (op) {
       case O.SUB:
         return x - y;
@@ -1253,11 +1286,11 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     }
   }
 
-  /** <, <=, >, >= on anything: primitives compare as JS does (strings by code units, else as numbers). Undefined is an error. */
+  /** <, <=, >, >= off the fast path: two strings compare by code units; anything but two numbers or two strings is an error. */
   private compare(op: number, a: unknown, b: unknown, f: Frame, at: number): boolean {
-    if (a === undefined || b === undefined) this.undefOperand(f, at, a, true);
-    const x = prim(a) as number,
-      y = prim(b) as number;
+    if (!((typeof a === "string" && typeof b === "string") || (typeof a === "number" && typeof b === "number"))) this.badOperands(f, at, a, b, "compare");
+    const x = a as number,
+      y = b as number;
     switch (op) {
       case O.LT:
         return x < y;
@@ -2007,8 +2040,8 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const a = s[sp - 1];
             f.pc = at;
             this.sp = sp;
-            if (a === undefined || b === undefined) this.undefOperand(f, at, a, false);
-            s[sp - 1] = pow(typeof a === "number" ? a : toNum(a), typeof b === "number" ? b : toNum(b));
+            if (typeof a !== "number" || typeof b !== "number") this.badOperands(f, at, a, b, "arith");
+            s[sp - 1] = pow(a as number, b as number);
             break;
           }
           case 84: { // IN

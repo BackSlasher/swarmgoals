@@ -11,7 +11,7 @@
 // a script object.
 
 import { hypot, pow } from "./mathx";
-import { arrayIndex, describeType, Fn, joinArray, MAX_NESTING, newObject, show, toNum, toStr, type ErrKind } from "./values";
+import { arrayIndex, describeType, Fn, joinArray, mathArgMessage, MAX_NESTING, newObject, show, toNum, toStr, type ErrKind } from "./values";
 
 /** What natives need from the VM. */
 export interface NativeCtx {
@@ -23,6 +23,8 @@ export interface NativeCtx {
   alloc(bytes: number): void;
   /** The memory cap in bytes (bounds strings built in one go). */
   readonly memoryCap: number;
+  /** Source text of the current builtin call's arguments, if the compiler recorded it (Math calls without spread). */
+  callArgs(): string[] | null;
   /** Throw a friendly runtime error at the current line. */
   fail(message: string, kind?: ErrKind): never;
   /** The drone API (0-based ids). */
@@ -79,16 +81,32 @@ const relIndex = (v: unknown, len: number, dflt: number): number => {
   return n < 0 ? Math.max(len + n, 0) : Math.min(n, len);
 };
 
+/** A Math function's argument `i` is not a number (or is missing): the error names it when it can. */
+function badMath(c: NativeCtx, fn: string, base: number, argc: number, i: number): never {
+  c.fail(mathArgMessage(fn, i < argc ? describeType(c.s[base + i]) : "missing", i, argc, c.callArgs()));
+}
+
+// Math functions take numbers only (docs/jsvm.md, "Numbers"): JS would convert an
+// array, a string, null or a boolean and quietly give NaN or a wrong number. One-
+// argument functions check only their first argument, so `xs.map(Math.floor)` works.
 const math1 = (name: string, f: (x: number) => number): NativeDef => ({
   name: `Math.${name}`,
-  impl: (c, b, n) => f(numArg(c, b, n, 0)),
+  impl: (c, b, n) => {
+    const x = c.s[b];
+    if (n < 1 || typeof x !== "number") badMath(c, `Math.${name}`, b, n, 0);
+    return f(x as number);
+  },
 });
 
 const mathN = (name: string, f: (...xs: number[]) => number): NativeDef => ({
   name: `Math.${name}`,
   impl: (c, b, n) => {
     const xs: number[] = [];
-    for (let i = 0; i < n; i++) xs.push(toNum(c.s[b + i]));
+    for (let i = 0; i < n; i++) {
+      const x = c.s[b + i];
+      if (typeof x !== "number") badMath(c, `Math.${name}`, b, n, i);
+      xs.push(x as number);
+    }
     c.charge(n);
     return f(...xs);
   },
@@ -271,7 +289,16 @@ export const NATIVES: readonly NativeDef[] = [
   mathN("min", Math.min),
   mathN("max", Math.max),
   mathN("hypot", (...xs) => hypot(xs)),
-  { name: "Math.pow", impl: (c, b, n) => pow(numArg(c, b, n, 0), numArg(c, b, n, 1)) },
+  {
+    name: "Math.pow",
+    impl: (c, b, n) => {
+      const x = c.s[b],
+        y = c.s[b + 1];
+      if (n < 1 || typeof x !== "number") badMath(c, "Math.pow", b, n, 0);
+      if (n < 2 || typeof y !== "number") badMath(c, "Math.pow", b, n, 1);
+      return pow(x as number, y as number);
+    },
+  },
   // ---- Object, Array, Number, String, JSON
   {
     name: "Object.keys",

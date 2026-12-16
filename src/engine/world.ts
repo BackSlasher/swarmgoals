@@ -65,6 +65,25 @@ function cloneState(v: unknown, keep: (o: object) => boolean): unknown {
   return out;
 }
 
+/** The first NaN, Infinity or -Infinity in a broadcast value, with its path (`[2].rank`), or null.
+ *  JSON would turn it into null. Iterative and bounded: a cycle is left to JSON.stringify's error. */
+function nonFinite(v: unknown): [string, string] | null {
+  const seen = new Set<object>();
+  const todo: [unknown, string][] = [[v, ""]];
+  while (todo.length) {
+    const [x, path] = todo.pop()!;
+    if (typeof x === "number") {
+      if (!Number.isFinite(x)) return [String(x), path];
+      continue;
+    }
+    if (x === null || typeof x !== "object" || seen.has(x)) continue;
+    seen.add(x);
+    const entries = Array.isArray(x) ? x.map((e, i): [unknown, string] => [e, `${path}[${i}]`]) : Object.keys(x).map((k): [unknown, string] => [(x as Record<string, unknown>)[k], /^[A-Za-z_$][\w$]*$/.test(k) ? `${path}.${k}` : `${path}[${JSON.stringify(k)}]`]);
+    for (let i = entries.length - 1; i >= 0; i--) todo.push(entries[i]!);
+  }
+  return null;
+}
+
 export interface WorldOptions {
   level: LevelConfig;
   seed: number;
@@ -850,6 +869,8 @@ export class World implements HostBridge {
     if (typeof key !== "string" || key.length < 1 || key.length > maxKeyLength) {
       throw new HostError(`broadcast key must be a string of 1-${maxKeyLength} characters`);
     }
+    const bad = nonFinite(value);
+    if (bad) throw new HostError(`can't broadcast ${bad[0]}: the value for \`${key}\` ${bad[1] ? `has ${bad[0]} at \`${bad[1]}\`` : `is ${bad[0]}`}, and JSON would send it as null. Check the arithmetic that produced it`);
     let json: string | undefined;
     try {
       json = JSON.stringify(value === undefined ? null : value);

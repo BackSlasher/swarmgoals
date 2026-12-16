@@ -29,6 +29,10 @@ describe("debug report", () => {
     expect(r.pause).toEqual({ droneId: 10, line: 9 });
     expect(r.breakpoints).toEqual([9, { line: 12, drone: 7 }]); // a line for all drones, or { line, drone }
   });
+  it("keeps NaN and the infinities (JSON alone would write null)", () => {
+    const r = JSON.parse(buildDebugReport({ ...input, inspect: { id: 10, globals: { odd: [NaN, Infinity, -Infinity, 1, null] } } }, "2026-12-15T00:00:00.000Z"));
+    expect(r.inspect.globals.odd).toEqual(["NaN", "Infinity", "-Infinity", 1, null]);
+  });
   it("names the file after the context and tick", () => {
     expect(reportFileName(input)).toBe("swarmgoals-report-crossing-paths-t3.json");
   });

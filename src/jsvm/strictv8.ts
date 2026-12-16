@@ -113,19 +113,25 @@ const __v = (x) => {
   if (x === __NORET) throw new TypeError("strict: no return value");
   return x;
 };
-const __cb = (f) =>
+const __cb = (f, sort) =>
   typeof f !== "function"
     ? f
     : function (...a) {
-        return __v(f(...a));
+        const r = __v(f(...a));
+        if (sort && typeof r !== "number") throw new TypeError("strict: sort comparator returned " + typeof r);
+        return r;
       };
-const __strish = (x) => typeof x === "string" || (x !== null && (typeof x === "object" || typeof x === "function"));
+// numbers (docs/jsvm.md, "Numbers"): arithmetic and comparisons need numbers (or, for
+// \`+\`, a string on either side; for a comparison, two strings)
+const __n = (x) => typeof x === "number";
 const __bin = (op, a, b) => {
   if (op === "+") {
-    if ((a === undefined && !__strish(b)) || (b === undefined && !__strish(a))) throw new TypeError("strict: undefined in +");
-    return a + b;
+    if (typeof a === "string" || typeof b === "string" || (__n(a) && __n(b))) return a + b;
+    throw new TypeError("strict: + on " + typeof a + " and " + typeof b);
   }
-  if (a === undefined || b === undefined) throw new TypeError("strict: undefined in " + op);
+  if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+    if (!((__n(a) && __n(b)) || (typeof a === "string" && typeof b === "string"))) throw new TypeError("strict: comparing " + typeof a + " and " + typeof b);
+  } else if (!__n(a) || !__n(b)) throw new TypeError("strict: " + op + " on " + typeof a + " and " + typeof b);
   switch (op) {
     case "-": return a - b;
     case "*": return a * b;
@@ -139,12 +145,25 @@ const __bin = (op, a, b) => {
   }
 };
 const __un = (op, a) => {
-  if (a === undefined) throw new TypeError("strict: undefined in unary " + op);
+  if (!__n(a)) throw new TypeError("strict: unary " + op + " on " + typeof a);
   return op === "-" ? -a : +a;
 };
 const __nu = (a) => {
-  if (a === undefined) throw new TypeError("strict: undefined in ++/--");
+  if (!__n(a)) throw new TypeError("strict: ++/-- on " + typeof a);
 };
+// Math functions take numbers: one-argument functions check their first argument,
+// pow its first two, min/max/hypot all of them
+for (const [name, arity] of [["floor", 1], ["ceil", 1], ["round", 1], ["abs", 1], ["sign", 1], ["sqrt", 1], ["trunc", 1], ["pow", 2], ["min", -1], ["max", -1], ["hypot", -1]]) {
+  const f = Math[name];
+  const g = {
+    [name](...a) {
+      if (a.length < arity) throw new TypeError("strict: Math." + name + " got too few arguments");
+      for (let i = 0; i < (arity < 0 ? a.length : arity); i++) if (!__n(a[i])) throw new TypeError("strict: Math." + name + " got " + typeof a[i]);
+      return f(...a);
+    },
+  }[name];
+  Object.defineProperty(Math, name, { value: g, writable: true, configurable: true });
+}
 `;
 
 /** Drone API stubs for V8 matching testutil's FUZZ_HOST (pos(), neighbors(), plan()). */
@@ -380,7 +399,8 @@ export function strictTransform(src: string): string {
       }
       case "CallExpression": {
         const cb = n.callee.type === "MemberExpression" && !n.callee.computed && CALLBACK_METHODS.has(n.callee.property.name) && n.arguments.length > 0 ? n.arguments[0] : null;
-        const s = dflt(n, (c) => (c === cb ? `__cb(${print(c)})` : print(c)));
+        const sort = cb !== null && n.callee.property.name === "sort";
+        const s = dflt(n, (c) => (c === cb ? `__cb(${print(c)}${sort ? ", true" : ""})` : print(c)));
         return quiet.has(n) || chainInner.has(n) ? s : `__v(${s})`;
       }
       case "FunctionDeclaration":

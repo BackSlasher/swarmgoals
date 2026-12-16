@@ -174,6 +174,41 @@ export function describeType(v: unknown): string {
   return `a ${typeof v}`;
 }
 
+/** How many arguments each Math function checks: 1 or 2, or all of them (-1: min, max, hypot). */
+export const MATH_ARITY: Readonly<Record<string, number>> = { floor: 1, ceil: 1, round: 1, abs: 1, sign: 1, sqrt: 1, trunc: 1, pow: 2, min: -1, max: -1, hypot: -1 };
+
+/**
+ * The error for a Math function given something other than a number (docs/jsvm.md,
+ * "Numbers"). Shared by the run-time check and the compile-time lint, so both say
+ * the same. `fn` is "Math.max"; `type` is describeType() of the argument, or
+ * "missing" when there are fewer arguments than the function needs; `i` is its
+ * position; `args` the source text of every argument, or null when not known (a
+ * spread call, or a call from a callback method). Texts that were cut short
+ * ("...") are not suggested back.
+ */
+export function mathArgMessage(fn: string, type: string, i: number, argc: number, args: readonly string[] | null): string {
+  const arity = MATH_ARITY[fn.slice(5)] ?? -1;
+  const takes = arity === 1 ? "takes a number" : arity === 2 ? "takes two numbers" : "takes numbers";
+  if (type === "missing") return `${fn} ${takes}, but it got ${argc === 0 ? "none" : `only ${argc}`}`;
+  const text = args?.[i];
+  const usable = text !== undefined && !text.endsWith("...") && args!.every((a) => !a.endsWith("..."));
+  const what = text !== undefined ? `\`${text}\`` : `argument ${i + 1}`;
+  if (type === "undefined") return `${fn} ${takes}, but ${what} is undefined${usable ? `. If it may be missing, give it a default: \`(${text} ?? 0)\`` : ""}`;
+  const head = `${fn} ${takes}, not ${type} (${what})`;
+  switch (type) {
+    case "an array":
+      if (arity === -1) return `${head}: ${usable ? `did you mean \`${fn}(${args!.map((a, k) => (k === i ? `...${a}` : a)).join(", ")})\`?` : `spread it, e.g. \`${fn}(...list)\``}`;
+      if (arity === 1 && usable) return `${head}: to apply it to each element, use \`${text}.map(${fn})\``;
+      return head;
+    case "a string":
+      return `${head}: convert it first, e.g. \`Number(${usable ? text : "s"})\``;
+    case "null":
+      return usable ? `${head}: if it may be null, check for that first, or give it a default: \`(${text} ?? 0)\`` : head;
+    default:
+      return head;
+  }
+}
+
 /** Canonical array index: "0", "12" (not "01", "-1", "1.5"). */
 export function arrayIndex(k: string | number): number {
   if (typeof k === "number") return Number.isInteger(k) && k >= 0 && k < 4294967295 ? k : -1;

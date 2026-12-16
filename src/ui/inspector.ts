@@ -2,6 +2,7 @@
 
 import type { DroneInspect, WorldSnapshot } from "../engine/types";
 import { crashSentence } from "./crashReport";
+import { formatValue } from "./inspectorView";
 
 export function formatInspect(d: DroneInspect | null): string {
   if (!d) return "No such drone.";
@@ -15,11 +16,11 @@ export function formatInspect(d: DroneInspect | null): string {
   lines.push("", "top-level variables:");
   const g = Object.keys(d.globals).sort();
   if (g.length === 0) lines.push("  (none)");
-  for (const k of g) lines.push(`  ${k} = ${JSON.stringify(d.globals[k])}`);
+  for (const k of g) lines.push(`  ${k} = ${formatValue(d.globals[k], 2000)}`); // not JSON: it would write NaN as null
   const b = Object.keys(d.broadcasts);
   if (b.length) {
     lines.push("", "broadcasting (delivered next tick):");
-    for (const k of b) lines.push(`  ${k} = ${JSON.stringify(d.broadcasts[k])}`);
+    for (const k of b) lines.push(`  ${k} = ${formatValue(d.broadcasts[k], 2000)}`);
   }
   if (d.events.length) {
     lines.push("", "events:");
