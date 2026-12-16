@@ -207,6 +207,9 @@ function runDiagnostics(doc: Doc, groups: readonly ErrorGroup[], onSelectDrone: 
   });
 }
 
+/** The run's errors changed: lint again. */
+const runErrorsEffect = StateEffect.define<null>();
+
 type Compiler = typeof import("../jsvm/compile");
 let compiler: Promise<Compiler> | null = null;
 
@@ -380,7 +383,7 @@ export class CodeEditor {
         if (view.state.doc !== doc) return run; // edited meanwhile: the next pass checks again
         return [...run, ...live];
       },
-      { delay: 400 },
+      { delay: 400, needsRefresh: (u) => u.transactions.some((tr) => tr.effects.some((e) => e.is(runErrorsEffect))) },
     );
     this.view = new EditorView({
       parent: opts.parent,
@@ -462,7 +465,8 @@ export class CodeEditor {
   /** Show aggregated drone errors as inline diagnostics (with the live load check). */
   setErrors(groups: ErrorGroup[], onSelectDrone: (id: number) => void): void {
     this.runErrors = { groups, onSelectDrone };
-    forceLinting(this.view);
+    this.view.dispatch({ effects: runErrorsEffect.of(null) }); // schedules a lint pass...
+    forceLinting(this.view); // ...and runs it now
   }
 
   focus(): void {

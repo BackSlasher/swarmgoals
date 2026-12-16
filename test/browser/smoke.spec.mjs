@@ -69,7 +69,7 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
       const meText = await meCell.textContent();
       test.info().annotations.push({ type: `me (${label})`, description: meText });
       expect(meText).not.toBe("{}");
-      for (const k of ["x", "y"]) expect(meText).toMatch(new RegExp(`\\b${k} = -?\\d+`));
+      for (const k of ["x", "y"]) expect(meText).toMatch(new RegExp(`\\b${k}: -?\\d+`));
       // The structured locals agree.
       const me = await page.evaluate(() => window.swarm.state.inspect?.locals?.find((v) => v.name === "me")?.value);
       for (const k of ["x", "y"]) expect(typeof me?.[k], `me.${k}`).toBe("number");

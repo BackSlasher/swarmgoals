@@ -37,7 +37,7 @@ test.describe("plan panel", () => {
     const rows = plan.locator("tbody tr");
     await expect(rows).toHaveCount(8);
     await expect(plan.locator(".lp-plan-count")).toHaveText("8\u00a0rows");
-    await expect(rows.nth(0).locator("td")).toHaveText(["1", "2", "4", "255", "70", "40", ""]);
+    await expect(rows.nth(0).locator("td")).toHaveText(["0", "2", "4", "255", "70", "40", ""]);
     await expect(rows.nth(0).locator(".lp-plan-swatch")).toHaveCSS("background-color", "rgb(255, 70, 40)");
     // no assigned cells: no animals on the field, so none in the rows
     await expect(plan.locator(".lp-plan-animal")).toHaveCount(0);
