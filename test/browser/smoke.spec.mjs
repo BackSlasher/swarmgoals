@@ -12,12 +12,34 @@ test("app loads the campaign without errors", async ({ page, openApp, shot }) =>
   await shot("home");
 });
 
+// The designer's original 1-2 code: `me` is a local of step(), so the inspector lists it.
+const FLY_OUT_THEN_SLIDE = `-- Crossing paths
+-- fly out, then slide across
+--
+--
+--
+
+function step()
+  local me = plan()[id()]
+  local x, y = pos()
+  light(me.r, me.g, me.b)
+  if y < me.y then
+    move(0, 1)
+  elseif x < me.x then
+    move(1, 0)
+  elseif x > me.x then
+    move(-1, 0)
+  end
+end
+`;
+
 test.describe("crossing-paths debugger (wpsskrmo)", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
   test("inspector shows plan() data at a breakpoint, and the debug report works", async ({ page, openApp, shot }) => {
     await openApp("crossing-paths");
     await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("crossing-paths");
+    await page.evaluate((c) => { window.swarm.editor.setCode(c); window.swarm.load(); }, FLY_OUT_THEN_SLIDE);
     const line9 = page.locator("#editor .cm-line").nth(8);
     await expect(line9).toHaveText("  local x, y = pos()");
     await expect(page.locator("#editor .cm-line").nth(7)).toHaveText("  local me = plan()[id()]");
