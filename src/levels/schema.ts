@@ -12,7 +12,7 @@
 
 import { LevelError, normalizeLevel, placeSpawns } from "../engine/level";
 import { Xoshiro128ss } from "../engine/prng";
-import { applyTestCase, type TestCase } from "../engine/testcase";
+import { applyTestCase, TEST_CASE_FIELDS, type TestCase } from "../engine/testcase";
 import type { LevelConfig } from "../engine/types";
 
 export interface LevelMeta {
@@ -96,13 +96,13 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.js$/.test(starter)) fail(file, "starter must be a .js file name in src/levels/starter/");
   const tests = o.tests;
-  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?}");
+  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?, droneCount?, goal?, plan?}");
   const names = new Set<string>();
   for (const [i, t] of (tests as unknown[]).entries()) {
     const where = `tests[${i}]`;
     if (!t || typeof t !== "object" || Array.isArray(t)) fail(file, `${where} must be an object`);
     const tc = t as Record<string, unknown>;
-    for (const k of Object.keys(tc)) if (!["name", "label", "seed", "spawn", "boot"].includes(k)) fail(file, `${where}: unknown field "${k}"`);
+    for (const k of Object.keys(tc)) if (!(TEST_CASE_FIELDS as readonly string[]).includes(k)) fail(file, `${where}: unknown field "${k}"`);
     const name = str(tc.name, file, `${where}.name`);
     if (names.has(name)) fail(file, `test name "${name}" is used twice`);
     names.add(name);
@@ -110,6 +110,8 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
     if (tc.seed !== undefined && !(Number.isInteger(tc.seed) && (tc.seed as number) >= 0 && (tc.seed as number) <= 0xffffffff)) fail(file, `${where}.seed must be a uint32 integer`);
     if (tc.spawn !== undefined && (!tc.spawn || typeof tc.spawn !== "object")) fail(file, `${where}.spawn must be a spawn object`);
     if (tc.boot !== undefined && !Array.isArray(tc.boot)) fail(file, `${where}.boot must be an array of boot ticks, one per drone`);
+    if (tc.droneCount !== undefined && !(Number.isInteger(tc.droneCount) && (tc.droneCount as number) >= 1)) fail(file, `${where}.droneCount must be a positive integer`);
+    if (tc.goal !== undefined && (!tc.goal || typeof tc.goal !== "object" || Array.isArray(tc.goal))) fail(file, `${where}.goal must be a goal object`);
   }
   const meta = o.meta as LevelMeta | undefined;
   if (!meta || typeof meta !== "object" || typeof meta.draft !== "boolean") fail(file, "meta.draft must be a boolean");
@@ -121,7 +123,9 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   } catch (e) {
     fail(file, (e as Error).message);
   }
-  // Every test's spawn must place (random zones can be too small, fixed cells can collide or be off the map).
+  // Each test runs its own config (the level's, with the test's overrides): validate every one,
+  // and place its spawn (random zones can be too small, fixed cells can collide or be off the map,
+  // a test with its own drone count needs a spawn of that size).
   for (const t of tests as TestCase[]) {
     try {
       const run = applyTestCase(config, t);
@@ -132,7 +136,10 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   }
   if (o.planIndex !== undefined) {
     if (o.planIndex !== "id") fail(file, 'planIndex must be "id" (or omitted)');
-    if (!Array.isArray(config.plan) || config.plan.length !== config.droneCount) fail(file, 'planIndex "id" needs config.plan to be an array with one entry per drone');
+    for (const t of [null, ...(tests as TestCase[])]) {
+      const run = t ? applyTestCase(config, t).level : config;
+      if (!Array.isArray(run.plan) || run.plan.length !== run.droneCount) fail(file, `${t ? `${t.name}: ` : ""}planIndex "id" needs config.plan to be an array with one entry per drone`);
+    }
   }
   return o as unknown as LevelFile;
 }

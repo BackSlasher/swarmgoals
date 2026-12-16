@@ -11,6 +11,7 @@ import { applyTestCase, type TestCase } from "../../src/engine/testcase";
 import type { GoalPredicate, PictureCell } from "../../src/engine/types";
 import { LEVELS, levelById, type Level } from "../../src/levels/index";
 import { validateLevelFile } from "../../src/levels/schema";
+import { limitsLine } from "../../src/ui/levelpanel";
 import { verifySolution } from "../../src/verify/verify";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
 
@@ -143,6 +144,33 @@ describe("level registry", () => {
     expect(() => validateLevelFile({ ...good, config: { ...good.config, goal: undefined } }, "x.json")).toThrow(/goal is required/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, droneCount: 9 } }, "x.json")).toThrow(/fixed spawn lists 8 cells for 9 drones/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, plan: { x: Infinity } } }, "x.json")).toThrow(/finite/);
+  });
+
+  it("validates each test's own config: drone count, goal and plan overrides", () => {
+    const good = JSON.parse(JSON.stringify(levelById("head-count")!));
+    const cells = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i, y: 0 }));
+    const t2 = (extra: object) => ({ ...good, tests: [{ name: "Test 1" }, { name: "Test 2", ...extra }] });
+    // A test with its own drone count and a spawn to match is fine; its goal and plan replace the level's.
+    const goal = { predicate: { type: "picture", cells: [{ x: 3, y: 3, color: [9, 9, 9] }] }, holdTicks: 5 };
+    expect(() => validateLevelFile(t2({ droneCount: 5, spawn: { mode: "fixed", cells: cells(5) }, goal, plan: { palette: [[9, 9, 9]] } }), "x.json")).not.toThrow();
+    expect(() => validateLevelFile(t2({ droneCount: 0 }), "x.json")).toThrow(/tests\[1\]\.droneCount must be a positive integer/);
+    expect(() => validateLevelFile(t2({ droneCount: 2.5 }), "x.json")).toThrow(/droneCount must be a positive integer/);
+    expect(() => validateLevelFile(t2({ droneCount: 5 }), "x.json")).toThrow(/x\.json: Test 2: fixed spawn lists 8 cells for 5 drones/);
+    expect(() => validateLevelFile(t2({ goal: [] }), "x.json")).toThrow(/tests\[1\]\.goal must be a goal object/);
+    expect(() => validateLevelFile(t2({ goal: { predicate: { type: "picture", cells: [{ x: 99, y: 0 }] }, holdTicks: 5 } }), "x.json")).toThrow(/x\.json: Test 2: .*\(99, 0\)/);
+    expect(() => validateLevelFile(t2({ goal: { predicate: { type: "cluster", size: 3 }, holdTicks: 0 } }), "x.json")).toThrow(/x\.json: Test 2: .*hold/i);
+    expect(() => validateLevelFile(t2({ plan: { x: Infinity } }), "x.json")).toThrow(/x\.json: Test 2: .*finite/);
+    expect(() => validateLevelFile(t2({ droneCount: 5, spawn: { mode: "fixed", cells: cells(5) }, boot: [1, 1, 1] }), "x.json")).toThrow(/Test 2: boot must list one boot tick per drone \(5\)/);
+    // planIndex "id" must hold in every test, not just the level's own config.
+    const fl = JSON.parse(JSON.stringify(levelById("first-light")!));
+    expect(() => validateLevelFile({ ...fl, tests: [{ name: "Test 1", plan: [{ x: 1, y: 1 }] }] }, "x.json")).toThrow(/Test 1: planIndex "id" needs config\.plan to be an array with one entry per drone/);
+  });
+
+  it("the Brief's technical line gives the drone range when tests differ, and radio limits only when a level sets its own", () => {
+    expect(limitsLine(levelById("count-off")!)).toBe("12 drones, comm range 2, time limit 150 ticks, 50,000 instructions per tick, 512 KiB memory, 5 tests.");
+    const l = levelById("count-off")!;
+    const small = { config: { ...l.config, comm: { ...l.config.comm, maxKeys: 1, maxValueBytes: 3 } }, tests: [{ name: "Test 1" }, { name: "Test 2", droneCount: 7 }, { name: "Test 3", droneCount: 13 }] };
+    expect(limitsLine(small)).toBe("7 to 13 drones (it varies by test), comm range 2, radios carry 1 broadcast key per tick of at most 3 bytes each, time limit 150 ticks, 50,000 instructions per tick, 512 KiB memory, 3 tests.");
   });
 });
 
@@ -358,3 +386,4 @@ describe("Act 1 on the JS runtime", () => {
     expect(r.tests[0]!.ticks).toBe(0);
   });
 });
+

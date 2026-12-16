@@ -95,7 +95,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     notes: [
       "Delivered next tick, never in the same tick.",
       "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions). NaN, Infinity and -Infinity are refused: JSON would send them as null.",
-      "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Broadcasting a key again in the same tick replaces it.",
+      "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Some levels have smaller radios: the last line of the Brief says so. Broadcasting a key again in the same tick replaces it.",
       "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
     ],
     apply: "broadcast(",

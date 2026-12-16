@@ -6,7 +6,7 @@
 import { describeCheckpoints } from "../engine/goals";
 import { hex32 } from "../engine/hash";
 import { codeSize, energyOf, type Scores } from "../engine/scoring";
-import { applyTestCase, type TestCase } from "../engine/testcase";
+import { applyTestCase, droneCountRange, type TestCase } from "../engine/testcase";
 import type { CrashReport, GoalState, LevelConfig, RunOutcome } from "../engine/types";
 import { World } from "../engine/world";
 import type { DroneRuntime } from "../engine/vm";
@@ -137,7 +137,7 @@ export function verifySolution(opts: VerifyOptions): VerifyReport {
     ? {
         codeSize: size,
         ticks: Math.max(...results.map((r) => r.ticks)),
-        drones: level.droneCount,
+        drones: droneCountRange(level, tests).max, // the biggest swarm, when tests differ in size
         energy: Math.max(...results.map((r) => r.energy)),
       }
     : null;

@@ -11,7 +11,8 @@
 //   counting resumes on the next line.
 // - Ticks: the tick on which the goal completed, worst case over the level's
 //   test seeds.
-// - Drones: the level's drone count (players can't choose it yet).
+// - Drones: the level's drone count (players can't choose it yet); the largest
+//   one when tests differ in size.
 // - Energy: cells moved by all drones plus drone-ticks with the LED on (any
 //   channel > 0, sampled at the end of each tick), worst case over seeds.
 

@@ -215,6 +215,8 @@ Neighbour queries use a spatial hash grid. All randomness comes from one world P
 ### Level format (draft JSON)
 Map size, obstacles, spawn mode and zones, chassis and count for each program group, targets, physics, comms parameters (range, latency, loss, bandwidth), budgets (CPU, memory, battery), goal predicate with hold duration, checkpoints, time limit and test cases.
 
+A test case (`src/engine/testcase.ts`) may replace the level's `spawn`, `seed`, `boot`, `droneCount`, `goal` and `plan`; `applyTestCase` builds the config it runs with, and the level file validator normalises every test's config and places its spawn, naming the test in any error (a test with its own drone count needs a spawn and boot list of that size). The live view (its pad, Plan tab and ghost) follows the shown test. Broadcast limits are comm options, `maxKeys` (default 16 per tick) and `maxValueBytes` (default 256 bytes of JSON per value); a level that sets smaller ones lists them in the Brief's technical line, and a refused broadcast's error names the limit ("...this level's radios carry 1 key per tick, and `l` was already sent, so `r` can't go too...", "...carry at most 3 bytes per value: a whole number up to 999, or down to -99").
+
 ## 10. Open questions
 
 - Which acts go in, and in what order. Is light shows → warehouse → CTF right?
@@ -282,6 +284,6 @@ A code editor (CodeMirror or Monaco) with syntax highlighting; run, reset, step 
 - **Scoring** (`src/engine/scoring.ts`; lower is better, each metric's best kept separately):
   - **Code size:** JavaScript tokens (acorn's tokenizer), excluding comments and whitespace. A whole string literal is one token; semicolons are free, so code scores the same with or without them.
   - **Ticks:** the tick the goal completed, worst case over the test cases.
-  - **Drones:** the level's count.
+  - **Drones:** the level's count; the largest when tests differ in size.
   - **Energy:** cells moved plus drone-ticks with the LED not fully off, worst case over the test cases.
 - **Verification:** `verify` runs the code on every test case in a second worker (`SimHost` handles the message), streaming `verifyProgress` and then `verifyResult`. Progress, best scores and the player's code are stored in `localStorage` (`src/levels/progress.ts`).

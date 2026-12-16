@@ -12,7 +12,7 @@
 // crash and goal / actions / rendering / layout / keyboard / start-up.
 
 import { buildBadge } from "./ui/buildInfo";
-import { DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
+import { applyTestCase, DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
 import { ProgressStore } from "./levels/progress";
@@ -141,6 +141,8 @@ const devSeed = (() => {
 })();
 const currentTests = (): TestCase[] => puzzle()?.tests ?? [implicitTest(devSeed ?? DEFAULT_TEST_SEED)];
 const currentConfig = (): LevelConfig => puzzle()?.config ?? premade()!.make();
+/** The config the shown test runs with: the level's, with the test's overrides (spawn, drone count, goal, plan...). */
+const testConfig = (): LevelConfig => applyTestCase(currentConfig(), currentTests()[testIndex] ?? currentTests()[0]!).level;
 
 // ---------------------------------------------------------------- worker
 
@@ -553,8 +555,9 @@ function setContext(next: Context, ti: number): void {
     lastResults = null;
     testIndex = ti;
     showContextCode();
-    planPanel.show(planSource(currentConfig(), next.kind === "level" && next.level.planIndex === "id"));
   } else testIndex = ti;
+  // The shown test's plan: a test may replace the level's (it's a no-op when the plan is the same).
+  planPanel.show(planSource(testConfig(), next.kind === "level" && next.level.planIndex === "id"));
   renderMode();
   // A new level opens on its Brief; at start-up a collapsed dock stays collapsed.
   if (!same) showTab(defaultTab(), { top: true, expand: !startUp });
@@ -887,7 +890,8 @@ function load(): void {
   renderer.highlight = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
-  renderer.setPad(padFor(test.spawn ?? cfg.spawn, cfg.goal));
+  const run = applyTestCase(cfg, test).level;
+  renderer.setPad(padFor(run.spawn, run.goal));
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });

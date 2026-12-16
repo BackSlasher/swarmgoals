@@ -243,6 +243,51 @@ describe("broadcast", () => {
     w.step();
     expect(w.inspect(0)!.lastError?.message).toMatch(/too many broadcast keys/);
   });
+  it("takes its limits from the level, and the messages name them", () => {
+    const msgs: string[] = [];
+    const tryIt = (f: () => void) => {
+      try {
+        f();
+        msgs.push("ok");
+      } catch (e) {
+        msgs.push(e instanceof HostError ? e.message : "other");
+      }
+    };
+    const w = world(
+      [{ x: 0, y: 0 }],
+      (api) => {
+        tryIt(() => api.broadcast("v", 999));
+        tryIt(() => api.broadcast("v", -99));
+        tryIt(() => api.broadcast("v", 1000));
+        tryIt(() => api.broadcast("v", [1, 2]));
+        tryIt(() => api.broadcast("v", null));
+        tryIt(() => api.broadcast("v", 17)); // the same key again replaces it
+        tryIt(() => api.broadcast("r", 3));
+      },
+      { comm: { range: 2, latency: 1, maxKeys: 1, maxValueBytes: 3 } },
+    );
+    w.step();
+    expect(msgs).toEqual([
+      "ok",
+      "ok",
+      "broadcast value too large: `v` is 1000, 4 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999, or down to -99",
+      "broadcast value too large: `v` is [1,2], 5 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999, or down to -99",
+      "broadcast value too large: `v` is null, 4 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999, or down to -99",
+      "ok",
+      "too many broadcast keys this tick: this level's radios carry 1 key per tick, and `v` was already sent, so `r` can't go too. Broadcasting the same key again replaces its value",
+    ]);
+    expect(w.inspect(0)!.broadcasts).toEqual({ v: 17 });
+  });
+  it("keeps today's defaults for levels that set no limits (16 keys, 256 bytes)", () => {
+    const n = normalizeLevel(level([]));
+    expect([n.maxKeys, n.maxValueBytes, n.maxKeyLength]).toEqual([16, 256, 32]);
+    expect(() => normalizeLevel(level([], { comm: { range: 2, latency: 1, maxKeys: 0 } }))).toThrow(/comm\.maxKeys must be a positive integer/);
+    expect(() => normalizeLevel(level([], { comm: { range: 2, latency: 1, maxValueBytes: 2.5 } }))).toThrow(/comm\.maxValueBytes/);
+    const big = "x".repeat(300);
+    const w = world([{ x: 0, y: 0 }], (api) => api.broadcast("s", big));
+    w.step();
+    expect(w.inspect(0)!.lastError?.message).toMatch(/broadcast value too large: `s` is "x{36}\.\.\., 302 bytes as JSON, but this level's radios carry at most 256 bytes per value$/);
+  });
 });
 
 describe("movement API", () => {

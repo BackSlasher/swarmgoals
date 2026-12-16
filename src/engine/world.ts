@@ -65,6 +65,25 @@ function cloneState(v: unknown, keep: (o: object) => boolean): unknown {
   return out;
 }
 
+/** A broadcast value over the level's size limit. The message names the limit; a
+ *  small limit (a level whose radios carry "one small number") also says what fits. */
+export function broadcastTooLarge(key: string, json: string, bytes: number, max: number): string {
+  const shown = json.length > 40 ? `${json.slice(0, 37)}...` : json;
+  let fits = "";
+  if (max < 16) {
+    const digits = Math.min(max, 15);
+    fits = max === 1 ? ": a single digit" : `: a whole number up to ${"9".repeat(digits)}`;
+    if (max >= 2) fits += `, or ${max === 2 ? "a one-digit negative number" : `down to -${"9".repeat(digits - 1)}`}`;
+  }
+  return `broadcast value too large: \`${key}\` is ${shown}, ${bytes} bytes as JSON, but this level's radios carry at most ${max} byte${max === 1 ? "" : "s"} per value${fits}`;
+}
+
+/** A broadcast of one key too many this tick. The message names the limit and the keys already sent. */
+export function broadcastTooManyKeys(key: string, sent: string[], max: number): string {
+  const list = sent.map((k) => `\`${k}\``).join(", ");
+  return `too many broadcast keys this tick: this level's radios carry ${max} key${max === 1 ? "" : "s"} per tick, and ${list} ${sent.length === 1 ? "was" : "were"} already sent, so \`${key}\` can't go too. Broadcasting the same key again replaces its value`;
+}
+
 /** The first NaN, Infinity or -Infinity in a broadcast value, with its path (`[2].rank`), or null.
  *  JSON would turn it into null. Iterative and bounded: a cycle is left to JSON.stringify's error. */
 function nonFinite(v: unknown): [string, string] | null {
@@ -951,8 +970,8 @@ export class World implements HostBridge {
     }
     if (json === undefined) throw new HostError("broadcast value cannot be serialised");
     const bytes = utf8Length(json);
-    if (bytes > maxValueBytes) throw new HostError(`broadcast value too large (${bytes} bytes, max ${maxValueBytes})`);
-    if (!d.outbox.has(key) && d.outbox.size >= maxKeys) throw new HostError(`too many broadcast keys this tick (max ${maxKeys})`);
+    if (bytes > maxValueBytes) throw new HostError(broadcastTooLarge(key, json, bytes, maxValueBytes));
+    if (!d.outbox.has(key) && d.outbox.size >= maxKeys) throw new HostError(broadcastTooManyKeys(key, [...d.outbox.keys()], maxKeys));
     d.outbox.set(key, deepFreeze(JSON.parse(json) as DroneValue));
   }
 
