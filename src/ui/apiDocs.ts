@@ -222,6 +222,8 @@ export const LANGUAGE = {
     "spread and rest (`...`), default parameter values, optional chaining (`?.`), `**`, bitwise operators, `in`, `instanceof`, `delete`, regular expressions",
     "object methods `{ f() {} }` (write `f: () => ...`), getters and setters, computed keys",
     "browser and Node globals: `console` (use `log`), `Math.random` (use `random`), `Date`, `JSON`, `Map`, `Set`, `setTimeout`, `fetch`, `window`",
+
+    "shadowing: declaring a name that is already visible from an enclosing scope (a top-level variable, a parameter, an outer loop's `i`), or a built-in's name (`pos`, `id`, `log`, `Math`, …). Pick a different name. Sibling scopes may reuse one: two functions can each have their own `x`",
   ],
   notes: [
     "Ids and plan() rows start at 0.",

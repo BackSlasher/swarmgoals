@@ -81,7 +81,7 @@ describe("semantics match JS", () => {
       const later = () => hoisted(2);
       function hoisted(x) { return x * 21; }
       out(later());
-      { let shadow = 1; { let shadow = 2; out(shadow); } out(shadow); }
+      { let outer = 1; { let inner = 2; out(inner); } out(outer); }
     `);
   });
 
@@ -110,7 +110,7 @@ describe("semantics match JS", () => {
       out(xs.reduce((a, b) => a + b, 0)); out(xs.reduce((a, b) => a * b));
       const o = { x: 1, y: 2, "z w": 3 };
       o.x = 5; o["q"] = 9; out(o); out(o.nope); out(Object.keys(o)); out(Object.values(o));
-      const { x, y } = o; out(x + y);
+      const { x: ox, y: oy } = o; out(ox + oy);
       const [p, q, r] = [7, 8]; out([p, q, r]);
       const [, second] = [1, 2]; out(second);
       const name = "bee"; out(\`hello \${name} \${1 + 1} \${[1, 2]}\`);

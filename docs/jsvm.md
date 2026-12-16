@@ -65,6 +65,7 @@ Library:
 - statements: `try`/`throw`, `for…in`, `delete`;
 - operators: `==`/`!=`, bitwise operators, `instanceof`, the comma operator, `||=`/`&&=`/`??=`, regular expressions;
 - semantic checks: assigning to a `const`, use before declaration (textually, in the same function), array holes, and destructuring into anything but variables;
+- shadowing: a declaration (`let`, `const`, a function name, a function or arrow parameter, a `for`/`for…of` loop variable, a destructured name) whose name is visible from an enclosing scope, top level included, wherever in that scope it is declared: `` `rank` is already declared on line 3, in an enclosing scope. Give this one a different name. `` A declaration may not take a builtin's name either (`id`, `pos`, `move`, `stop`, `neighbors`, `broadcast`, `light`, `status`, `log`, `plan`, `random`, `Number`, `String`, `parseInt`, `parseFloat`, `Math`, `Object`, `Array`, `JSON`): `` `pos` is a built-in; pick another name, like `p` or `here` ``. Sibling scopes may reuse a name (two functions each with a local `x`, two loops each with `i`). A named function expression's own name is not a binding here and is not checked. The prelude (section 3) is exempt;
 - unavailable globals: `globalThis`, `window`, `document`, `eval`, `Function`, `Reflect`, `Proxy`, `Symbol`, `Map`, `Set`, `WeakMap`, `BigInt`, `Intl`, `Date`, `console`, `setTimeout`, `fetch`, `require`, `Math.random`, `Math.sin` and the like;
 - namespaces used as values (`const M = Math`).
 
@@ -224,7 +225,7 @@ All are deliberate and tested:
 - numbers, strings, booleans, arrays and objects, and mixed "any" expressions that exercise conversions and TypeErrors;
 - string, array, `Object`, `JSON`, `Math` and `Number` builtins;
 - destructuring with defaults and rest, spread, optional chaining, `switch`, `do…while`, `for…of`, and functions with defaults;
-- block scoping.
+- block scoping. Callback parameters whose body nests other expressions get unique names, because shadowing is refused (section 1).
 
 Each program runs in our VM and in V8 (`node:vm`, a fresh context, strict mode). Their `out(v)` values are compared in a canonical form that keeps `-0`, `NaN` and `undefined`, together with the error class. Our compile errors count as V8's `SyntaxError`. Programs that exhaust our budget, and our documented "Unsupported" refusals, are skipped.
 

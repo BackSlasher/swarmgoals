@@ -36,7 +36,7 @@ function step() {
   seen[key] = (seen[key] ?? 0) + 1;
   history.push([t, work(t % 5 + 1), shared.n]);
   if (history.length > 6) history = history.slice(-6);
-  fns.push((x) => x + t);
+  fns.push((n) => n + t);
   if (fns.length > 3) fns.shift();
   acc = acc === undefined ? NaN : t;
   const ns = neighbors();

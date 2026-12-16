@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { compileError, runOurs, runV8 } from "./testutil";
+import { compileProgram } from "./compile";
 
 /** Same printed values and the same error class (or none) in our VM and in V8. */
 function same(body: string): string[] {
@@ -209,7 +210,7 @@ describe("operators", () => {
       out(f(1)); out(f(1, undefined, 0)); out(f(1, null)); out(f());
       function g(first, ...rest) { return [first, rest]; } out(g()); out(g(1)); out(g(1, 2, 3));
       const h = ({ x, y = 10 }, [p, q = "d"] = []) => [x, y, p, q]; out(h({ x: 1 })); out(h({ x: 1, y: 2 }, ["a"]));
-      const { a, b: renamed = 5, ...others } = { a: 1, c: 3, d: 4 }; out([a, renamed, others]);
+      const { a: first_a, b: renamed = 5, ...others } = { a: 1, c: 3, d: 4 }; out([first_a, renamed, others]);
       const [m = 1, [n, o] = [2, 3], ...tail] = [undefined, undefined, 7, 8]; out([m, n, o, tail]);
       let calls = 0; const tick = () => ++calls; const [d1 = tick(), d2 = tick()] = [0]; out([d1, d2, calls]);
       for (const { k, v = "dflt" } of [{ k: 1 }, { k: 2, v: 3 }]) out([k, v]);
@@ -217,7 +218,7 @@ describe("operators", () => {
       out([[1, 2], [3, 4]].map(([x, y]) => x * y));
       let s = 1, t = 2; [s, t] = [t, s]; out([s, t]); ({ s, t = 7 } = { s: 9 }); out([s, t]);
       const r = ([u, w] = [5, 6]); out(r); out([u ?? "-", w ?? "-"]);
-      function closes(x, f = () => x) { x = 2; return f(); } out(closes(1));
+      function closes(x, get = () => x) { x = 2; return get(); } out(closes(1));
     `);
     same(`const { a } = null;`);
     same(`const [a] = {};`);
@@ -311,4 +312,46 @@ describe("still refused at load", () => {
       expect(e.column).toBeGreaterThanOrEqual(1);
     });
   }
+});
+
+describe("no shadowing", () => {
+  const where = (src: string): string => {
+    const e = compileError(src);
+    return `${e.line}:${e.column} ${e.message}`;
+  };
+  const enclosing = (name: string, line: number) => `\`${name}\` is already declared on line ${line}, in an enclosing scope. Give this one a different name.`;
+
+  it("rejects a declaration that hides an enclosing one, with its line and column", () => {
+    expect(where("const rank = 1;\nfunction f() {\n  const rank = 2;\n}")).toBe(`3:9 ${enclosing("rank", 1)}`);
+    expect(where("let x = 1;\n{ let x = 2; }")).toBe(`2:7 ${enclosing("x", 1)}`);
+    expect(where("function f(a) {\n  return [1].map((a) => a);\n}")).toBe(`2:19 ${enclosing("a", 1)}`); // arrow parameter
+    expect(where("function f(n) {\n  function n() {}\n}")).toMatch(/already declared in this scope/); // same scope: the old message
+    expect(where("const i = 0;\nfor (let i = 0; i < 3; i++) {}")).toBe(`2:10 ${enclosing("i", 1)}`);
+    expect(where("const x = 0;\nfor (const x of [1]) {}")).toBe(`2:12 ${enclosing("x", 1)}`);
+    expect(where("const v = 0;\nfunction f() { const { a, b: [v] } = { a: 1, b: [2] }; }")).toBe(`2:31 ${enclosing("v", 1)}`);
+    expect(where("function g() {}\nfunction f(...g) {}")).toBe(`2:15 ${enclosing("g", 1)}`); // a function's name
+    expect(where("function f() {\n  function inner() {}\n  { const inner = 1; }\n}")).toBe(`3:11 ${enclosing("inner", 2)}`);
+    expect(where("function f() { const k = (q = 1) => q; }\nconst q = 2;")).toBe(`1:27 ${enclosing("q", 2)}`); // declared later in the enclosing scope
+  });
+
+  it("rejects hiding a built-in, with a suggestion", () => {
+    expect(where("function step() { const pos = [0, 0]; }")).toBe("1:25 `pos` is a built-in; pick another name, like `p` or `here`");
+    expect(where("const id = 3;")).toMatch(/^1:7 `id` is a built-in; pick another name, like `me`/);
+    for (const name of ["move", "plan", "neighbors", "broadcast", "light", "status", "log", "random", "stop", "Math", "JSON", "Object", "Array", "String", "Number", "parseInt", "parseFloat"]) {
+      expect(where(`function f(${name}) {}`), name).toMatch(new RegExp(`^1:12 \`${name}\` is a built-in; pick another name, like \``));
+    }
+  });
+
+  it("allows the same name in sibling scopes", () => {
+    expect(() =>
+      compileProgram(`
+        function a() { const x = 1; return x; }
+        function b() { const x = 2; return x; }
+        for (let i = 0; i < 2; i++) {}
+        for (let i = 0; i < 2; i++) {}
+        const ys = [1].map((v) => v).filter((v) => v);
+        { const t = 1; } { const t = 2; }
+      `),
+    ).not.toThrow();
+  });
 });

@@ -60,6 +60,11 @@ export class Gen {
     return `v${this.n++}`;
   }
 
+  /** A callback parameter whose body nests other expressions: unique, since drone code may not shadow names. */
+  private param(): string {
+    return `x${this.n++}`;
+  }
+
   private declare(t: Exclude<T, "any">): void {
     const name = this.fresh();
     this.lines.push(`let ${name} = ${this.expr(t)};`);
@@ -260,7 +265,10 @@ export class Gen {
       case 17:
         return this.fns.length ? `${r.pick(this.fns)}(${e()}${r.chance(0.5) ? `, ${e()}` : ""})` : this.leaf("num");
       case 18:
-        return `${e("arr")}.findIndex((x) => x > ${e()})`;
+      {
+        const x = this.param();
+        return `${e("arr")}.findIndex((${x}) => ${x} > ${e()})`;
+      }
       case 19:
         return `Object.keys(${e("obj")}).length`;
       case 20:
@@ -363,9 +371,15 @@ export class Gen {
       case 11:
         return `(typeof ${e("any")} === ${r.pick(['"number"', '"string"', '"object"', '"undefined"'])})`;
       case 12:
-        return `${e("arr")}.some((x) => x ${r.pick(["<", ">", "==="])} ${e("num")})`;
+      {
+        const x = this.param();
+        return `${e("arr")}.some((${x}) => ${x} ${r.pick(["<", ">", "==="])} ${e("num")})`;
+      }
       default:
-        return `${e("arr")}.every((x) => x !== ${e("num")})`;
+      {
+        const x = this.param();
+        return `${e("arr")}.every((${x}) => ${x} !== ${e("num")})`;
+      }
     }
   }
 
@@ -383,7 +397,10 @@ export class Gen {
       case 4:
         return `${e("arr")}.map((x, i) => x ${r.pick(["+", "*", "-"])} i)`;
       case 5:
-        return `${e("arr")}.filter((x) => x ${r.pick(["<", ">", "!=="])} ${e("num")})`;
+      {
+        const x = this.param();
+        return `${e("arr")}.filter((${x}) => ${x} ${r.pick(["<", ">", "!=="])} ${e("num")})`;
+      }
       case 6:
         return `${e("arr")}.slice(${r.int(4) - 1}${r.chance(0.5) ? `, ${r.int(5) - 2}` : ""})`;
       case 7:

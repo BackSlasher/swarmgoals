@@ -136,6 +136,14 @@ const MATH_FUNCS = NATIVES.filter((d) => d.name.startsWith("Math.")).map((d) => 
 
 const LOOPS = new Set(["WhileStatement", "DoWhileStatement", "ForStatement", "ForOfStatement"]);
 
+/** Other names to suggest when a declaration would hide a builtin (the no-shadowing rule). */
+const BUILTIN_RENAMES: Record<string, string> = {
+  id: "`me` or `myId`", pos: "`p` or `here`", move: "`dir` or `delta`", stop: "`halt` or `done`", neighbors: "`ns` or `near`",
+  broadcast: "`msg` or `sent`", light: "`color` or `rgb`", status: "`label` or `state`", log: "`entry` or `note`",
+  plan: "`p` or `layout`", random: "`r` or `roll`", Math: "`m` or `maths`", Object: "`obj` or `o`", Array: "`arr` or `list`",
+  Number: "`n` or `num`", String: "`s` or `str`", JSON: "`json` or `text`", parseInt: "`toInt` or `n`", parseFloat: "`toFloat` or `x`",
+};
+
 function fail(node: N, message: string): never {
   const loc = node?.loc?.start ?? { line: 1, column: 0 };
   throw new CompileError(message, loc.line, loc.column + 1);
@@ -239,15 +247,16 @@ function patternIds(p: N, end: number): [N, number][] {
 
 class Analyzer {
   readonly captured = new Set<N>();
+  /** The built-in prelude (prelude.ts) is exempt from the no-shadowing rule. */
+  constructor(private readonly prelude = false) {
+    this.scope = { vars: new Map(), fn: this.fn, global: true, parent: null };
+  }
+
   private fn: AFn = { parent: null };
   private scope: AScope;
   private loopDepth = 0;
   private breakDepth = 0;
   private inFunction = false;
-
-  constructor() {
-    this.scope = { vars: new Map(), fn: this.fn, global: true, parent: null };
-  }
 
   program(ast: N): void {
     this.hoist(ast.body, this.scope);
@@ -262,6 +271,7 @@ class Analyzer {
         const name: string = id.name;
         this.checkDeclName(id);
         if (scope.vars.has(name)) fail(id, `\`${name}\` is already declared in this scope`);
+        this.checkShadow(id, scope.parent);
         const b: ABinding = { name, node: id, kind, fn: scope.fn, declEnd: end, global: scope.global };
         scope.vars.set(name, b);
         out.push(b);
@@ -274,6 +284,18 @@ class Analyzer {
     const name: string = id.name;
     if (name === "undefined" || name === "NaN" || name === "Infinity") fail(id, `\`${name}\` cannot be redeclared`);
     if (FORBIDDEN_GLOBALS.has(name) && name !== "self" && name !== "global") fail(id, `\`${name}\` is a reserved name here: ${FORBIDDEN_GLOBALS.get(name)}`);
+  }
+
+  /** No shadowing: a declaration may not hide a name visible from an enclosing scope
+   *  (declared anywhere in it, before or after) or a builtin. Sibling scopes may reuse names. */
+  private checkShadow(id: N, outer: AScope | null): void {
+    if (this.prelude) return;
+    const name: string = id.name;
+    for (let s = outer; s; s = s.parent) {
+      const b = s.vars.get(name);
+      if (b) fail(id, `\`${name}\` is already declared on line ${b.node.loc.start.line}, in an enclosing scope. Give this one a different name.`);
+    }
+    if (GLOBAL_FUNCTIONS.has(name) || NAMESPACES.has(name)) fail(id, `\`${name}\` is a built-in; pick another name, like ${BUILTIN_RENAMES[name] ?? `\`my${name[0]!.toUpperCase()}${name.slice(1)}\``}`);
   }
 
   private withScope(fn: () => void, body?: N[], onHoist?: (bs: ABinding[]) => void): void {
@@ -474,6 +496,7 @@ class Analyzer {
         for (const [id] of patternIds(p.type === "RestElement" ? p.argument : p, p.end)) {
           this.checkDeclName(id);
           if (scope.vars.has(id.name)) fail(id, `duplicate parameter \`${id.name}\``);
+          this.checkShadow(id, scope.parent);
           // a parameter is in its temporal dead zone until its own position: `(a = b, b) => ...` is an error
           scope.vars.set(id.name, { name: id.name, node: id, kind: "param", fn: this.fn, declEnd: p.end, global: false });
         }
@@ -1809,7 +1832,7 @@ export function compileProgram(source: string, opts: { prelude?: boolean } = {})
     const msg = err.message.replace(/\s*\(\d+:\d+\)$/, "");
     throw new CompileError(`syntax error: ${msg}`, err.loc?.line ?? 1, (err.loc?.column ?? 0) + 1);
   }
-  const an = new Analyzer();
+  const an = new Analyzer(!!opts.prelude);
   an.program(ast);
   const c = new Compiler(source, an.captured, !!opts.prelude);
   const main = c.program(ast);
