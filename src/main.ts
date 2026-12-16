@@ -4,7 +4,8 @@
 // Layout (index.html): a slim top bar (where, status), the viewport (canvas,
 // toasts, the control bar overlaid along its bottom), and a resizable right
 // column with the editor on top and the tabbed dock under it (Brief, Drone,
-// Results, Levels), which brings the relevant tab forward by itself (showTab).
+// Results), which brings the relevant tab forward by itself (showTab). The
+// level title in the top bar opens the level picker (with the mode switch).
 //
 // Sections: setup / state / worker / editor / context and routing / Submit /
 // crash and goal / actions / rendering / layout / keyboard / start-up.
@@ -61,7 +62,7 @@ const speedIn = $<HTMLInputElement>("speed");
 const speedLabel = $<HTMLSpanElement>("speedLabel");
 const inspectorEl = $<HTMLDivElement>("inspector");
 const statusEl = $<HTMLDivElement>("status");
-const whereEl = $<HTMLSpanElement>("where");
+const whereEl = $<HTMLButtonElement>("where");
 const scriptNote = $<HTMLSpanElement>("scriptNote");
 const debugLocation = $<HTMLSpanElement>("debugLocation");
 const scrub = $<HTMLInputElement>("scrub");
@@ -305,7 +306,10 @@ function showContextCode(): void {
 // ---------------------------------------------------------------- context and routing
 
 const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
-  onSelect: (l) => navigate({ mode: "campaign", levelId: l.id, test: null }),
+  onSelect: (l) => {
+    closePicker();
+    navigate({ mode: "campaign", levelId: l.id, test: null });
+  },
   plan: {
     onHover: (hl) => (renderer.highlight = hl),
     onToggle: (open) => prefs.update({ collapsed: { ...prefs.get().collapsed, plan: !open } }),
@@ -407,7 +411,10 @@ function resetToStarter(): void {
 }
 
 const sandboxPanel = new SandboxPanel($("sandboxList"), PREMADES, sandboxes, {
-  onSelect: (sel: SandboxSelection) => navigate(sel.kind === "premade" ? { mode: "sandbox", premade: sel.id } : { mode: "sandbox-mine", id: sel.id }),
+  onSelect: (sel: SandboxSelection) => {
+    closePicker();
+    navigate(sel.kind === "premade" ? { mode: "sandbox", premade: sel.id } : { mode: "sandbox-mine", id: sel.id });
+  },
   onSaveAs: (name) => {
     const base = premade();
     if (!base) return null;
@@ -526,31 +533,84 @@ function toggleMode(): void {
   if (isSandbox()) navigate(p.lastCampaign ? parseHash(p.lastCampaign) : { mode: "none" });
   else navigate(p.lastSandbox ? parseHash(p.lastSandbox) : { mode: "sandbox", premade: null });
 }
-modeSwitch.onclick = toggleMode;
+modeSwitch.onclick = () => {
+  toggleMode(); // the picker stays open on the other mode's list
+  focusPickerItem();
+};
 
-/** Mode-dependent chrome: the switch, the list panel, the briefing, the top bar title. */
+// ---------------------------------------------------------------- the level picker (top bar)
+
+const picker = $("levelPicker");
+function focusPickerItem(): void {
+  const list = isSandbox() ? $("sandboxList") : $("levelList");
+  (list.querySelector<HTMLElement>(".lp-item.active") ?? list.querySelector<HTMLElement>(".lp-item"))?.focus({ preventScroll: true });
+}
+function openPicker(): void {
+  picker.hidden = false;
+  whereEl.setAttribute("aria-expanded", "true");
+  const active = picker.querySelector<HTMLElement>(".lp-item.active");
+  if (active) active.scrollIntoView({ block: "nearest" });
+  focusPickerItem();
+}
+function closePicker(focusWhere = false): void {
+  if (picker.hidden) return;
+  picker.hidden = true;
+  whereEl.setAttribute("aria-expanded", "false");
+  if (focusWhere) whereEl.focus();
+}
+whereEl.onclick = () => (picker.hidden ? openPicker() : closePicker());
+picker.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) {
+    e.stopPropagation();
+    closePicker(true);
+  }
+  // Up and Down move between the rows.
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target instanceof HTMLElement && e.target.classList.contains("lp-item")) {
+    const items = [...picker.querySelectorAll<HTMLElement>(".lp-item")].filter((x) => x.offsetParent !== null);
+    const next = items[items.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
+    if (next) {
+      e.preventDefault();
+      next.focus();
+    }
+  }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!picker.hidden && !(e.target as Element).closest?.(".where-wrap")) closePicker();
+});
+
+/** The top bar's picker button: "1-2 Crossing paths ✓ solved", or the sandbox's name. */
+function renderWhere(): void {
+  const c = ctx;
+  const chev = h("span", { class: "chev", "aria-hidden": "true" });
+  if (c.kind === "level") {
+    const solved = progress.get(c.level.id).solved;
+    whereEl.replaceChildren(h("span", { class: "where-num" }, `${c.level.act}-${c.level.order}`), h("span", { class: "where-title" }, c.level.title), solved ? h("span", { class: "where-solved" }, "✓ solved") : "", chev);
+    whereEl.setAttribute("aria-label", `Level ${c.level.act}-${c.level.order}: ${c.level.title}${solved ? ", solved" : ""}. Choose a level`);
+  } else {
+    const name = c.kind === "premade" ? c.premade.label : c.sandbox.name;
+    whereEl.replaceChildren(h("span", { class: "where-kind" }, c.kind === "premade" ? "Sandbox" : "My sandbox"), h("span", { class: "where-title" }, name), chev);
+    whereEl.setAttribute("aria-label", `${c.kind === "premade" ? "Sandbox" : "My sandbox"}: ${name}. Choose a sandbox`);
+  }
+}
+
+/** Mode-dependent chrome: the switch, the picker's list, the Brief tab, the top bar title. */
 function renderMode(): void {
   const sandbox = isSandbox();
   document.body.dataset.mode = sandbox ? "sandbox" : "campaign";
   modeSwitch.setAttribute("aria-checked", String(sandbox));
-  $("modeLabel").textContent = sandbox ? "Sandbox mode (switch to Campaign)" : "Campaign mode (switch to Sandbox)";
   modeSwitch.title = sandbox ? "Sandbox mode. Switch to Campaign" : "Campaign mode. Switch to Sandbox";
+  picker.setAttribute("aria-label", sandbox ? "Choose a sandbox" : "Choose a level");
   $("levelList").hidden = sandbox;
   $("sandboxList").hidden = !sandbox;
-  $("panel-list").querySelector(".panel-title")!.textContent = sandbox ? "Sandboxes" : "Levels";
   renderTabs();
   $("exampleRow").style.display = sandbox ? "" : "none";
   $("programRow").style.display = sandbox && runtimeKind() === "mock" ? "" : "none";
   runtimeSel.closest("label")!.style.display = sandbox ? "" : "none";
   const c = ctx;
   applyTheme(themeForLevel(c.kind === "level" ? c.level : null));
-  if (c.kind === "level") {
-    levelPanel.show(c.level);
-    whereEl.replaceChildren(h("span", { class: "where-num" }, `${c.level.act}-${c.level.order}`), c.level.title);
-  } else {
-    sandboxPanel.setActive(selection());
-    whereEl.replaceChildren(h("span", { class: "where-kind" }, c.kind === "premade" ? "Sandbox" : "My sandbox"), c.kind === "premade" ? c.premade.label : c.sandbox.name);
-  }
+  if (c.kind === "level") levelPanel.show(c.level);
+  else sandboxPanel.setActive(selection());
+  renderWhere();
 }
 
 /** The test chips in the editor bar ("1 gappy" 2 3 ...), coloured by the last check or the live run. */
@@ -637,6 +697,7 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
     renderTests();
   }
   levelPanel.setProgress(progress.all());
+  renderWhere();
   // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
   if (job.level !== puzzle()) return;
   resultsPanel.showReport(report, rec.progress.best, rec.improved);
@@ -916,7 +977,7 @@ function renderInspectorPanel(): void {
 // never takes keyboard focus and never scrolls the editor. Each tab keeps its
 // own scroll position.
 
-type Tab = "level" | "inspector" | "results" | "list";
+type Tab = "level" | "inspector" | "results";
 const dockEl = $("dock");
 const dockCollapse = $<HTMLButtonElement>("dockCollapse");
 const tabButtons = [...dockEl.querySelectorAll<HTMLButtonElement>(".dock-tab")];

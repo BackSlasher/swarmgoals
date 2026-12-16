@@ -87,6 +87,9 @@ export function levelListModel(levels: readonly Level[], progress: ProgressMap, 
 }
 
 /** The first level not solved yet (or the first level). */
+/** The campaign's acts (docs/design.md section 3). */
+export const ACT_NAMES: Record<number, string> = { 1: "Light shows", 2: "Warehouse", 3: "Capture the flag" };
+
 export function firstUnsolved(levels: readonly Level[], progress: ProgressMap): Level | undefined {
   return levels.find((l) => !progress[l.id]?.solved) ?? levels[0];
 }
@@ -137,7 +140,8 @@ export class LevelPanel {
   }
 
   private renderList(): void {
-    const items = levelListModel(this.levels, this.progress, this.active?.id ?? null).map((m, i) => {
+    const model = levelListModel(this.levels, this.progress, this.active?.id ?? null);
+    const items = model.map((m, i) => {
       const b = el(
         "button",
         { className: "lp-item" + (m.active ? " active" : "") },
@@ -149,7 +153,17 @@ export class LevelPanel {
       b.onclick = () => this.select(this.levels[i]!);
       return b;
     });
-    this.listRoot.replaceChildren(el("div", { className: "lp-list" }, ...items));
+    // One heading and list per act: "Act 1 · Light shows   1 of 6 solved".
+    const parts: Node[] = [];
+    for (const act of [...new Set(this.levels.map((l) => l.act))]) {
+      const idx = this.levels.flatMap((l, i) => (l.act === act ? [i] : []));
+      const solved = idx.filter((i) => model[i]!.solved).length;
+      parts.push(
+        el("div", { className: "lp-section picker-act" }, `Act ${act}${ACT_NAMES[act] ? ` · ${ACT_NAMES[act]}` : ""}`, el("span", { textContent: `${solved} of ${idx.length} solved` })),
+        el("div", { className: "lp-list" }, ...idx.map((i) => items[i]!)),
+      );
+    }
+    this.listRoot.replaceChildren(...parts);
   }
 
   private renderBriefing(): void {

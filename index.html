@@ -15,7 +15,21 @@
   <body>
     <header id="topbar">
       <span id="brand">SwarmGoals</span>
-      <span id="where"></span>
+      <!-- The level picker: #where opens it (main.ts openPicker). -->
+      <div class="where-wrap">
+        <button id="where" aria-haspopup="dialog" aria-expanded="false" aria-controls="levelPicker" title="Choose a level or a sandbox"></button>
+        <div id="levelPicker" role="dialog" aria-label="Choose a level" hidden>
+          <section id="panel-list" data-panel="list">
+            <div class="picker-head">
+              <button id="modeSwitch" class="mode-seg" role="switch" aria-checked="false" aria-label="Sandbox mode" title="Campaign / Sandbox (switch mode)">
+                <span class="opt" data-opt="campaign"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 1h8v2h2.5v2.2A3.3 3.3 0 0 1 11.6 8.5 4 4 0 0 1 9 10.4V12h2.5v2.5h-7V12H7v-1.6A4 4 0 0 1 4.4 8.5 3.3 3.3 0 0 1 1.5 5.2V3H4zM2.8 4.2v1a2 2 0 0 0 1.4 1.9 6 6 0 0 1-.2-1.6V4.2zm10.4 0H12v1.3a6 6 0 0 1-.2 1.6 2 2 0 0 0 1.4-1.9z"/></svg>Campaign</span>
+                <span class="opt" data-opt="sandbox"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2.5 6h8l-1 8h-6zM3 5a3.5 3 0 0 1 7 0h-1.2a2.3 2 0 0 0-4.6 0z"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M12.5 2.5 12 10"/><path fill="currentColor" d="M10.8 9.5h2.6l-.4 3.3a.9.9 0 0 1-1.8 0z"/></svg>Sandbox</span>
+              </button>
+            </div>
+            <div id="levelList"></div><div id="sandboxList"></div>
+          </section>
+        </div>
+      </div>
       <span class="spacer"></span>
       <div id="status" aria-live="polite"></div>
       <button id="debugReport" class="icon" title="Debug report: copy what you're looking at (level, code, drone state) for a bug report" aria-label="Debug report">
@@ -97,24 +111,11 @@
             <button class="dock-tab" role="tab" id="tab-level" data-tab="level" aria-controls="panel-level">Brief</button>
             <button class="dock-tab" role="tab" id="tab-inspector" data-tab="inspector" aria-controls="panel-inspector">Drone<span class="count" id="inspectorHint"></span></button>
             <button class="dock-tab" role="tab" id="tab-results" data-tab="results" aria-controls="panel-results">Results<span class="badge" id="resultsBadge"></span></button>
-            <button class="dock-tab" role="tab" id="tab-list" data-tab="list" aria-controls="panel-list">Levels</button>
             <button id="dockCollapse" class="icon dock-collapse" aria-expanded="true" title="Collapse the panel (more room for the code)" aria-label="Collapse the panel"><span class="chev"></span></button>
           </div>
           <section class="dock-panel" id="panel-level" data-panel="level" role="tabpanel" aria-labelledby="tab-level"><div id="levelPanel"></div></section>
           <section class="dock-panel" id="panel-inspector" data-panel="inspector" role="tabpanel" aria-labelledby="tab-inspector"><div id="inspector"></div></section>
           <section class="dock-panel" id="panel-results" data-panel="results" role="tabpanel" aria-labelledby="tab-results"><div id="results"></div></section>
-          <section class="dock-panel" id="panel-list" data-panel="list" role="tabpanel" aria-labelledby="tab-list">
-            <div class="panel-head-row">
-              <span class="panel-title">Levels</span>
-              <button id="modeSwitch" class="mode-switch" role="switch" aria-checked="false" title="Campaign / Sandbox (switch mode)">
-                <span class="knob"></span>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><title>Campaign</title><path fill="#fff" d="M4 1h8v2h2.5v2.2A3.3 3.3 0 0 1 11.6 8.5 4 4 0 0 1 9 10.4V12h2.5v2.5h-7V12H7v-1.6A4 4 0 0 1 4.4 8.5 3.3 3.3 0 0 1 1.5 5.2V3H4zM2.8 4.2v1a2 2 0 0 0 1.4 1.9 6 6 0 0 1-.2-1.6V4.2zm10.4 0H12v1.3a6 6 0 0 1-.2 1.6 2 2 0 0 0 1.4-1.9z"/></svg>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><title>Sandbox</title><path fill="#fff" d="M2.5 6h8l-1 8h-6zM3 5a3.5 3 0 0 1 7 0h-1.2a2.3 2 0 0 0-4.6 0z"/><path fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" d="M12.5 2.5 12 10"/><path fill="#fff" d="M10.8 9.5h2.6l-.4 3.3a.9.9 0 0 1-1.8 0z"/></svg>
-                <span class="sr-only" id="modeLabel">Campaign mode</span>
-              </button>
-            </div>
-            <div id="levelList"></div><div id="sandboxList"></div>
-          </section>
         </section>
       </aside>
     </main>

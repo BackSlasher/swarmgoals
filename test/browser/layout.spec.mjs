@@ -1,6 +1,6 @@
 // Screenshots of the code column's main states at the review sizes, for a visual
 // check against the layout mockups: editing (Brief), paused at a breakpoint
-// (Drone), a crash (Results), solved (Results) and the dock collapsed.
+// (Drone), a crash (Results), solved (Results), the level picker and the dock collapsed.
 // Files: layout-<W>x<H>-<state>.png.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures.mjs";
@@ -68,6 +68,13 @@ for (const size of SIZES) {
       await expect(page.locator('[data-toast="verdict"].success')).toBeVisible({ timeout: 60_000 });
       await settle(page, 600);
       await shot(name("solved"));
+    });
+
+    test("level picker", async ({ page, openApp, shot }) => {
+      await openLevel(page, openApp, "crossing-paths");
+      await page.locator("#where").click();
+      await settle(page);
+      await shot(name("picker"));
     });
 
     test("dock collapsed", async ({ page, openApp, shot }) => {
