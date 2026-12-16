@@ -64,7 +64,7 @@ Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3
 | 1-4 Head count | `neighbors()` | | 2, plus pad gaps per test | Pixels, left to right |
 | 1-5 Count off | `broadcast()` | **comm range** (2) | 2 | Pixels, left to right |
 | 1-6 Dibs | `random()` available | time limit as a constraint | **3: random positions in a zone** | Field size only |
-| 1-7 Centre stage | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
+| 1-7 Centre stage (built, 1-8) | (none) | **broadcast size** (1 key, 3 bytes) | 3: drone count varies | A palette only |
 | On the beat (built, after 1-5) | (none; a tick counter as a clock) | | 2 | Frames, by pad column |
 | 1-8 Wake-up call | (none) | time limit 240 | **4a: boot times** | Frames, by pad column |
 | 1-9 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
@@ -113,7 +113,7 @@ Summary:
 | 1-4 | Head count | `neighbors()`: count the drones to your left and you know your place. | 2 | 30 min | 8 min |
 | 1-5 | Count off | `broadcast()`: when you can't see the whole line, pass the count along it. | 3 | 45 min | 12 min |
 | 1-6 | Dibs | Say where you are going before you go; the lowest id wins. | 3 | 60 min | 20 min |
-| 1-7 | Centre stage | One small number per message: pack it, or take turns on the wire. | 4 | 90 min | 25 min |
+| 1-7 | Centre stage (built, plays 8th) | One small number per message: pack it, or take turns on the wire. | 4 | 90 min | 25 min |
 | (after 1-5) | On the beat | Frames on a shared clock: everyone starts together, so a padded timer keeps the swarm in step. | 2 | 20 min | 5 min |
 | 1-8 | Wake-up call | Nobody moves on until everyone is ready, and "everyone" needs a protocol. | 4 | 90 min | 30 min |
 | 1-9 | The show must go on | Notice who has gone quiet, and close the gap. | 4 | 90 min | 30 min |
@@ -390,6 +390,14 @@ Summary:
 
 ### 1-7 Centre stage (new)
 
+- **Status (2026-12-16): built** as `src/levels/act1/centre_stage.json`, the 8th Act 1 level in the final numbering (`order: 8`, shown as 1-8, after Dibs), with starter, reference and six decoys. Still marked draft. Engine: per-test overrides (roadmap item 4) and the broadcast limits as comm options (`maxKeys: 1`, `maxValueBytes: 3`). What changed against the sketch below, all measured in the real engine:
+  - *Tests:* five, as planned: 9, 7, 12, 13 and 8 drones, each contiguous on the pad, centred on x 7 to 7.5 (13 drones: x 1..13), ids shuffled. Each test carries its own `droneCount`, `spawn` and `goal`; the plan (a 7-colour palette: pine, spruce, meadow, scree, granite, the snow line, snow) is the same in all of them. Only the 12- and 13-drone mountains reach the snow, which the briefing turns into a joke ("Snow is extra: a small van gets a small mountain").
+  - *Time limit:* 60 (the sketch gave none). The reference finishes at ticks 19, 17, 22, 23 and 18 (scores 228 tokens, 23 ticks, 13 drones, 179 energy), so at least 60% to spare. The other ways the last nudge names pass too: odd/even ticks for `l` and `r` at 35 ticks, and hearing the drone two cells away at 20.
+  - *No latching needed:* the sketch says the values must be latched because a drone could lose sight of a neighbour that has flown ahead. Measured, it can't: drone *k* from the left learns `l` on tick *k* + 1 and `r` on tick *N* - *k*, so neighbours set off one tick apart and are never more than one cell apart front to back, always inside range 2. A version that recomputes the ends every tick passed every test, so the reference recomputes (no `first` flag) and no hint claims otherwise.
+  - *Starter:* the left half only, with the approach in the comments (count off from both ends, then pack both into `(l + 1) * 16 + (r + 1)`, 0 for "not known yet"). It counts off from the left and then waits for an `r` that never comes: nothing moves, time limit on every test. Adding `r` under its own key, the obvious next step, ends the run with the new error naming the limit. Three nudges: the whole approach, the packing and unpacking code, nearly the code plus the two optimisations.
+  - *Decoys:* `crash-two-keys` (naive failure 1: "too many broadcast keys this tick: this level's radios carry 1 key per tick, and `l` was already sent, so `r` can't go too", every test, ticks 4-7); `crash-pair-in-one-key` (`[l, r]`: "broadcast value too large: `lr` is [null,null], 11 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999, or down to -99", every test at tick 1); `left-count-assumes-nine` (naive failure 2: passes Test 1 only, a lopsided mountain elsewhere); `any-left-neighbour` (any drone on that side, not the one beside it: at range 2 the drone two cells away answers first, wrong heights, time limit on every test); `pack-only-when-both-known` (no "not known yet" value, so nobody ever speaks: time limit on every test); `crash-count-off-code` (Count off's reference: this plan has no pixels, so `plan().length` is missing, every test at tick 1).
+  - *Wording:* the mountain is a picture laid flat on the field, its peak pointing away from the pad; drones fly *forward* from the pad (never "climb" or "height", per the horizontal-plane rule), and the place from the nearer end sets the distance and the colour.
+  - *UI:* the Brief's technical line reads "7 to 13 drones (it varies by test), comm range 2, radios carry 1 broadcast key per tick of at most 3 bytes each, time limit 60 ticks, ...". The live view's pad, ghost and Plan tab follow the shown test.
 - **Client:** Summit Outfitters, outdoor clothing.
 - **Briefing draft:** Summit's logo is a mountain, and they want it over the car park at their store opening: one peak, dead centre, lit from snow at the top to pine at the foot. Their budget covers "between seven and thirteen drones, depending on the van". It also covers radios that carry one small number per tick. One number. Not two.
 - **Lesson:** a message budget. Each drone needs two facts (how far it is from the left end and from the right end) and may send one small number. Pack both into it, or send them on alternate ticks.

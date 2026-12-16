@@ -30,7 +30,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "wake-up-call", "encore"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "centre-stage", "wake-up-call", "encore"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -166,6 +166,14 @@ describe("level registry", () => {
     expect(() => validateLevelFile({ ...fl, tests: [{ name: "Test 1", plan: [{ x: 1, y: 1 }] }] }, "x.json")).toThrow(/Test 1: planIndex "id" needs config\.plan to be an array with one entry per drone/);
   });
 
+  it("scores the biggest swarm when tests differ in size, and the Brief says the range", () => {
+    const l = levelById("centre-stage")!;
+    const counts = l.tests.map((t) => t.droneCount ?? l.config.droneCount);
+    expect(new Set(counts).size).toBeGreaterThan(1);
+    expect(verify(l, solutionFor(l)).scores!.drones).toBe(Math.max(...counts));
+    expect(limitsLine(l)).toMatch(new RegExp(`^${Math.min(...counts)} to ${Math.max(...counts)} drones \\(it varies by test\\), comm range 2, radios carry 1 broadcast key per tick of at most 3 bytes each, time limit \\d+ ticks`));
+  });
+
   it("the Brief's technical line gives the drone range when tests differ, and radio limits only when a level sets its own", () => {
     expect(limitsLine(levelById("count-off")!)).toBe("12 drones, comm range 2, time limit 150 ticks, 50,000 instructions per tick, 512 KiB memory, 5 tests.");
     const l = levelById("count-off")!;
@@ -195,6 +203,7 @@ describe("Act 1 on the JS runtime", () => {
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
       dibs: { codeSize: 224, ticks: 42, drones: 8, energy: 61 },
+      "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
     });
   });
@@ -341,6 +350,80 @@ describe("Act 1 on the JS runtime", () => {
     });
   });
 
+  describe("Centre stage", () => {
+    const l = levelById("centre-stage")!;
+    const decoy = (name: string) => read(`decoys/centre-stage/${name}.js`);
+    type Rgb = { r: number; g: number; b: number };
+    const palette = (l.config.plan as unknown as { palette: Rgb[] }).palette;
+    // The rule the briefing states: a drone flies forward one more than its place from the nearer end, and shows palette[place].
+    const mountain = (xs: number[]) =>
+      xs.map((x, i) => {
+        const h = Math.min(i, xs.length - 1 - i);
+        const c = palette[h]!;
+        return { x, y: h + 1, color: [c.r, c.g, c.b] };
+      });
+
+    it("varies the drone count per test, side by side on the pad, and each test's mountain follows the rule", () => {
+      expect(l.tests.map((t) => t.droneCount)).toEqual([9, 7, 12, 13, 8]);
+      expect(l.config.plan).toEqual({ palette }); // a palette only: no pixels, no count
+      expect(palette.length).toBe(7); // 13 drones: places 0 to 6
+      for (const t of l.tests) {
+        const run = applyTestCase(l.config, t).level;
+        const cells = placeSpawns(normalizeLevel(run), Xoshiro128ss.fromSeed(1));
+        const xs = cells.map((c) => c.x).sort((a, b) => a - b);
+        expect(cells.every((c) => c.y === 0), t.name).toBe(true);
+        expect(xs[xs.length - 1]! - xs[0]!, t.name).toBe(xs.length - 1); // contiguous
+        expect((xs[0]! + xs[xs.length - 1]!) / 2, `${t.name}: centred`).toBeGreaterThanOrEqual(7);
+        expect((xs[0]! + xs[xs.length - 1]!) / 2, `${t.name}: centred`).toBeLessThanOrEqual(7.5);
+        expect(cells.map((c) => c.x), `${t.name}: shuffled ids`).not.toEqual(xs);
+        expect(run.goal, t.name).toEqual({ predicate: { type: "picture", cells: mountain(xs) }, holdTicks: 10 });
+      }
+      // The level's own config is Test 1's.
+      expect(applyTestCase(l.config, l.tests[0]!).level).toEqual({ ...l.config, spawn: l.tests[0]!.spawn });
+    });
+
+    it("radios: range 2, one key per tick, 3 bytes per value", () => {
+      expect(l.config.comm).toEqual({ range: 2, latency: 1, maxKeys: 1, maxValueBytes: 3 });
+    });
+
+    it("the reference has at least 50% of the time limit to spare, and the other ways in the nudges pass too", () => {
+      const r = verify(l, solutionFor(l));
+      expect(r.tests.map((t) => t.ticks)).toEqual([19, 17, 22, 23, 18]);
+      for (const t of r.tests) expect(t.ticks * 2, t.name).toBeLessThanOrEqual(l.config.maxTicks);
+      // l on odd ticks, r on even ticks: one key each tick, fewer tokens, more ticks.
+      const alt = verify(l, ALTERNATE_TICKS);
+      expect(alt.passed).toBe(true);
+      expect(alt.scores!.ticks).toBe(35);
+      // Hearing the drone two cells away too: fewer ticks.
+      const fast = verify(l, TWO_CELLS);
+      expect(fast.passed).toBe(true);
+      expect(fast.scores!.ticks).toBe(20);
+    });
+
+    it("a second key, or an array, is refused by the radio, and the run ends naming the limit", () => {
+      const two = verify(l, decoy("crash-two-keys"));
+      for (const t of two.tests) {
+        expect(t.outcome?.kind, t.name).toBe("crash");
+        expect(t.reason, t.name).toMatch(/this level's radios carry 1 key per tick, and `l` was already sent, so `r` can't go too/);
+      }
+      const pair = verify(l, decoy("crash-pair-in-one-key"));
+      for (const t of pair.tests) {
+        expect(t.outcome).toMatchObject({ kind: "crash", tick: 1 });
+        expect(t.reason, t.name).toMatch(/broadcast value too large: `lr` is \[null,null\], 11 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999/);
+      }
+    });
+
+    it("assuming Test 1's count passes Test 1 only; the starter and the other naive answers never finish", () => {
+      expect(verify(l, decoy("left-count-assumes-nine")).tests.map((t) => t.passed)).toEqual([true, false, false, false, false]);
+      for (const src of [l.starterCode, decoy("any-left-neighbour"), decoy("pack-only-when-both-known")]) {
+        const r = verify(l, src);
+        expect(r.tests.map((t) => t.outcome?.kind)).toEqual(l.tests.map(() => "timeout"));
+      }
+      // The starter counts off from the left and waits for an r that never comes: nothing moves.
+      expect(verify(l, l.starterCode).tests.every((t) => t.moves === 0)).toBe(true);
+    });
+  });
+
   it("Encore: a heap in the staging area, comm-connected in every test, and Head count's rank crashes in every test", () => {
     const l = levelById("encore")!;
     expect(l.config.comm.range).toBe(3);
@@ -387,3 +470,72 @@ describe("Act 1 on the JS runtime", () => {
   });
 });
 
+/** Centre stage, the slower way the last nudge names: l on odd ticks, r on even ticks. */
+const ALTERNATE_TICKS = `// Centre stage, the other way: l on odd ticks, r on even ticks, one key each tick.
+const PALETTE = plan().palette;
+
+let t = 0;
+let first = true;
+let l = null;
+let r = null;
+
+function step() {
+  t += 1;
+  const { y } = pos();
+  let seenL = false;
+  let seenR = false;
+  for (const n of neighbors()) {
+    if (n.dx === -1) {
+      seenL = true;
+      if (l === null && "l" in n.data) l = n.data.l + 1;
+    }
+    if (n.dx === 1) {
+      seenR = true;
+      if (r === null && "r" in n.data) r = n.data.r + 1;
+    }
+  }
+  if (first) {
+    if (!seenL) l = 0;
+    if (!seenR) r = 0;
+    first = false;
+  }
+  if (t % 2 === 1 && l !== null) broadcast("l", l);
+  if (t % 2 === 0 && r !== null) broadcast("r", r);
+  if (l !== null && r !== null) {
+    const h = Math.min(l, r);
+    const c = PALETTE[h];
+    if (y <= h) {
+      move(0, 1);
+    } else {
+      light(c.r, c.g, c.b);
+    }
+  }
+}
+`;
+
+/** Centre stage, the faster way the last nudge names: also hear the drone two cells away. */
+const TWO_CELLS = `const PALETTE = plan().palette;
+let l = null;
+let r = null;
+function step() {
+  const { y } = pos();
+  let seenL = false;
+  let seenR = false;
+  for (const n of neighbors()) {
+    const w = n.data.v ?? 0;
+    if (n.dx < 0) { if (n.dx === -1) seenL = true; if (w >= 16 && l === null) l = Math.floor(w / 16) - 1 - n.dx; }
+    if (n.dx > 0) { if (n.dx === 1) seenR = true; if (w % 16 > 0 && r === null) r = w % 16 - 1 + n.dx; }
+  }
+  if (!seenL) l = 0;
+  if (!seenR) r = 0;
+  let v = 0;
+  if (l !== null) v += (l + 1) * 16;
+  if (r !== null) v += r + 1;
+  broadcast("v", v);
+  if (l !== null && r !== null) {
+    const h = Math.min(l, r);
+    const c = PALETTE[h];
+    if (y <= h) move(0, 1); else light(c.r, c.g, c.b);
+  }
+}
+`;
