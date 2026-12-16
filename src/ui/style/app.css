@@ -279,20 +279,22 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
 /* the dock: one panel, a tab strip, one tab's content (main.ts showTab) */
 #dock { flex: 0 0 min(var(--dock-h, clamp(240px, 40%, 440px)), calc(100% - 170px)); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 #dock.collapsed { flex-basis: auto; }
-.dock-tabs { display: flex; align-items: center; gap: 4px; padding: 5px 8px 5px 6px; flex: none; min-width: 0; }
-.dock-tab { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border: 1.5px solid transparent; background: transparent; font: 600 14px var(--font-display); color: var(--muted); white-space: nowrap; }
+/* Four tabs (Brief, Plan, Drone #12, Results ✕ 4/5) and the chevron fit a 400 px column: keep the padding tight. */
+.dock-tabs { display: flex; align-items: center; gap: 2px; padding: 5px 4px 5px 6px; flex: none; min-width: 0; }
+.dock-tab { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1.5px solid transparent; background: transparent; font: 600 14px var(--font-display); color: var(--muted); white-space: nowrap; }
 .dock-tab::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--dot, var(--accent)); box-shadow: 0 0 10px var(--dot, var(--accent)); flex: none; }
 .dock-tab:not([aria-selected="true"])::before { box-shadow: none; opacity: 0.7; }
 .dock-tab:hover:not(:disabled) { color: var(--text); background: var(--glass); border-color: transparent; }
 .dock-tab[aria-selected="true"] { background: var(--glass-hi); border-color: var(--line); color: var(--text); }
 #dock.collapsed .dock-tab[aria-selected="true"] { background: var(--glass); }
 .dock-tab[data-tab="level"] { --dot: var(--accent3); }
+.dock-tab[data-tab="plan"] { --dot: var(--accent); }
 .dock-tab[data-tab="inspector"] { --dot: var(--success); }
 .dock-tab[data-tab="results"] { --dot: var(--accent2); }
 .dock-tab .count { font: 500 11.5px var(--font-ui); color: var(--muted); }
 .dock-tab[aria-selected="true"] .count { color: var(--text); }
 .dock-tab .count:empty { display: none; }
-.dock-collapse { margin-left: auto; width: 28px; height: 28px; color: var(--muted); }
+.dock-collapse { margin-left: auto; width: 26px; height: 28px; color: var(--muted); }
 .chev { width: 8px; height: 8px; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 1px; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; }
 #dock.collapsed .dock-collapse .chev { transform: translateY(2px) rotate(-135deg); }
 .dock-collapse:hover:not(:disabled) { color: var(--text); }
@@ -360,19 +362,21 @@ legend { color: var(--muted); }
 .lp .lp-hist { color: var(--muted); font-style: italic; font-size: 12px; }
 .lp .lp-actions, .lp .sb-actions, .lp .sb-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .lp .sb-actions { padding: 2px 0 4px 8px; } .lp .sb-form { padding: 2px 0 4px 0; } .lp .sb-form input { flex: 1; min-width: 80px; }
-/* plan() data under the goal (.lp-plan, src/ui/planPanel.ts): a collapsible block, a compact mono table, hover linked to the field */
-.lp .lp-plan { margin: 0; border: 1.5px solid var(--line); border-radius: 14px; background: var(--glass); }
-.lp .lp-plan > summary { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; list-style: none; font: 600 12px var(--font-display); color: var(--accent3); }
-.lp .lp-plan > summary::-webkit-details-marker { display: none; }
-.lp .lp-plan > summary::after { content: ""; order: 10; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
-.lp .lp-plan[open] > summary::after { transform: translateY(-2px) rotate(45deg); }
+/* The Plan tab (.lp-plan, src/ui/planPanel.ts): plan() data as a block filling the tab, a compact mono table that
+   scrolls inside it, hover linked to the field. The Brief has a one-line pointer to it (.lp-plan-pointer). */
+#panel-plan:not([hidden]) { display: flex; flex-direction: column; }
+#panel-plan > .lp { flex: 1; min-height: 0; }
+.lp .lp-plan { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; border: 1.5px solid var(--line); border-radius: 14px; background: var(--glass); }
+.lp .lp-plan[hidden] { display: none; }
+.lp .lp-plan-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font: 600 12px var(--font-display); color: var(--accent3); }
+.lp .lp-brief .lp-plan-pointer { font-size: 13px; }
 .lp .lp-plan-title { font: 600 12px var(--font-display); letter-spacing: 1px; text-transform: uppercase; }
 .lp .lp-plan-count { font: 400 11.5px var(--font-ui); color: var(--muted); word-spacing: 2px; }
 .lp .lp-plan-head { display: flex; align-items: flex-start; gap: 8px; padding: 0 10px 4px; }
-.lp .lp-brief .lp-plan-intro { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.lp .lp-plan-intro { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .lp .lp-plan-intro code { color: var(--text); font-size: 11.5px; }
 .lp .lp-plan-copy { flex: none; color: var(--muted); }
-.lp .lp-plan-scroll { max-height: 232px; overflow: auto; overscroll-behavior: contain; margin: 0 4px 6px; border-radius: 8px; }
+.lp .lp-plan-scroll { flex: 1 1 auto; min-height: 60px; overflow: auto; overscroll-behavior: contain; margin: 0 4px 6px; border-radius: 8px; }
 .lp .lp-plan-table, .lp .lp-plan-kv { width: auto; min-width: 100%; font: 12px/1.35 var(--font-mono); font-variant-numeric: tabular-nums; }
 .lp .lp-plan-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 2px 6px; text-align: right; font: 500 11px var(--font-mono); color: var(--muted); }
 .lp .lp-plan-table td { padding: 1px 6px; text-align: right; color: var(--text); }

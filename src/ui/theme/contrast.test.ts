@@ -38,7 +38,7 @@ export function contrastTable(id: keyof typeof THEMES): { pair: string; ratio: n
     const keys = sName === "raised" ? (["text", "muted", "accent2", "accent3", "success", "warning"] as const) : (["text", "muted", "accent", "accent2", "accent3", "success", "danger", "warning"] as const);
     for (const k of keys) check(u[k], `ui.${k}`, s, sName);
   }
-  // The plan table in the Briefing (src/ui/planPanel.ts): a glass block (text at 7%) on the panel; hovered and
+  // The plan table in the Plan tab (src/ui/planPanel.ts): a glass block (text at 7%) on the panel; hovered and
   // linked rows add accent2 at 16%, and their muted index turns to text (app.css .lp-plan-table tr.hl).
   const hexA = (hex: string, a: number) => hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
   const planBlock = composite(page, u.panel, hexA(u.text, 0.07));

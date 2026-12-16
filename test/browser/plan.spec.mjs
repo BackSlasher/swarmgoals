@@ -1,4 +1,6 @@
-// The plan panel (Briefing > Plan, src/ui/planPanel.ts):
+// The dock's Plan tab (src/ui/planPanel.ts):
+// - the tab shows only where there is a plan(), is never brought forward by itself, and the Brief
+//   points to it with a link;
 // - First light and Crossing paths (with animals) show plan() as a table in the narrow right column;
 // - On the beat's nested plan renders as tables under their paths (indices from 0);
 // - hovering a row highlights its cell and drone on the field, in 3D and in 2D;
@@ -15,11 +17,9 @@ async function open(page, openApp, route, mode) {
   const now = await page.evaluate(() => window.swarm.renderer.mode);
   if (now !== mode) await page.locator("#viewToggle").click();
   await expect.poll(() => page.evaluate(() => window.swarm.renderer.mode)).toBe(mode);
-  // the Brief tab, as a player reading the briefing would have it
-  await page.getByRole("tab", { name: /Brief/ }).click();
-  await expect(page.locator("#panel-level")).toBeVisible();
-  const plan = page.locator('[data-role="plan"]');
-  await plan.scrollIntoViewIfNeeded();
+  await page.getByRole("tab", { name: "Plan" }).click();
+  await expect(page.locator("#panel-plan")).toBeVisible();
+  const plan = page.locator('#panel-plan [data-role="plan"]');
   await page.waitForTimeout(400);
   return plan;
 }
@@ -31,7 +31,6 @@ test.describe("plan panel", () => {
   test("First light: the plan as a table, with intro and swatches, no animals", async ({ page, openApp, shot }) => {
     const plan = await open(page, openApp, "first-light", "3d");
     await expect(plan).toBeVisible();
-    await expect(plan).toHaveAttribute("open", "");
     await expect(plan.locator(".lp-plan-intro")).toContainText("Every drone gets this same data from plan(); in this level plan()[id()] is your own row.");
     await expect(plan.locator("thead th")).toHaveText(["#", "x", "y", "r", "g", "b", ""]);
     const rows = plan.locator("tbody tr");
@@ -45,15 +44,17 @@ test.describe("plan panel", () => {
     const fits = await plan.locator(".lp-plan-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth);
     expect(fits).toBe(true);
     await shot("plan-panel-1-1", { locator: page.locator("#side") });
+    await shot("plantab-dock-first-light", { locator: page.locator("#dock") });
   });
 
-  test("Crossing paths: twelve rows with their mascots; long plans scroll inside the block", async ({ page, openApp, shot }) => {
+  test("Crossing paths: twelve rows with their mascots; long plans scroll inside the tab", async ({ page, openApp, shot }) => {
     const plan = await open(page, openApp, "crossing-paths", "3d");
     await expect(plan.locator("tbody tr")).toHaveCount(12);
     const bg = await plan.locator("tbody tr").nth(0).locator(".lp-plan-animal").evaluate((e) => getComputedStyle(e).backgroundImage);
     expect(bg).toMatch(/^url\("data:image\/png/);
     await expect(plan.locator("tbody tr").nth(0)).toHaveAttribute("title", "plan()[0]: drone 0's row");
     await shot("plan-panel-1-2", { locator: page.locator("#side") });
+    await shot("plantab-dock-crossing-paths", { locator: page.locator("#dock") });
   });
 
   test("On the beat: a nested plan renders under its paths; no animals or drones (rows aren't ids)", async ({ page, openApp, shot }) => {
@@ -127,17 +128,82 @@ test.describe("plan panel", () => {
     expect(clip.trimEnd().endsWith("]")).toBe(true);
   });
 
-  test("the section folds, stays folded across levels, and has no plan without plan data", async ({ page, openApp }) => {
-    const plan = await open(page, openApp, "first-light", "2d");
-    await plan.locator("summary").click();
-    await expect(plan).not.toHaveAttribute("open", "");
+  test("the tab shows only with a plan, is never brought forward by itself, and the Brief links to it", async ({ page, openApp, shot }) => {
+    await openApp("first-light");
+    await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
+    const planTab = page.getByRole("tab", { name: "Plan" });
+    const tabs = page.locator(".dock-tab:not([hidden])");
+    // First light: Brief, Plan, Drone, Results; the level opens on the Brief
+    await expect(tabs).toHaveText([/^Brief/, /^Plan/, /^Drone/, /^Results/]);
+    await expect.poll(() => page.evaluate(() => window.swarm.dockTab)).toBe("level");
+    // the Brief's pointer, where the plan used to be, opens the tab
+    const pointer = page.locator('#levelPanel [data-role="plan-pointer"]');
+    await expect(pointer).toHaveText("This level has a plan: see the Plan tab.");
+    await expect(page.locator('#levelPanel [data-role="plan"]')).toHaveCount(0);
+    await shot("plantab-brief-pointer", { locator: page.locator("#dock") });
+    await pointer.getByRole("link", { name: "see the Plan tab" }).click();
+    await expect.poll(() => page.evaluate(() => window.swarm.dockTab)).toBe("plan");
+    await expect(planTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#panel-plan")).toBeVisible();
+    await expect(page.locator("#panel-level")).toBeHidden();
+    expect(page.url()).toContain("#/first-light"); // the link does not touch the route
+    // still live: hovering a row highlights the field
+    await page.locator('#panel-plan [data-role="plan"] tbody tr').nth(2).hover();
+    await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toEqual({ cells: [{ x: 6, y: 8 }], drones: [2] });
+    // leaving the tab clears the highlight
+    await page.getByRole("tab", { name: /Brief/ }).click();
+    await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toBeNull();
+    // the arrow keys pass through it
+    await page.getByRole("tab", { name: /Brief/ }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(planTab).toBeFocused();
+    await expect(planTab).toHaveAttribute("aria-selected", "true");
+    // events bring Drone / Results forward, never Plan; a new level opens on the Brief
+    await page.evaluate(() => window.swarm.selectDrone(1));
+    await expect.poll(() => page.evaluate(() => window.swarm.dockTab)).toBe("inspector");
+    await planTab.click();
     await page.evaluate(() => window.swarm.navigate({ mode: "campaign", levelId: "crossing-paths", test: null }));
-    await expect(page.locator('[data-role="plan"]')).not.toHaveAttribute("open", "");
+    await expect.poll(() => page.evaluate(() => window.swarm.dockTab)).toBe("level");
+    // a sandbox scene without a plan: no tab, no stops on it for the arrow keys
+    await page.evaluate(() => window.swarm.navigate({ mode: "sandbox", premade: "gather-20" }));
+    await expect.poll(() => page.evaluate(() => window.swarm.ctx?.kind)).toBe("premade");
+    await expect(planTab).toBeHidden();
+    await expect(tabs).toHaveText([/^Drone/, /^Results/]);
+    await page.getByRole("tab", { name: /Drone/ }).click();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: /Results/ })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: /Drone/ })).toBeFocused();
+    // the Brief link from a level with a plan, after a reload: the app opens on the Brief, not the Plan
+    await page.evaluate(() => window.swarm.navigate({ mode: "campaign", levelId: "first-light", test: null }));
+    await planTab.click();
     await page.reload();
     await page.waitForFunction(() => !!window.swarm?.editor);
-    await expect(page.locator('[data-role="plan"]')).not.toHaveAttribute("open", "");
-    // the sandbox has no Briefing, so no plan
-    await page.evaluate(() => window.swarm.navigate({ mode: "sandbox", premade: null }));
-    await expect(page.locator('[data-role="plan"]')).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.swarm.dockTab)).toBe("level");
+    await expect(planTab).toBeVisible();
   });
+
+  for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+    test(`the four tabs fit on one line at ${size.width}x${size.height}, with a drone count and a results badge`, async ({ page, openApp, shot }) => {
+      await page.setViewportSize(size);
+      await openApp("first-light");
+      await page.waitForFunction(() => window.swarm.state.snap?.tick === 0);
+      if (size.width === 1280) expect(await page.locator("#side").evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(400);
+      // the widest labels: a two-digit drone count, a check's "failed" badge on a five-test level
+      await page.evaluate(() => {
+        document.querySelector("#inspectorHint").textContent = "#12";
+        const b = document.querySelector("#resultsBadge");
+        b.textContent = "✕ 4/5";
+        b.className = "badge bad";
+      });
+      const boxes = await page.locator(".dock-tabs > button:not([hidden])").evaluateAll((els) => els.map((e) => ({ top: Math.round(e.getBoundingClientRect().top), h: e.getBoundingClientRect().height, right: e.getBoundingClientRect().right })));
+      expect(boxes).toHaveLength(5); // four tabs and the collapse chevron
+      for (const b of boxes) expect(b.top, "every tab on one row").toBe(boxes[0].top);
+      for (const b of boxes.slice(0, 4)) expect(b.h, "no label wraps").toBeLessThan(34);
+      const strip = await page.locator(".dock-tabs").evaluate((e) => ({ right: e.getBoundingClientRect().right, over: e.scrollWidth > e.clientWidth }));
+      expect(strip.over).toBe(false);
+      expect(boxes[4].right).toBeLessThanOrEqual(strip.right);
+      await shot(`plantab-tabs-${size.width}x${size.height}`, { locator: page.locator(".dock-tabs") });
+    });
+  }
 });

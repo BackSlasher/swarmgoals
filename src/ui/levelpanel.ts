@@ -1,14 +1,12 @@
 // Level select and the Brief. Plain DOM, no framework. (Results, the test
-// chips and "Reset to starter code" live elsewhere: resultsPanel.ts, main.ts.)
+// chips, "Reset to starter code" and the Plan tab live elsewhere: resultsPanel.ts,
+// main.ts, planPanel.ts.)
 // main.ts owns the worker(s) and the editor; this panel only renders and calls back.
 // Styles: src/ui/style/app.css (.lp).
 
 import type { Scores } from "../engine/scoring";
 import type { Level } from "../levels/schema";
 import type { LevelProgress, ProgressMap } from "../levels/progress";
-import type { GoalPredicate } from "../engine/types";
-import { animalsOverride, showAnimals } from "./animals";
-import { PlanPanel, type PlanPanelHooks } from "./planPanel";
 import { referencePanel } from "./referencePanel";
 import { appStore, type JsonStore } from "../storage";
 
@@ -40,24 +38,13 @@ function withCode(text: string): (Node | string)[] {
 
 export interface LevelPanelHooks {
   onSelect(level: Level): void;
-  /** The Plan section (hover linking, open state, clipboard). */
-  plan: PlanPanelHooks;
-  /** Whether the Plan section starts open. */
-  planOpen?: boolean;
+  /** The Brief's "see the Plan tab" link was clicked. */
+  onOpenPlan(): void;
   /** Where revealed nudges are remembered (default: the app store). */
   store?: JsonStore;
   /** Whether a level's story ("The job") starts folded: after its first run. Default: open. */
   storyFolded?(levelId: string): boolean;
 }
-
-/** Whether a goal predicate assigns picture cells to drones (anywhere in a sequence). */
-function assignsCells(p: GoalPredicate | undefined): boolean {
-  if (!p) return false;
-  if (p.type === "picture") return p.cells.some((c) => c.drone !== undefined);
-  if (p.type === "sequence") return p.keyframes.some((k) => assignsCells(k.predicate));
-  return false;
-}
-
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -104,8 +91,6 @@ export class LevelPanel {
   private referenceOpen = false;
   private readonly briefEl = el("div", { className: "lp-brief" });
   private readonly nudges: NudgeStore;
-  /** The level's plan() data, under the goal. */
-  readonly plan: PlanPanel;
 
   constructor(
     private readonly listRoot: HTMLElement,
@@ -113,7 +98,6 @@ export class LevelPanel {
     private readonly levels: readonly Level[],
     private readonly hooks: LevelPanelHooks,
   ) {
-    this.plan = new PlanPanel(hooks.plan, hooks.planOpen ?? true);
     this.nudges = new NudgeStore(hooks.store);
     listRoot.classList.add("lp");
     root.classList.add("lp");
@@ -174,7 +158,7 @@ export class LevelPanel {
   private renderBriefing(): void {
     const l = this.active;
     if (!l) return this.briefEl.replaceChildren();
-    // Order: who the job is for, the goal, how to proceed, the plan, then the story (read once:
+    // Order: who the job is for, the goal, how to proceed, a pointer to the Plan tab, then the story (read once:
     // folded after the level's first run), notes and limits. The title is in the top bar.
     const client = el("div", { className: "lp-clientrow" }, el("span", { className: "lp-client" }, "Job for ", el("b", { textContent: l.client })));
     if (l.meta.draft) {
@@ -185,16 +169,11 @@ export class LevelPanel {
     }
     const parts: Node[] = [client, el("p", { className: "lp-goal" }, el("b", { textContent: "Goal" }), " ", l.goal)];
     if (l.nudges?.length) parts.push(this.nudgeBox(l));
-    if (l.config.plan !== undefined) parts.push(this.plan.el);
+    if (l.config.plan != null) parts.push(this.planPointer());
     const story = el("details", { className: "lp-story", open: !this.hooks.storyFolded?.(l.id) }, el("summary", {}, el("span", { className: "sub-head", textContent: "The job" })));
     story.dataset.role = "story";
     for (const para of l.briefing.split(/\n\s*\n/)) story.append(el("p", { textContent: para }));
     parts.push(story);
-    this.plan.show({
-      plan: l.config.plan,
-      idIndexed: l.planIndex === "id",
-      animals: showAnimals(assignsCells(l.config.goal?.predicate), animalsOverride()),
-    });
     if (l.hints?.length) parts.push(el("div", { className: "sub-head lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
     parts.push(
       el("div", {
@@ -204,6 +183,18 @@ export class LevelPanel {
     );
     parts.push(referencePanel(this.referenceOpen, (open) => (this.referenceOpen = open)));
     this.briefEl.replaceChildren(...parts);
+  }
+
+  /** One line where the plan used to be, so first-time players find the Plan tab. */
+  private planPointer(): HTMLElement {
+    const a = el("a", { href: "#", className: "lp-plan-link", textContent: "see the Plan tab" });
+    a.onclick = (e) => {
+      e.preventDefault();
+      this.hooks.onOpenPlan();
+    };
+    const p = el("p", { className: "lp-plan-pointer" }, "This level has a plan: ", a, ".");
+    p.dataset.role = "plan-pointer";
+    return p;
   }
 
   /** "How to proceed": the first nudge, and a button that reveals the next. */

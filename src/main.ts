@@ -3,8 +3,9 @@
 //
 // Layout (index.html): a slim top bar (where, status), the viewport (canvas,
 // toasts, the control bar overlaid along its bottom), and a resizable right
-// column with the editor on top and the tabbed dock under it (Brief, Drone,
-// Results), which brings the relevant tab forward by itself (showTab). The
+// column with the editor on top and the tabbed dock under it (Brief, Plan,
+// Drone, Results), which brings the relevant tab forward by itself (showTab;
+// never Plan, which only shows when the level has a plan()). The
 // level title in the top bar opens the level picker (with the mode switch).
 //
 // Sections: setup / state / worker / editor / context and routing / Submit /
@@ -23,6 +24,7 @@ import { describeLoadError, type ErrorGroup, errorsKey, groupErrors, groupOverri
 import { CodeEditor } from "./ui/editor";
 import { h, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel } from "./ui/levelpanel";
+import { PlanPanel, planSource } from "./ui/planPanel";
 import { ResultsPanel } from "./ui/resultsPanel";
 import { chipLabel, goalPill, goalProgress } from "./ui/resultsModel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
@@ -315,22 +317,24 @@ const levelPanel = new LevelPanel($("levelList"), $("levelPanel"), PUZZLES, {
     closePicker();
     navigate({ mode: "campaign", levelId: l.id, test: null });
   },
-  plan: {
-    onHover: (hl) => (renderer.highlight = hl),
-    onToggle: (open) => prefs.update({ collapsed: { ...prefs.get().collapsed, plan: !open } }),
-    copy: async (text) => {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  },
-  planOpen: !prefs.get().collapsed.plan,
+  onOpenPlan: () => showTab("plan"),
   storyFolded: (id) => prefs.get().storyFolded.includes(id),
 });
 levelPanel.setProgress(progress.all());
+
+/** The Plan tab: plan() as tables, hover linked to the field (hidden when the level has no plan). */
+const planPanel = new PlanPanel({
+  onHover: (hl) => (renderer.highlight = hl),
+  copy: async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+});
+$("planPanel").append(planPanel.el);
 
 const resultsPanel = new ResultsPanel($("results"), {
   onLoadTest: (i) => selectTest(i),
@@ -485,6 +489,7 @@ function setContext(next: Context, ti: number): void {
     lastResults = null;
     testIndex = ti;
     showContextCode();
+    planPanel.show(planSource(currentConfig(), next.kind === "level" && next.level.planIndex === "id"));
   } else testIndex = ti;
   renderMode();
   // A new level opens on its Brief; at start-up a collapsed dock stays collapsed.
@@ -703,6 +708,20 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
     renderTests();
   }
   levelPanel.setProgress(progress.all());
+
+/** The Plan tab: plan() as tables, hover linked to the field (hidden when the level has no plan). */
+const planPanel = new PlanPanel({
+  onHover: (hl) => (renderer.highlight = hl),
+  copy: async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+});
+$("planPanel").append(planPanel.el);
   renderWhere();
   // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
   if (job.level !== puzzle()) return;
@@ -975,7 +994,7 @@ function renderInspectorPanel(): void {
 // never takes keyboard focus and never scrolls the editor. Each tab keeps its
 // own scroll position.
 
-type Tab = "level" | "inspector" | "results";
+type Tab = "level" | "plan" | "inspector" | "results";
 const dockEl = $("dock");
 const dockCollapse = $<HTMLButtonElement>("dockCollapse");
 const tabButtons = [...dockEl.querySelectorAll<HTMLButtonElement>(".dock-tab")];
@@ -983,7 +1002,7 @@ const tabPanel = (t: Tab) => $(`panel-${t}`);
 const tabScroll: Partial<Record<Tab, number>> = {};
 let dockTab: Tab = "level";
 
-const tabAvailable = (t: Tab) => !(t === "level" && isSandbox());
+const tabAvailable = (t: Tab) => (t === "level" ? !isSandbox() : t === "plan" ? planPanel.hasPlan : true);
 /** The tab a fresh level (or sandbox) opens on. */
 const defaultTab = (): Tab => (isSandbox() ? "inspector" : "level");
 
@@ -1012,6 +1031,7 @@ function renderTabs(): void {
 function showTab(t: Tab, opts: { top?: boolean; expand?: boolean } = {}): void {
   if (!tabAvailable(t)) t = defaultTab();
   if (t !== dockTab) {
+    if (dockTab === "plan") planPanel.leaveRow(); // hidden rows get no mouseleave
     tabScroll[dockTab] = tabPanel(dockTab).scrollTop;
     dockTab = t;
   }
@@ -1144,9 +1164,9 @@ speedIn.oninput = () => {
   const update = () => {
     queued = false;
     const p = pending;
-    if (!levelPanel.plan.active && !renderer.highlight) return;
+    if (!planPanel.active && !renderer.highlight) return;
     const hover = p ? { drone: renderer.droneAt(p.x, p.y), cell: renderer.cellAt(p.x, p.y) } : null;
-    renderer.highlight = levelPanel.plan.hoverField(hover);
+    renderer.highlight = planPanel.hoverField(hover);
   };
   canvas.addEventListener("pointermove", (e) => {
     const r = canvas.getBoundingClientRect();
@@ -1277,6 +1297,7 @@ $("debugReport").onclick = () => void debugReport();
   load,
   navigate,
   levelPanel,
+  planPanel,
   sandboxes,
   toasts,
   puzzles: PUZZLES,

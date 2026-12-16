@@ -22,8 +22,11 @@ test("tabs: a level opens on the Brief; clicking a tab shows only that tab", asy
   await expect(page.locator("#panel-inspector")).toBeVisible();
   await expect(page.locator("#panel-level")).toBeHidden();
   await expect(page.locator("#inspector")).toContainText("No drone selected");
-  // the arrow keys move along the strip
+  // the arrow keys move along the strip (Brief, Plan, Drone, Results)
   await tab(page, /Drone/).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(tab(page, "Plan")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#panel-plan")).toBeVisible();
   await page.keyboard.press("ArrowLeft");
   await expect(tab(page, /Brief/)).toHaveAttribute("aria-selected", "true");
   await expect(tab(page, /Brief/)).toBeFocused();
@@ -165,7 +168,8 @@ test("Brief: the goal and the first hint come first; the story folds after the l
   await openLevel(page, openApp, "crossing-paths");
   const brief = page.locator("#levelPanel .lp-brief");
   const order = await brief.evaluate((b) => [...b.children].map((c) => c.dataset.role ?? c.className));
-  expect(order.slice(0, 5)).toEqual(["lp-clientrow", "lp-goal", "nudges", "plan", "story"]);
+  // the plan has its own tab: the Brief keeps a one-line pointer in its place
+  expect(order.slice(0, 5)).toEqual(["lp-clientrow", "lp-goal", "nudges", "plan-pointer", "story"]);
   await expect(page.locator(".lp-title")).toHaveCount(0); // the title is in the top bar
   await expect(brief.locator(".lp-draft")).toHaveText("DRAFT");
   const story = brief.locator('[data-role="story"]');

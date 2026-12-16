@@ -1,15 +1,17 @@
-// The "Plan" section of the Briefing panel: the level's plan() data (the show
-// file every drone reads), collapsible, with hover linking to the field and
-// "Copy as JS". The model and the JS text come from planView.ts; this file
-// only builds DOM. Styles: src/ui/style/app.css (.lp-plan).
+// The dock's Plan tab: the level's plan() data (the show file every drone
+// reads), with hover linking to the field and "Copy as JS". The model and the
+// JS text come from planView.ts; this file only builds DOM. main.ts mounts the
+// element in the Plan tab and hides the tab when there is no plan (hasPlan).
+// Styles: src/ui/style/app.css (.lp-plan).
 //
 // Hover linking: hovering a row reports its cell (records with x, y) and, in
 // plan()[id()] levels, its drone through onHover(); main.ts passes that to the
 // renderer's highlight. The other way, main.ts reports what is under the
 // pointer on the field to hoverField(), which marks the matching rows.
 
+import type { GoalPredicate, LevelConfig } from "../engine/types";
 import type { DroneValue } from "../engine/vm";
-import { ATLAS_COLS, ATLAS_ROWS, animalAtlas, animalIndex, animalOf } from "./animals";
+import { ATLAS_COLS, ATLAS_ROWS, animalAtlas, animalIndex, animalOf, animalsOverride, showAnimals } from "./animals";
 import { type FieldHover, formatScalar, highlightFor, type PlanNode, type PlanRow, planModel, planRows, planToJs, rowsForHover } from "./planView";
 
 export interface PlanSource {
@@ -23,10 +25,21 @@ export interface PlanSource {
 export interface PlanPanelHooks {
   /** A row is hovered (its cells and drones), or nothing is (null). */
   onHover(h: { cells: { x: number; y: number }[]; drones: number[] } | null): void;
-  /** The section was opened or closed by the player. */
-  onToggle(open: boolean): void;
   /** Copy text to the clipboard; resolves true on success. */
   copy(text: string): Promise<boolean>;
+}
+
+/** Whether a goal predicate assigns picture cells to drones (anywhere in a sequence). */
+function assignsCells(p: GoalPredicate | undefined): boolean {
+  if (!p) return false;
+  if (p.type === "picture") return p.cells.some((c) => c.drone !== undefined);
+  if (p.type === "sequence") return p.keyframes.some((k) => assignsCells(k.predicate));
+  return false;
+}
+
+/** What the Plan tab shows for a level's (or a sandbox scene's) config. */
+export function planSource(config: LevelConfig, idIndexed: boolean): PlanSource {
+  return { plan: config.plan, idIndexed, animals: showAnimals(assignsCells(config.goal?.predicate), animalsOverride()) };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -78,8 +91,8 @@ function inlineText(n: Extract<PlanNode, { kind: "scalar" | "values" }>): string
 }
 
 export class PlanPanel {
-  readonly el = el("details", "lp-plan");
-  private readonly summary = el("summary", "");
+  readonly el = el("div", "lp-plan");
+  private readonly bar = el("div", "lp-plan-bar");
   private readonly countEl = el("span", "lp-plan-count");
   private readonly intro = el("p", "lp-plan-intro");
   private readonly copyBtn = el("button", "small lp-plan-copy", "Copy as JS");
@@ -92,21 +105,13 @@ export class PlanPanel {
   private hoverRow: number | null = null;
   private shown: PlanSource | null = null;
 
-  constructor(
-    private readonly hooks: PlanPanelHooks,
-    open = true,
-  ) {
-    this.el.open = open;
+  constructor(private readonly hooks: PlanPanelHooks) {
     this.el.dataset.role = "plan";
-    this.summary.append(el("span", "lp-plan-title", "Plan"), this.countEl);
+    this.bar.append(el("span", "lp-plan-title", "Plan"), this.countEl);
     this.copyBtn.type = "button";
     this.copyBtn.title = "Copy the plan as a JavaScript literal";
     this.copyBtn.onclick = () => void this.copy();
-    this.el.append(this.summary, el("div", "lp-plan-head", this.intro, this.copyBtn), this.scroller);
-    this.el.addEventListener("toggle", () => {
-      if (!this.el.open) this.leaveRow();
-      this.hooks.onToggle(this.el.open);
-    });
+    this.el.append(this.bar, el("div", "lp-plan-head", this.intro, this.copyBtn), this.scroller);
     this.scroller.addEventListener("mouseover", (e) => {
       const tr = (e.target as HTMLElement).closest?.("tr[data-row]") as HTMLTableRowElement | null;
       const i = tr ? Number(tr.dataset.row) : null;
@@ -117,15 +122,21 @@ export class PlanPanel {
     this.scroller.addEventListener("mouseleave", () => this.leaveRow());
   }
 
-  private leaveRow(): void {
+  /** Drop the hovered row's highlight (the tab is being hidden: no mouseleave comes). */
+  leaveRow(): void {
     if (this.hoverRow === null) return;
     this.hoverRow = null;
     this.hooks.onHover(null);
   }
 
-  /** True when there is a plan and the section is open (hover linking from the field is live). */
+  /** True when there is a plan and it is on screen (hover linking from the field is live). */
   get active(): boolean {
-    return this.rows.length > 0 && this.el.open && this.el.isConnected && this.el.offsetParent !== null;
+    return this.rows.length > 0 && this.el.isConnected && this.el.offsetParent !== null;
+  }
+
+  /** Whether the shown level has plan data (else the Plan tab is hidden). */
+  get hasPlan(): boolean {
+    return !this.el.hidden && this.shown !== null;
   }
 
   /** Show a level's plan; the element is hidden when there is none. */

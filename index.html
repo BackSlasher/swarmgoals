@@ -109,11 +109,13 @@
         <section id="dock" class="panel">
           <div class="dock-tabs" role="tablist" aria-label="Panels">
             <button class="dock-tab" role="tab" id="tab-level" data-tab="level" aria-controls="panel-level">Brief</button>
+            <button class="dock-tab" role="tab" id="tab-plan" data-tab="plan" aria-controls="panel-plan" hidden>Plan</button>
             <button class="dock-tab" role="tab" id="tab-inspector" data-tab="inspector" aria-controls="panel-inspector">Drone<span class="count" id="inspectorHint"></span></button>
             <button class="dock-tab" role="tab" id="tab-results" data-tab="results" aria-controls="panel-results">Results<span class="badge" id="resultsBadge"></span></button>
             <button id="dockCollapse" class="icon dock-collapse" aria-expanded="true" title="Collapse the panel (more room for the code)" aria-label="Collapse the panel"><span class="chev"></span></button>
           </div>
           <section class="dock-panel" id="panel-level" data-panel="level" role="tabpanel" aria-labelledby="tab-level"><div id="levelPanel"></div></section>
+          <section class="dock-panel" id="panel-plan" data-panel="plan" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="planPanel" class="lp"></div></section>
           <section class="dock-panel" id="panel-inspector" data-panel="inspector" role="tabpanel" aria-labelledby="tab-inspector"><div id="inspector"></div></section>
           <section class="dock-panel" id="panel-results" data-panel="results" role="tabpanel" aria-labelledby="tab-results"><div id="results"></div></section>
         </section>

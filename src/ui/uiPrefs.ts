@@ -4,7 +4,8 @@
 // Older versions saved one collapsed flag per accordion panel
 // (collapsed.list / level / inspector). Those keys are still read and kept, but
 // nothing uses them any more: the dock has a single flag, collapsed.dock.
-// collapsed.plan (the Plan block in the Brief) is unchanged.
+// collapsed.plan (the Plan block once folded in the Brief) is read but unused:
+// the plan has its own tab now.
 
 import { appStore, type JsonStore } from "../storage";
 
@@ -14,7 +15,7 @@ export interface UiPrefs {
   sideWidth: number | null;
   /** Height of the dock under the editor in px, once the player has dragged it; null: the default. */
   dockHeight: number | null;
-  /** Collapsible id -> collapsed: "dock" (the tabbed panel under the editor), "plan". */
+  /** Collapsible id -> collapsed: "dock" (the tabbed panel under the editor); "plan" is no longer used. */
   collapsed: Record<string, boolean>;
   /** Last route hash in each mode, for the mode switch. */
   lastCampaign: string | null;
