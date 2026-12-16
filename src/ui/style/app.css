@@ -245,7 +245,7 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
 .seg button.active.passed { background: var(--success); border-color: var(--success); }
 .seg button.active.failed { background: var(--danger); border-color: var(--danger); }
 
-/* the editor bar's ⋯ menu (Reset to starter code) */
+/* the editor bar's ⋯ menu (Format code, Reset to starter code) */
 .menu-wrap { position: relative; flex: none; }
 .more { width: 28px; height: 28px; color: var(--muted); }
 .more svg { width: 16px; height: 16px; }
@@ -254,6 +254,7 @@ input[type="range"]:focus-visible { outline-offset: 5px; }
   border-radius: 16px; background: color-mix(in srgb, var(--surface) 97%, transparent); border: 1.5px solid var(--line); box-shadow: var(--glow-soft); }
 .menu [role="menuitem"] { text-align: left; border: none; background: transparent; border-radius: 10px; padding: 5px 10px; }
 .menu [role="menuitem"]:hover:not(:disabled), .menu [role="menuitem"]:focus-visible { background: var(--glass-hi); }
+.menu [role="menuitem"] kbd { float: right; margin-left: 16px; font: 11.5px var(--font-mono); color: var(--muted); line-height: inherit; }
 .menu-note { margin: 2px 6px 4px; font-size: 12.5px; color: var(--text); }
 .menu-acts { display: flex; gap: 6px; padding: 0 4px 2px; }
 .menu-acts [role="menuitem"] { border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 12px; }

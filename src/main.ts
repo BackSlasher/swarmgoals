@@ -405,6 +405,15 @@ function renderResultsLive(): void {
   });
 }
 
+/** Format code (the ⋯ menu, Shift+Alt+F). Code that doesn't parse is left alone, with a toast. */
+const FORMAT_SHORTCUT = "Shift+Alt+F";
+async function formatEditorCode(): Promise<void> {
+  const r = await editor.format();
+  if (r.ok) toasts.close("format");
+  else toasts.show({ id: "format", kind: "failure", title: r.message, timeoutMs: 6000 });
+  editor.focus();
+}
+
 /** Reset to starter code: in the editor bar's ⋯ menu, with a confirm step. */
 function resetToStarter(): void {
   const l = puzzle();
@@ -428,6 +437,17 @@ function resetToStarter(): void {
     return b;
   };
   const showItems = () => {
+    const format = item("Format code", () => {
+      close(true);
+      void formatEditorCode();
+    }, "menu-format");
+    format.append(h("kbd", { "aria-hidden": "true" }, FORMAT_SHORTCUT));
+    format.setAttribute("aria-keyshortcuts", FORMAT_SHORTCUT);
+    format.title = `Format the code: indentation, spacing, quotes and line breaks (${FORMAT_SHORTCUT})`;
+    if (!puzzle()) {
+      menu.replaceChildren(format);
+      return format;
+    }
     const reset = item("Reset to starter code…", () => {
       // confirm in place
       const yes = item("Reset code", () => {
@@ -438,8 +458,8 @@ function resetToStarter(): void {
       menu.replaceChildren(h("p", { class: "menu-note" }, "Replace your code with this level's starter code? Your changes are lost."), h("div", { class: "menu-acts" }, yes, item("Cancel", () => close(true))));
       yes.focus();
     }, "lp-reset");
-    menu.replaceChildren(reset);
-    return reset;
+    menu.replaceChildren(format, reset);
+    return format;
   };
   btn.onclick = () => {
     if (!menu.hidden) return close();
@@ -452,6 +472,11 @@ function resetToStarter(): void {
     if (e.key === "Escape") {
       e.stopPropagation();
       close(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      e.preventDefault();
     }
   };
   document.addEventListener("pointerdown", (e) => {
@@ -670,7 +695,6 @@ function renderTests(): void {
   const seg = wrap.querySelector<HTMLElement>(".seg")!;
   resultsPanel.setTests(l?.tests ?? null, testIndex);
   wrap.hidden = !l;
-  $("codeMenuWrap").hidden = !l;
   if (!l) return seg.replaceChildren();
   (wrap.querySelector(".tests-label") as HTMLElement).hidden = l.tests.length < 2;
   seg.replaceChildren(
@@ -1242,6 +1266,7 @@ window.addEventListener(
     else if (e.key === "F11") debug("stepInto");
     else if (e.key === "F9" && e.shiftKey) editor.openBreakpointMenuAtCursor();
     else if (e.key === "F9") editor.toggleBreakpointAtCursor();
+    else if (e.code === "KeyF" && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && (editor.view.hasFocus || !isTypingTarget(e.target))) void formatEditorCode();
     else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !isTypingTarget(e.target)) renderer.toggle();
     else if ((e.key === "Home" || e.key === "0") && renderer.mode === "3d" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) renderer.resetView();
     else handled = false;

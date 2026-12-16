@@ -4,13 +4,15 @@
 // load errors.
 
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { HighlightStyle, LanguageSupport, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { javascriptLanguage, localCompletionSource } from "@codemirror/lang-javascript";
 import { type Diagnostic, forceLinting, linter, lintGutter } from "@codemirror/lint";
-import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, MapMode, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip, MatchDecorator, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
+import { type FormatResult, formatCode, textChanges } from "./format";
 import { API_DOCS, type ApiDoc, apiNameAt, METHOD_DOCS, NAMESPACES } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
 import { type Breakpoint, breakpointDrone, breakpointLine, normalizeBreakpoints } from "../engine/breakpoints";
@@ -25,6 +27,10 @@ const breakpointEffect = StateEffect.define<{ pos: number; bp: { drone: number |
   map: (v, mapping) => ({ pos: mapping.mapPos(v.pos), bp: v.bp }),
 });
 const clearBreakpointsEffect = StateEffect.define<null>();
+/** Replace every breakpoint (Format code, and undoing or redoing it): at line starts. */
+const replaceBreakpointsEffect = StateEffect.define<readonly { pos: number; drone: number | null }[]>({
+  map: (v, mapping) => v.map((b) => ({ pos: mapping.mapPos(b.pos), drone: b.drone })),
+});
 
 /** How a breakpoint behaves, for its tooltip (the rule is in docs/jsvm.md, section 7). */
 const BREAKPOINT_HELP =
@@ -67,6 +73,7 @@ const breakpointState = StateField.define<RangeSet<BreakpointMarker>>({
     set = set.map(tr.changes);
     for (const e of tr.effects) {
       if (e.is(clearBreakpointsEffect)) set = RangeSet.empty;
+      else if (e.is(replaceBreakpointsEffect)) set = RangeSet.of(e.value.map((b) => markerFor(b.drone).range(b.pos)), true);
       else if (e.is(breakpointEffect)) {
         const { pos, bp } = e.value;
         set = set.update({ filter: (from) => from !== pos });
@@ -76,6 +83,18 @@ const breakpointState = StateField.define<RangeSet<BreakpointMarker>>({
     return set;
   },
 });
+
+/** Every breakpoint: its line start and drone. */
+function breakpointRanges(state: EditorState): { pos: number; drone: number | null }[] {
+  const out: { pos: number; drone: number | null }[] = [];
+  for (const iter = state.field(breakpointState).iter(); iter.value; iter.next()) out.push({ pos: iter.from, drone: iter.value.drone });
+  return out;
+}
+
+/** Undo and redo of a Format code put the breakpoints back exactly where they were. */
+const breakpointHistory = invertedEffects.of((tr) =>
+  tr.docChanged && tr.effects.some((e) => e.is(replaceBreakpointsEffect)) ? [replaceBreakpointsEffect.of(breakpointRanges(tr.startState))] : [],
+);
 
 /** The breakpoint on the line starting at `lineStart`: undefined if none, else its drone (null: every drone). */
 function breakpointAt(state: EditorState, lineStart: number): number | null | undefined {
@@ -222,6 +241,7 @@ function breakpointGutter(selectedDrone: () => number | null) {
   };
   return [
     breakpointState,
+    breakpointHistory,
     gutter({
       class: "cm-bp-gutter",
       markers: (v) => v.state.field(breakpointState),
@@ -609,6 +629,41 @@ export class CodeEditor {
     this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: code }, effects: [clearBreakpointsEffect.of(null), currentLineEffect.of(null), lastLineEffect.of(null)] });
     this.setErrors([], () => {});
     this.setBreakpoints(breakpoints);
+  }
+
+  /** Format the code in the starters' style (src/ui/format.ts): one transaction, so one undo
+   *  restores it. Breakpoints stay on their statements: each follows the first token of its line
+   *  (dropped if that token is gone, or if another breakpoint already has the line). The cursor
+   *  stays by its token. Code that doesn't parse is left alone: the result says on which line. */
+  async format(): Promise<FormatResult> {
+    const doc = this.view.state.doc;
+    const before = doc.toString();
+    const r = await formatCode(before);
+    if (!r.ok || r.code === before) return r;
+    if (this.view.state.doc !== doc) return { ok: false, line: null, message: "The code changed while formatting: try again." };
+    const state = this.view.state;
+    const changes = state.changes(textChanges(before, r.code));
+    const newDoc = changes.apply(doc);
+    const bps: { pos: number; drone: number | null }[] = [];
+    const taken = new Set<number>();
+    for (const b of breakpointRanges(state)) {
+      const line = doc.lineAt(b.pos);
+      const indent = /^\s*/.exec(line.text)![0].length;
+      const at = changes.mapPos(line.from + indent, 1, indent < line.length ? MapMode.TrackAfter : MapMode.TrackDel);
+      if (at === null) continue; // its first token is gone
+      const from = newDoc.lineAt(at).from;
+      if (taken.has(from)) continue; // lines joined: the first breakpoint keeps it
+      taken.add(from);
+      bps.push({ pos: from, drone: b.drone });
+    }
+    this.view.dispatch({
+      changes,
+      effects: replaceBreakpointsEffect.of(bps),
+      scrollIntoView: true,
+      userEvent: "format",
+      annotations: isolateHistory.of("full"),
+    });
+    return r;
   }
 
   /** By line: a line number (every drone) or `{ line, drone }` (that drone only). */
