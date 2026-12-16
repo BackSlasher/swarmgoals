@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LuaValue } from "../vm/types";
 import { formatValue } from "./inspectorView";
-import { compareFieldKeys, highlightFor, orderFields, planModel, planRows, planToLua, rowsForHover } from "./planView";
+import { compareFieldKeys, highlightFor, orderFields, planModel, planRows, planToJs, rowsForHover } from "./planView";
 
 describe("field order", () => {
   it("puts x, y, then r, g, b first, numeric keys next, then the rest alphabetically", () => {
@@ -11,10 +11,8 @@ describe("field order", () => {
     expect(orderFields([])).toEqual([]);
   });
 
-  it("the inspector shows tables in the same order", () => {
-    expect(formatValue({ b: 40, g: 70, r: 255, y: 3, x: 7, label: "sun" })).toBe('{x = 7, y = 3, r = 255, g = 70, b = 40, label = "sun"}');
-    // shallow-inspected sequences still read as lists
-    expect(formatValue({ "1": 5, "2": 6 })).toBe("{5, 6}");
+  it("the inspector shows objects in the same order", () => {
+    expect(formatValue({ b: 40, g: 70, r: 255, y: 3, x: 7, label: "sun" })).toBe('{x: 7, y: 3, r: 255, g: 70, b: 40, label: "sun"}');
   });
 });
 
@@ -38,15 +36,15 @@ describe("planModel: shapes", () => {
     expect(m.columns).toEqual(["x", "y", "r", "g", "b", "note"]);
     expect(m.colour).toBe(true);
     expect(m.rows.map((r) => [r.index, r.path, r.cell, r.colour, r.drone])).toEqual([
-      [1, "plan()[1]", { x: 2, y: 4 }, [255, 70, 40], 1],
-      [2, "plan()[2]", { x: 4, y: 6 }, [255, 140, 40], 2],
-      [3, "plan()[3]", { x: 6, y: 8 }, [255, 200, 60], 3],
+      [0, "plan()[0]", { x: 2, y: 4 }, [255, 70, 40], 0],
+      [1, "plan()[1]", { x: 4, y: 6 }, [255, 140, 40], 1],
+      [2, "plan()[2]", { x: 6, y: 8 }, [255, 200, 60], 2],
     ]);
     // without plan()[id()], rows are not drones
     expect(planRows(planModel(PICTURE)).every((r) => r.drone === null)).toBe(true);
   });
 
-  it("a map nests its tables under their Lua paths (On the beat's frames)", () => {
+  it("a map nests its arrays under their JS paths (On the beat's frames)", () => {
     const m = planModel({ hold: 10, frames: [PICTURE.slice(0, 2), PICTURE.slice(2)] }, { idIndexed: true })!;
     expect(m.kind).toBe("map");
     if (m.kind !== "map") return;
@@ -55,7 +53,7 @@ describe("planModel: shapes", () => {
       ["hold", "scalar"],
     ]);
     const rows = planRows(m);
-    expect(rows.map((r) => r.path)).toEqual(["plan().frames[1][1]", "plan().frames[1][2]", "plan().frames[2][1]"]);
+    expect(rows.map((r) => r.path)).toEqual(["plan().frames[0][0]", "plan().frames[0][1]", "plan().frames[1][0]"]);
     expect(rows.every((r) => r.drone === null)).toBe(true); // only the top-level table is indexed by id
   });
 
@@ -68,7 +66,7 @@ describe("planModel: shapes", () => {
     expect(planRows(m)[0]!.colour).toEqual([9, 8, 7]);
     const odd = m.entries[1]!.node;
     if (odd.kind !== "map") throw new Error("map expected");
-    expect(odd.entries[0]!.node).toEqual({ kind: "values", path: 'plan()["my key"]["end"]', values: [1, 2] });
+    expect(odd.entries[0]!.node).toEqual({ kind: "values", path: 'plan()["my key"].end', values: [1, 2] });
   });
 
   it("caps long plans (the rest is counted)", () => {
@@ -84,35 +82,36 @@ describe("hover linking", () => {
   const rows = planRows(planModel([...PICTURE, { x: 2, y: 4, r: 0, g: 0, b: 0 }], { idIndexed: true }));
 
   it("a drone finds its own row, a cell every record at that x, y", () => {
-    expect(rowsForHover(rows, { drone: 2, cell: null }).map((r) => r.index)).toEqual([2]);
-    expect(rowsForHover(rows, { drone: null, cell: { x: 2, y: 4 } }).map((r) => r.index)).toEqual([1, 4]);
-    expect(rowsForHover(rows, { drone: 3, cell: { x: 4, y: 6 } }).map((r) => r.index)).toEqual([2, 3]);
+    expect(rowsForHover(rows, { drone: 1, cell: null }).map((r) => r.index)).toEqual([1]);
+    expect(rowsForHover(rows, { drone: null, cell: { x: 2, y: 4 } }).map((r) => r.index)).toEqual([0, 3]);
+    expect(rowsForHover(rows, { drone: 2, cell: { x: 4, y: 6 } }).map((r) => r.index)).toEqual([1, 2]);
     expect(rowsForHover(rows, { drone: null, cell: { x: 0, y: 0 } })).toEqual([]);
     expect(rowsForHover(rows, null)).toEqual([]);
   });
 
   it("rows highlight their cells and drones", () => {
-    expect(highlightFor([rows[0]!, rows[3]!])).toEqual({ cells: [{ x: 2, y: 4 }], drones: [1, 4] });
+    expect(highlightFor([rows[0]!, rows[3]!])).toEqual({ cells: [{ x: 2, y: 4 }], drones: [0, 3] });
     expect(highlightFor([])).toBeNull();
   });
 });
 
-describe("planToLua", () => {
+describe("planToJs", () => {
   it("writes one record per line, fields in display order", () => {
-    expect(planToLua(PICTURE)).toBe(
+    expect(planToJs(PICTURE)).toBe(
       [
-        "{",
-        "  {x = 2, y = 4, r = 255, g = 70, b = 40},",
-        "  {x = 4, y = 6, r = 255, g = 140, b = 40},",
-        '  {x = 6, y = 8, r = 255, g = 200, b = 60, note = "top"},',
-        "}",
+        "[",
+        "  {x: 2, y: 4, r: 255, g: 70, b: 40},",
+        "  {x: 4, y: 6, r: 255, g: 140, b: 40},",
+        '  {x: 6, y: 8, r: 255, g: 200, b: 60, note: "top"},',
+        "]",
       ].join("\n"),
     );
   });
 
   it("keeps short values on one line and quotes keys that aren't names", () => {
-    expect(planToLua({ hold: 10, ["end"]: true, "a b": "x\"y\n", list: [1, 2.5, null] })).toBe('{["a b"] = "x\\"y\\n", ["end"] = true, hold = 10, list = {1, 2.5, nil}}');
-    expect(planToLua(7)).toBe("7");
-    expect(planToLua([])).toBe("{}");
+    expect(planToJs({ hold: 10, ["end"]: true, "a b": "x\"y\n", list: [1, 2.5, null] })).toBe('{"a b": "x\\"y\\n", end: true, hold: 10, list: [1, 2.5, null]}');
+    expect(planToJs(7)).toBe("7");
+    expect(planToJs([])).toBe("[]");
+    expect(planToJs({})).toBe("{}");
   });
 });

@@ -1,6 +1,6 @@
 // The "Plan" section of the Briefing panel: the level's plan() data (the show
 // file every drone reads), collapsible, with hover linking to the field and
-// "Copy as Lua". The model and the Lua text come from planView.ts; this file
+// "Copy as JS". The model and the JS text come from planView.ts; this file
 // only builds DOM. Styles: src/ui/style/app.css (.lp-plan).
 //
 // Hover linking: hovering a row reports its cell (records with x, y) and, in
@@ -10,7 +10,7 @@
 
 import type { LuaValue } from "../vm/types";
 import { ATLAS_COLS, ATLAS_ROWS, animalAtlas, animalIndex, animalOf } from "./animals";
-import { type FieldHover, formatScalar, highlightFor, type PlanNode, type PlanRow, planModel, planRows, planToLua, rowsForHover } from "./planView";
+import { type FieldHover, formatScalar, highlightFor, type PlanNode, type PlanRow, planModel, planRows, planToJs, rowsForHover } from "./planView";
 
 export interface PlanSource {
   plan: LuaValue | undefined;
@@ -70,11 +70,11 @@ function animalIcon(id: number): HTMLElement {
 function cellText(v: LuaValue | undefined): string {
   if (v === undefined) return "";
   if (v === null || typeof v !== "object") return formatScalar(v);
-  return Array.isArray(v) ? `{${v.map((x) => cellText(x)).join(", ")}}` : "{…}";
+  return Array.isArray(v) ? `[${v.map((x) => cellText(x)).join(", ")}]` : "{…}";
 }
 
 function inlineText(n: Extract<PlanNode, { kind: "scalar" | "values" }>): string {
-  return n.kind === "scalar" ? formatScalar(n.value) : `{${n.values.map(formatScalar).join(", ")}}`;
+  return n.kind === "scalar" ? formatScalar(n.value) : `[${n.values.map(formatScalar).join(", ")}]`;
 }
 
 export class PlanPanel {
@@ -82,7 +82,7 @@ export class PlanPanel {
   private readonly summary = el("summary", "");
   private readonly countEl = el("span", "lp-plan-count");
   private readonly intro = el("p", "lp-plan-intro");
-  private readonly copyBtn = el("button", "small lp-plan-copy", "Copy as Lua");
+  private readonly copyBtn = el("button", "small lp-plan-copy", "Copy as JS");
   private readonly scroller = el("div", "lp-plan-scroll");
   private rows: PlanRow[] = [];
   private rowIndex = new Map<PlanRow, number>();
@@ -100,7 +100,7 @@ export class PlanPanel {
     this.el.dataset.role = "plan";
     this.summary.append(el("span", "lp-plan-title", "Plan"), this.countEl);
     this.copyBtn.type = "button";
-    this.copyBtn.title = "Copy the plan as a Lua table literal";
+    this.copyBtn.title = "Copy the plan as a JavaScript literal";
     this.copyBtn.onclick = () => void this.copy();
     this.el.append(this.summary, el("div", "lp-plan-head", this.intro, this.copyBtn), this.scroller);
     this.el.addEventListener("toggle", () => {
@@ -173,9 +173,9 @@ export class PlanPanel {
 
   private async copy(): Promise<void> {
     if (this.plan === undefined) return;
-    const ok = await this.hooks.copy(planToLua(this.plan));
+    const ok = await this.hooks.copy(planToJs(this.plan));
     this.copyBtn.textContent = ok ? "Copied ✓" : "Copy failed";
-    setTimeout(() => (this.copyBtn.textContent = "Copy as Lua"), 1600);
+    setTimeout(() => (this.copyBtn.textContent = "Copy as JS"), 1600);
   }
 
   private node(n: PlanNode, src: PlanSource, top: boolean): Node {
@@ -186,7 +186,7 @@ export class PlanPanel {
       case "records":
         return this.table(n, src.animals && src.idIndexed && top);
       case "map": {
-        // scalar entries as key-value rows; nested tables under their Lua path
+        // scalar entries as key-value rows; nested arrays and objects under their JS path
         const out = el("div", "lp-plan-map");
         let kv: HTMLTableElement | null = null;
         for (const e of n.entries) {
@@ -198,7 +198,7 @@ export class PlanPanel {
           kv = null;
           out.append(el("div", "lp-plan-sub", el("div", "lp-plan-key", code(e.node.path)), this.node(e.node, src, false)));
         }
-        if (n.truncated) out.append(el("div", "lp-plan-more", `… ${n.truncated} more (Copy as Lua has everything)`));
+        if (n.truncated) out.append(el("div", "lp-plan-more", `… ${n.truncated} more (Copy as JS has everything)`));
         return out;
       }
     }
@@ -247,6 +247,6 @@ export class PlanPanel {
     }
     const t = el("table", "lp-plan-table", el("thead", "", head), body);
     if (!n.truncated) return t;
-    return el("div", "", t, el("div", "lp-plan-more", `… ${n.truncated} more rows (Copy as Lua has everything)`));
+    return el("div", "", t, el("div", "lp-plan-more", `… ${n.truncated} more rows (Copy as JS has everything)`));
   }
 }

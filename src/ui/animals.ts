@@ -1,6 +1,6 @@
 // Toy animal mascots: every drone id has a fixed animal, purely cosmetic
-// (docs/levels-plan.md, designer review). Drone 1 is the duck, 2 the frog,
-// 3 the cat, and so on, cycling through ANIMALS. They appear only in levels
+// (docs/levels-plan.md, designer review). Drone 0 is the duck, 1 the frog,
+// 2 the cat, and so on, cycling through ANIMALS. They appear only in levels
 // whose picture goal assigns cells to drones: there the renderers show each
 // cell's animal on its tile, so a drone on the wrong cell is visible at a
 // glance. Elsewhere they would be decoration that looks like it matters.
@@ -30,17 +30,17 @@ export const ANIMALS: readonly Animal[] = [
   { name: "lion", color: "#f4b73a" },
 ];
 
-/** Index into ANIMALS of drone `id` (ids start at 1). */
+/** Index into ANIMALS of drone `id` (ids start at 0: drone 0 is the duck). */
 export function animalIndex(id: number): number {
   const n = ANIMALS.length;
-  return ((((Math.trunc(id) - 1) % n) + n) % n);
+  return ((Math.trunc(id) % n) + n) % n;
 }
 
 export function animalOf(id: number): Animal {
   return ANIMALS[animalIndex(id)]!;
 }
 
-/** "the duck (drone 1)" */
+/** "the duck (drone 0)" */
 export function mascotLabel(id: number): string {
   return `the ${animalOf(id).name} (drone ${id})`;
 }

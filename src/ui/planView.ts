@@ -1,14 +1,15 @@
 // The level's plan() data as the Briefing panel shows it (pure, no DOM; the
 // DOM is in planPanel.ts). plan() is read-only level data, the same for every
 // drone: in Act 1 usually an array of {x, y, r, g, b} records, but its shape
-// varies by level, so any Lua value is handled:
+// varies by level, so any value is handled:
 // - an array of records becomes a table: index, then the fields in FIELD_ORDER;
 // - any other array or map becomes key-value rows, nesting tables under their key;
 // - a scalar is shown as it is.
-// Also: the field order (shared with the inspector) and "Copy as Lua", a
-// readable Lua table literal of the plan.
+// Also: the field order (shared with the inspector) and "Copy as JS", a
+// readable JavaScript literal of the plan. Rows and ids start at 0, so
+// plan()[id()] is a drone's own row.
 
-import { LUA_KEYWORDS, luaNumber, luaString, PLAN_MAX_DEPTH } from "../engine/plan";
+import { PLAN_MAX_DEPTH } from "../engine/plan";
 import type { Cell } from "../engine/types";
 import type { LuaValue } from "../vm/types";
 
@@ -36,9 +37,9 @@ export type PlanScalar = string | number | boolean | null;
 type Rgb = readonly [number, number, number];
 
 export interface PlanRow {
-  /** 1-based position in its array: plan()[index] for the top-level table. */
+  /** 0-based position in its array: plan()[index] for the top-level table. */
   index: number;
-  /** Lua path of the row, e.g. "plan()[3]" or "plan().frames[2][5]". */
+  /** JS path of the row, e.g. "plan()[3]" or "plan().frames[2][5]". */
   path: string;
   values: { readonly [key: string]: LuaValue };
   /** The cell it names (numeric x and y), if any. */
@@ -70,7 +71,7 @@ export const PLAN_MAX_ROWS = 600;
 const isScalar = (v: LuaValue | undefined): v is PlanScalar => v === null || typeof v !== "object";
 const isRecord = (v: LuaValue | undefined): v is { [k: string]: LuaValue } => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const keyPath = (path: string, key: string) => (IDENT.test(key) && !LUA_KEYWORDS.has(key) ? `${path}.${key}` : `${path}[${luaString(key)}]`);
+const keyPath = (path: string, key: string) => (IDENT.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`);
 
 function cellOf(v: { readonly [k: string]: LuaValue }): Cell | null {
   const { x, y } = v;
@@ -99,11 +100,11 @@ export function planModel(plan: LuaValue | undefined, opts: PlanModelOptions = {
         const shown = v.slice(0, Math.max(0, budget));
         budget -= shown.length;
         const top = depth === 0 && !!opts.idIndexed;
-        const rows = shown.map((r, i): PlanRow => ({ index: i + 1, path: `${path}[${i + 1}]`, values: r, cell: cellOf(r), colour: colourOf(r), drone: top ? i + 1 : null }));
+        const rows = shown.map((r, i): PlanRow => ({ index: i, path: `${path}[${i}]`, values: r, cell: cellOf(r), colour: colourOf(r), drone: top ? i : null }));
         return { kind: "records", path, columns: orderFields(cols), rows, colour: rows.some((r) => r.colour !== null), truncated: v.length - shown.length };
       }
       if (v.every(isScalar)) return { kind: "values", path, values: v };
-      return mapNode(v.map((x, i) => [String(i + 1), x, `${path}[${i + 1}]`] as const), path, depth);
+      return mapNode(v.map((x, i) => [String(i), x, `${path}[${i}]`] as const), path, depth);
     }
     return mapNode(orderFields(Object.keys(v)).map((k) => [k, v[k]!, keyPath(path, k)] as const), path, depth);
   };
@@ -148,48 +149,47 @@ export function highlightFor(rows: readonly PlanRow[]): { cells: Cell[]; drones:
   return cells.size || drones.size ? { cells: [...cells.values()], drones: [...drones] } : null;
 }
 
-/** A scalar as a short Lua-ish cell text. */
+/** A scalar as a short JS cell text. */
 export function formatScalar(v: PlanScalar): string {
-  if (v === null) return "nil";
-  if (typeof v === "string") return luaString(v);
+  if (v === null) return "null";
+  if (typeof v === "string") return JSON.stringify(v);
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(6)));
   return String(v);
 }
 
-// ---------------------------------------------------------------- Copy as Lua
+// ---------------------------------------------------------------- Copy as JS
 
-/** Lua for one value on one line (keys in field order). Same data as engine/plan.ts's toLuaLiteral. */
-function inlineLua(v: LuaValue, depth: number): string {
-  if (v === null) return "nil";
-  if (v === true || v === false) return String(v);
-  if (typeof v === "number") return luaNumber(v);
-  if (typeof v === "string") return luaString(v);
+/** JS for one value on one line (keys in field order). */
+function inlineJs(v: LuaValue, depth: number): string {
+  if (v === null) return "null";
+  if (v === true || v === false || typeof v === "number") return String(v);
+  if (typeof v === "string") return JSON.stringify(v);
   if (depth > PLAN_MAX_DEPTH) throw new Error(`plan data nested deeper than ${PLAN_MAX_DEPTH}`);
-  if (Array.isArray(v)) return v.length ? `{${v.map((x) => inlineLua(x, depth + 1)).join(", ")}}` : "{}";
+  if (Array.isArray(v)) return `[${v.map((x) => inlineJs(x, depth + 1)).join(", ")}]`;
   const keys = orderFields(Object.keys(v));
-  return keys.length ? `{${keys.map((k) => `${luaKey(k)} = ${inlineLua(v[k]!, depth + 1)}`).join(", ")}}` : "{}";
+  return keys.length ? `{${keys.map((k) => `${jsKey(k)}: ${inlineJs(v[k]!, depth + 1)}`).join(", ")}}` : "{}";
 }
 
-function luaKey(k: string): string {
-  return IDENT.test(k) && !LUA_KEYWORDS.has(k) ? k : `[${luaString(k)}]`;
+function jsKey(k: string): string {
+  return IDENT.test(k) || /^(0|[1-9]\d*)$/.test(k) ? k : JSON.stringify(k);
 }
 
 const WIDTH = 88;
 
-function prettyLua(v: LuaValue, indent: string, depth: number): string {
-  const flat = inlineLua(v, depth);
+function prettyJs(v: LuaValue, indent: string, depth: number): string {
+  const flat = inlineJs(v, depth);
   if (v === null || typeof v !== "object" || indent.length + flat.length <= WIDTH) return flat;
   const inner = indent + "  ";
-  const items = Array.isArray(v) ? v.map((x) => prettyLua(x, inner, depth + 1)) : orderFields(Object.keys(v)).map((k) => `${luaKey(k)} = ${prettyLua(v[k]!, inner, depth + 1)}`);
-  return `{\n${items.map((s) => inner + s).join(",\n")},\n${indent}}`;
+  const items = Array.isArray(v) ? v.map((x) => prettyJs(x, inner, depth + 1)) : orderFields(Object.keys(v)).map((k) => `${jsKey(k)}: ${prettyJs(v[k]!, inner, depth + 1)}`);
+  const [open, close] = Array.isArray(v) ? ["[", "]"] : ["{", "}"];
+  return `${open}\n${items.map((s) => inner + s).join(",\n")},\n${indent}${close}`;
 }
 
 /**
- * The plan as a readable Lua table literal: `{...}` with one record per line,
- * fields in display order. Arrays are 1-based sequences and map keys are
- * strings, exactly as plan() builds them, so `return <this>` loads as a table
- * equal to plan().
+ * The plan as a readable JavaScript literal: `[...]` with one record per line,
+ * fields in display order. Arrays start at 0 and keys are as plan() has them,
+ * so the literal equals plan().
  */
-export function planToLua(plan: LuaValue): string {
-  return prettyLua(plan, "", 0);
+export function planToJs(plan: LuaValue): string {
+  return prettyJs(plan, "", 0);
 }

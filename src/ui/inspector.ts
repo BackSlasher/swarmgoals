@@ -10,9 +10,9 @@ export function formatInspect(d: DroneInspect | null): string {
   lines.push(`status: ${d.status || "-"}`);
   lines.push(`led:    rgb(${d.led.join(", ")})`);
   lines.push(`intent: ${d.intent.dx || d.intent.dy ? `move(${d.intent.dx}, ${d.intent.dy})` : "stay"}  vm: ${d.vmState}`);
-  lines.push(`instructions last tick: ${d.instructionsLastTick}  memory: ${d.memoryUsed} B`);
+  lines.push(`instructions last tick: ${d.instructionsLastTick}  memory held: ~${d.memoryUsed} B`);
   if (d.lastError) lines.push(`last error (tick ${d.lastError.tick}, ${d.lastError.kind}${d.lastError.line !== null ? `, line ${d.lastError.line}` : ""}):\n  ${d.lastError.message}`);
-  lines.push("", "globals:");
+  lines.push("", "top-level variables:");
   const g = Object.keys(d.globals).sort();
   if (g.length === 0) lines.push("  (none)");
   for (const k of g) lines.push(`  ${k} = ${JSON.stringify(d.globals[k])}`);
