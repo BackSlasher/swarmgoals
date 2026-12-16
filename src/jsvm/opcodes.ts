@@ -1,7 +1,10 @@
 // Bytecode for the drone JS subset. A stack machine: operands are inline
 // Int32 words after the opcode. Every opcode except LINE costs one instruction
-// against the drone's per-tick budget (see docs/jsvm-spike.md, "cost model").
-// Plain numeric constants (not an enum) so the interpreter's switch compares literals.
+// against the drone's per-tick budget, plus per-element work where noted (see
+// docs/jsvm.md, "Cost model"). The set is frozen: changing it changes
+// instruction counts, which level budgets are tuned against (costs.test.ts
+// pins them). Plain numeric constants (not an enum) so the interpreter's
+// switch compares literals.
 
 export const NOP = 0;
 export const CONST = 1; // k: push consts[k]
@@ -87,8 +90,23 @@ export const MULI = 79; // n
 export const MODI = 80; // n
 export const ADDL = 81; // s: slot = slot + pop()   (local += expr, statement)
 export const FOROFL = 82; // s t d: FOROF that stores the element straight into local slot d
+// language features added after the spike
+export const POW = 83; // a b -> a ** b (mathx.pow: correctly rounded)
+export const IN = 84; // key obj -> key in obj
+export const JNIL = 85; // t d: optional chaining: if top is null/undefined, drop d more values, leave undefined, jump to t
+export const APPEND = 86; // arr v -> arr   (array literal element after a spread)
+export const SPREADA = 87; // arr iterable -> arr   ([...xs]; +1 per element)
+export const OBJSPREAD = 88; // obj src -> obj   ({...o}; +1 per key)
+export const OBJSET = 89; // k: obj v -> obj   (object literal key after a spread)
+export const CALLV = 90; // callee argsArray -> result   (f(...xs); +1 per argument)
+export const CALLMV = 91; // k: obj argsArray -> result   (o.m(...xs); +1 per argument)
+export const TOARR = 92; // v -> array   (array destructuring source: arrays pass, strings split into code points)
+export const OBJCHK = 93; // v -> v   (object destructuring source: null/undefined throw)
+export const RESTA = 94; // n: arr -> arr.slice(n)   (+1 per element)
+export const RESTO = 95; // k: obj -> copy without keys consts[k]   (+1 per key)
+export const JNUNDEF = 96; // t: if top !== undefined jump to t (keep) else pop   (default values)
 
-export const OP_NAMES: readonly string[] = ["NOP", "CONST", "UNDEF", "NULL", "TRUE", "FALSE", "INT", "POP", "DUP", "DUP2", "LOAD", "STORE", "SET", "LOADB", "STOREB", "SETB", "NEWBOX", "WRAPBOX", "COPYBOX", "LOADU", "STOREU", "SETU", "LOADG", "STOREG", "SETG", "DEFG", "UNDEFREF", "LOADBI", "GETP", "GETLP", "GETE", "SETP", "SETE", "ADD", "SUB", "MUL", "DIV", "MOD", "LT", "LE", "GT", "GE", "SEQ", "SNE", "NEG", "POS", "NOT", "TYPEOF", "INC", "DEC", "INCL", "JMP", "JF", "JT", "JFK", "JTK", "JNNK", "CALL", "CALLM", "CALLN", "RET", "RETU", "ARR", "OBJ", "CLOSURE", "FOROF_INIT", "FOROF", "TEMPLATE", "LINE", "UNPACK", "UNPACKO", "JLT", "JLE", "JGT", "JGE", "JSEQ", "JSNE", "ADDI", "SUBI", "MULI", "MODI", "ADDL", "FOROFL"];
+export const OP_NAMES: readonly string[] = ["NOP", "CONST", "UNDEF", "NULL", "TRUE", "FALSE", "INT", "POP", "DUP", "DUP2", "LOAD", "STORE", "SET", "LOADB", "STOREB", "SETB", "NEWBOX", "WRAPBOX", "COPYBOX", "LOADU", "STOREU", "SETU", "LOADG", "STOREG", "SETG", "DEFG", "UNDEFREF", "LOADBI", "GETP", "GETLP", "GETE", "SETP", "SETE", "ADD", "SUB", "MUL", "DIV", "MOD", "LT", "LE", "GT", "GE", "SEQ", "SNE", "NEG", "POS", "NOT", "TYPEOF", "INC", "DEC", "INCL", "JMP", "JF", "JT", "JFK", "JTK", "JNNK", "CALL", "CALLM", "CALLN", "RET", "RETU", "ARR", "OBJ", "CLOSURE", "FOROF_INIT", "FOROF", "TEMPLATE", "LINE", "UNPACK", "UNPACKO", "JLT", "JLE", "JGT", "JGE", "JSEQ", "JSNE", "ADDI", "SUBI", "MULI", "MODI", "ADDL", "FOROFL", "POW", "IN", "JNIL", "APPEND", "SPREADA", "OBJSPREAD", "OBJSET", "CALLV", "CALLMV", "TOARR", "OBJCHK", "RESTA", "RESTO", "JNUNDEF"];
 
 export const OP_SIZE: Record<number, number> = {};
 const sizes: [number, number][] = [
@@ -98,6 +116,7 @@ const sizes: [number, number][] = [
   [INCL, 3], [JMP, 2], [JF, 2], [JT, 2], [JFK, 2], [JTK, 2], [JNNK, 2], [CALL, 2], [CALLM, 3],
   [CALLN, 3], [ARR, 2], [OBJ, 3], [CLOSURE, 2], [FOROF, 3], [TEMPLATE, 2], [LINE, 2], [UNPACK, 2], [UNPACKO, 3],
   [JLT, 2], [JLE, 2], [JGT, 2], [JGE, 2], [JSEQ, 2], [JSNE, 2], [ADDI, 2], [SUBI, 2], [MULI, 2], [MODI, 2], [ADDL, 2], [FOROFL, 4],
+  [JNIL, 3], [OBJSET, 2], [CALLMV, 2], [RESTA, 2], [RESTO, 2], [JNUNDEF, 2],
 ];
 for (const [op, n] of sizes) OP_SIZE[op] = n;
 export const opSize = (op: number): number => OP_SIZE[op] ?? 1;

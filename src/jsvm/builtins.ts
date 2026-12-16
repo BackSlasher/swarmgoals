@@ -1,18 +1,30 @@
 // The builtins a drone script can call: the drone API, the deterministic part
-// of Math, and a few helpers. The compiler resolves them by name to an id
-// (CALLN id argc), so a call costs one instruction plus any per-element work
-// (see `cost` in the natives below).
+// of Math, and a small standard library (Object, Array, Number, String, JSON,
+// and methods on arrays, strings, numbers). The compiler resolves global and
+// namespace functions by name to an id (CALLN id argc); methods are looked up
+// by name at the call (CALLM). A call costs one instruction plus its per-element
+// work (`charge`), and anything it creates is charged to the memory cap
+// (`alloc`) before it is created. See docs/jsvm.md, "Cost model".
+//
+// Every argument handed to a host builtin is converted to a primitive by our
+// own conversions first (values.ts), so no host code ever runs a conversion on
+// a script object.
+
+import { hypot, pow } from "./mathx";
+import { arrayIndex, describeType, Fn, joinArray, MAX_NESTING, newObject, show, toNum, toStr, type ErrKind } from "./values";
 
 /** What natives need from the VM. */
 export interface NativeCtx {
-  /** Value stack; arguments are s[base .. base + argc). */
+  /** Value stack; arguments are s[base .. base + argc). For methods, the receiver is s[base - 1]. */
   s: unknown[];
   /** Charge extra instructions (per-element work in natives). */
   charge(n: number): void;
-  /** Charge bytes of new memory (arrays, strings) against the cap. */
+  /** Charge bytes of memory about to be created against the cap (before creating it). */
   alloc(bytes: number): void;
+  /** The memory cap in bytes (bounds strings built in one go). */
+  readonly memoryCap: number;
   /** Throw a friendly runtime error at the current line. */
-  fail(message: string): never;
+  fail(message: string, kind?: ErrKind): never;
   /** The drone API (0-based ids). */
   api: DroneApi;
 }
@@ -43,62 +55,145 @@ export interface NativeDef {
   host?: boolean;
 }
 
-const num = (c: NativeCtx, v: unknown, fn: string, what = "a number"): number => {
-  if (typeof v !== "number") c.fail(`${fn} expects ${what}, got ${describeType(v)}`);
-  return v;
-};
-
-export function describeType(v: unknown): string {
-  if (v === undefined) return "undefined";
-  if (v === null) return "null";
-  if (Array.isArray(v)) return "an array";
-  if (typeof v === "object") return v instanceof Fn ? "a function" : "an object";
-  if (typeof v === "string") return "a string";
-  return `a ${typeof v}`;
-}
-
-/** Base class of callable values (Closure in the VM, NativeFn here). */
-export abstract class Fn {
-  abstract readonly name: string;
-}
-
-export class NativeFn extends Fn {
-  constructor(
-    readonly id: number,
-    readonly name: string,
-  ) {
-    super();
-  }
-}
-
-/** Formats a value for log() and template literals in messages. */
-export function show(v: unknown, depth = 0): string {
-  if (typeof v === "string") return depth === 0 ? v : JSON.stringify(v);
-  if (v === undefined) return "undefined";
-  if (v === null || typeof v !== "object") return String(v);
-  if (v instanceof Fn) return `function ${v.name}`;
-  if (depth > 2) return Array.isArray(v) ? "[...]" : "{...}";
-  if (Array.isArray(v)) return "[" + v.slice(0, 20).map((x) => show(x, depth + 1)).join(", ") + (v.length > 20 ? ", ..." : "") + "]";
-  const keys = Object.keys(v);
-  return "{" + keys.slice(0, 20).map((k) => `${k}: ${show((v as Record<string, unknown>)[k], depth + 1)}`).join(", ") + (keys.length > 20 ? ", ..." : "") + "}";
-}
+/** Bytes charged for a string of n characters, an array of n elements, an object of n keys. */
+export const strBytes = (n: number): number => 16 + n;
+export const arrBytes = (n: number): number => 32 + 8 * n;
+/** Instructions charged for touching n characters. */
+export const strCost = (n: number): number => Math.ceil(n / 16);
 
 const arg = (c: NativeCtx, base: number, argc: number, i: number): unknown => (i < argc ? c.s[base + i] : undefined);
+const numArg = (c: NativeCtx, base: number, argc: number, i: number): number => toNum(arg(c, base, argc, i));
+
+/** ToIntegerOrInfinity. */
+const toInt = (v: unknown): number => {
+  const n = toNum(v);
+  if (Number.isNaN(n)) return 0;
+  return Math.trunc(n) + 0; // +0: no -0
+};
+
+/** Relative index (slice, at, fill, ...): negative counts from the end, clamped to [0, len]. */
+const relIndex = (v: unknown, len: number, dflt: number): number => {
+  if (v === undefined) return dflt;
+  const n = toInt(v);
+  return n < 0 ? Math.max(len + n, 0) : Math.min(n, len);
+};
 
 const math1 = (name: string, f: (x: number) => number): NativeDef => ({
   name: `Math.${name}`,
-  impl: (c, b, n) => f(num(c, arg(c, b, n, 0), `Math.${name}()`)),
+  impl: (c, b, n) => f(numArg(c, b, n, 0)),
 });
 
 const mathN = (name: string, f: (...xs: number[]) => number): NativeDef => ({
   name: `Math.${name}`,
   impl: (c, b, n) => {
     const xs: number[] = [];
-    for (let i = 0; i < n; i++) xs.push(num(c, c.s[b + i], `Math.${name}()`));
+    for (let i = 0; i < n; i++) xs.push(toNum(c.s[b + i]));
     c.charge(n);
     return f(...xs);
   },
 });
+
+function requireObjectLike(c: NativeCtx, v: unknown, fn: string): void {
+  if (v === null || v === undefined) c.fail(`${fn} expects an object, got ${describeType(v)}`, "TypeError");
+}
+
+/** Own enumerable string keys, as Object.keys sees them for any script value. */
+function ownKeys(v: unknown): string[] {
+  if (typeof v === "string") return Array.from({ length: v.length }, (_, i) => String(i));
+  if (v === null || typeof v !== "object" || v instanceof Fn) return [];
+  return Object.keys(v);
+}
+
+function ownGet(v: unknown, k: string): unknown {
+  if (typeof v === "string") return v[Number(k)];
+  return (v as Record<string, unknown>)[k];
+}
+
+// ---------------------------------------------------------------- JSON
+
+/** JSON.stringify for script values, exactly as JS formats them. */
+export function jsonStringify(c: NativeCtx, value: unknown, gap: string, limit: number): string | undefined {
+  const stack: object[] = [];
+  let size = 0;
+  const grow = (s: string): string => {
+    size += s.length;
+    if (size > limit) c.fail(`JSON.stringify: the text would be longer than ${limit} characters`, "RangeError");
+    return s;
+  };
+  const ser = (v: unknown, indent: string): string | undefined => {
+    if (v === null) return grow("null");
+    if (v === undefined || v instanceof Fn) return undefined;
+    if (typeof v === "boolean") return grow(v ? "true" : "false");
+    if (typeof v === "number") return grow(Number.isFinite(v) ? String(v) : "null");
+    if (typeof v === "string") return grow(JSON.stringify(v));
+    const o = v as object;
+    if (stack.includes(o)) c.fail("JSON.stringify: the value contains itself (a cycle)", "TypeError");
+    if (stack.length >= MAX_NESTING) c.fail(`JSON.stringify: nested more than ${MAX_NESTING} levels deep`, "RangeError");
+    if (!Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, "toJSON") && (o as Record<string, unknown>).toJSON instanceof Fn) {
+      c.fail("JSON.stringify: objects with their own `toJSON` are not supported", "Unsupported");
+    }
+    stack.push(o);
+    const inner = indent + gap;
+    const parts: string[] = [];
+    let out: string;
+    if (Array.isArray(o)) {
+      c.charge(o.length);
+      for (const x of o) {
+        parts.push(ser(x, inner) ?? grow("null"));
+        grow(inner + ",\n");
+      }
+      if (parts.length === 0) out = "[]";
+      else if (gap === "") out = `[${parts.join(",")}]`;
+      else out = `[\n${inner}${parts.join(`,\n${inner}`)}\n${indent}]`;
+    } else {
+      const keys = Object.keys(o);
+      c.charge(keys.length);
+      for (const k of keys) {
+        const s = ser((o as Record<string, unknown>)[k], inner);
+        if (s !== undefined) parts.push(grow(JSON.stringify(k)) + grow(gap === "" ? ":" : ": ") + s);
+        grow(inner + ",\n");
+      }
+      if (parts.length === 0) out = "{}";
+      else if (gap === "") out = `{${parts.join(",")}}`;
+      else out = `{\n${inner}${parts.join(`,\n${inner}`)}\n${indent}}`;
+    }
+    stack.pop();
+    return out;
+  };
+  return ser(value, "");
+}
+
+/** Host JSON value -> script value (objects get the script prototype). Returns [value, bytes]. */
+function fromJson(c: NativeCtx, v: unknown): [unknown, number] {
+  let bytes = 0;
+  let count = 0;
+  const conv = (x: unknown, depth: number): unknown => {
+    count++;
+    if (typeof x === "string") {
+      bytes += strBytes(x.length);
+      return x;
+    }
+    if (x === null || typeof x !== "object") return x;
+    if (depth > MAX_NESTING) c.fail(`JSON.parse: nested more than ${MAX_NESTING} levels deep`, "RangeError");
+    if (Array.isArray(x)) {
+      bytes += arrBytes(x.length);
+      return x.map((e) => conv(e, depth + 1));
+    }
+    const o = newObject();
+    for (const k of Object.keys(x)) {
+      if (k === "__proto__") c.fail("JSON.parse: a `__proto__` key is not supported", "Unsupported");
+      bytes += 32 + k.length;
+      o[k] = conv((x as Record<string, unknown>)[k], depth + 1);
+    }
+    bytes += 32;
+    return o;
+  };
+  const r = conv(v, 0);
+  c.charge(count);
+  return [r, bytes];
+}
+
+// ---------------------------------------------------------------- globals and namespaces
 
 export const NATIVES: readonly NativeDef[] = [
   // ---- drone API
@@ -107,7 +202,7 @@ export const NATIVES: readonly NativeDef[] = [
     name: "pos",
     host: true,
     impl: (c) => {
-      c.alloc(32);
+      c.alloc(arrBytes(2));
       return c.api.pos();
     },
   },
@@ -123,15 +218,7 @@ export const NATIVES: readonly NativeDef[] = [
     },
   },
   { name: "stop", host: true, impl: (c) => (c.api.stop(), undefined) },
-  {
-    name: "neighbors",
-    host: true,
-    impl: (c) => {
-      const ns = c.api.neighbors();
-      c.alloc(16 + ns.length * 56);
-      return ns;
-    },
-  },
+  { name: "neighbors", host: true, impl: (c) => c.api.neighbors() },
   {
     name: "broadcast",
     host: true,
@@ -146,7 +233,7 @@ export const NATIVES: readonly NativeDef[] = [
     name: "light",
     host: true,
     impl: (c, b, n) => {
-      c.api.light(Number(arg(c, b, n, 0)), Number(arg(c, b, n, 1)), Number(arg(c, b, n, 2)));
+      c.api.light(numArg(c, b, n, 0), numArg(c, b, n, 1), numArg(c, b, n, 2));
       return undefined;
     },
   },
@@ -172,7 +259,7 @@ export const NATIVES: readonly NativeDef[] = [
   },
   { name: "plan", host: true, impl: (c) => c.api.plan() },
   { name: "random", host: true, impl: (c) => c.api.random() },
-  // ---- Math (deterministic subset: exactly specified by IEEE 754 / ECMAScript)
+  // ---- Math (deterministic: exactly specified by IEEE 754 / ECMAScript, or our own code in mathx.ts)
   math1("floor", Math.floor),
   math1("ceil", Math.ceil),
   math1("round", Math.round),
@@ -182,32 +269,89 @@ export const NATIVES: readonly NativeDef[] = [
   math1("trunc", Math.trunc),
   mathN("min", Math.min),
   mathN("max", Math.max),
-  // ---- helpers
+  mathN("hypot", (...xs) => hypot(xs)),
+  { name: "Math.pow", impl: (c, b, n) => pow(numArg(c, b, n, 0), numArg(c, b, n, 1)) },
+  // ---- Object, Array, Number, String, JSON
   {
     name: "Object.keys",
     impl: (c, b, n) => {
       const o = arg(c, b, n, 0);
-      if (o === null || typeof o !== "object" || o instanceof Fn) c.fail(`Object.keys() expects an object, got ${describeType(o)}`);
-      const ks = Object.keys(o as object);
-      c.charge(ks.length);
-      c.alloc(16 + ks.length * 8);
-      return ks;
+      requireObjectLike(c, o, "Object.keys()");
+      const len = ownKeys(o).length;
+      c.alloc(arrBytes(len) + 24 * len);
+      c.charge(len);
+      return ownKeys(o);
     },
   },
   {
     name: "Object.values",
     impl: (c, b, n) => {
       const o = arg(c, b, n, 0);
-      if (o === null || typeof o !== "object" || o instanceof Fn) c.fail(`Object.values() expects an object, got ${describeType(o)}`);
-      const vs = Object.values(o as object);
-      c.charge(vs.length);
-      c.alloc(16 + vs.length * 8);
-      return vs;
+      requireObjectLike(c, o, "Object.values()");
+      const ks = ownKeys(o);
+      c.alloc(arrBytes(ks.length));
+      c.charge(ks.length);
+      return ks.map((k) => ownGet(o, k));
+    },
+  },
+  {
+    name: "Object.entries",
+    impl: (c, b, n) => {
+      const o = arg(c, b, n, 0);
+      requireObjectLike(c, o, "Object.entries()");
+      const ks = ownKeys(o);
+      c.alloc(arrBytes(ks.length) + ks.length * (arrBytes(2) + 24));
+      c.charge(ks.length);
+      return ks.map((k) => [k, ownGet(o, k)]);
     },
   },
   { name: "Array.isArray", impl: (c, b, n) => Array.isArray(arg(c, b, n, 0)) },
-  { name: "String", impl: (c, b, n) => (n === 0 ? "" : show(arg(c, b, n, 0))) },
-  { name: "Number", impl: (c, b, n) => (n === 0 ? 0 : Number(arg(c, b, n, 0))) },
+  { name: "Number", impl: (c, b, n) => (n === 0 ? 0 : numArg(c, b, n, 0)) },
+  { name: "Number.isInteger", impl: (c, b, n) => Number.isInteger(arg(c, b, n, 0)) },
+  { name: "Number.isFinite", impl: (c, b, n) => Number.isFinite(arg(c, b, n, 0)) },
+  { name: "Number.isNaN", impl: (c, b, n) => Number.isNaN(arg(c, b, n, 0)) },
+  {
+    name: "String",
+    impl: (c, b, n) => {
+      if (n === 0) return "";
+      const s = toStr(arg(c, b, n, 0));
+      c.alloc(strBytes(s.length));
+      return s;
+    },
+  },
+  { name: "parseInt", impl: (c, b, n) => parseInt(toStr(arg(c, b, n, 0)), n > 1 ? toNum(arg(c, b, n, 1)) : undefined) },
+  { name: "parseFloat", impl: (c, b, n) => parseFloat(toStr(arg(c, b, n, 0))) },
+  {
+    name: "JSON.stringify",
+    impl: (c, b, n) => {
+      const rep = arg(c, b, n, 1);
+      if (rep !== undefined && rep !== null) c.fail("JSON.stringify: a replacer is not supported (pass null)", "Unsupported");
+      const sp = arg(c, b, n, 2);
+      let gap = "";
+      if (typeof sp === "number") gap = " ".repeat(Math.max(0, Math.min(10, toInt(sp))));
+      else if (typeof sp === "string") gap = sp.slice(0, 10);
+      const out = jsonStringify(c, arg(c, b, n, 0), gap, c.memoryCap);
+      if (out !== undefined) c.alloc(strBytes(out.length));
+      return out;
+    },
+  },
+  {
+    name: "JSON.parse",
+    impl: (c, b, n) => {
+      if (n > 1 && arg(c, b, n, 1) !== undefined) c.fail("JSON.parse: a reviver is not supported", "Unsupported");
+      const text = toStr(arg(c, b, n, 0));
+      let v: unknown;
+      try {
+        v = JSON.parse(text);
+      } catch (e) {
+        c.fail(`JSON.parse: ${(e as Error).message}`, "SyntaxError");
+      }
+      c.charge(strCost(text.length));
+      const [r, bytes] = fromJson(c, v);
+      c.alloc(bytes);
+      return r;
+    },
+  },
 ];
 
 export const NATIVE_ID = new Map(NATIVES.map((d, i) => [d.name, i]));
@@ -215,11 +359,429 @@ export const NATIVE_ID = new Map(NATIVES.map((d, i) => [d.name, i]));
 /** Global builtin functions (callable by bare name). */
 export const GLOBAL_FUNCTIONS = new Set(NATIVES.filter((d) => !d.name.includes(".")).map((d) => d.name));
 
-/** Namespaces with callable members (Math.floor...). */
-export const NAMESPACES = new Set(["Math", "Object", "Array"]);
+/** Namespaces with members (Math.floor...). `Number` is also a function. */
+export const NAMESPACES = new Set(["Math", "Object", "Array", "Number", "JSON"]);
 
 /** Constant members of namespaces. */
-export const NAMESPACE_CONSTANTS = new Map<string, number>([["Math.PI", Math.PI]]);
+export const NAMESPACE_CONSTANTS = new Map<string, number>([
+  ["Math.PI", Math.PI],
+  ["Math.E", Math.E],
+  ["Number.MAX_SAFE_INTEGER", Number.MAX_SAFE_INTEGER],
+  ["Number.MIN_SAFE_INTEGER", Number.MIN_SAFE_INTEGER],
+  ["Number.EPSILON", Number.EPSILON],
+  ["Number.POSITIVE_INFINITY", Infinity],
+  ["Number.NEGATIVE_INFINITY", -Infinity],
+]);
+
+// ---------------------------------------------------------------- methods
+
+/** A method: the receiver is s[base - 1], arguments s[base .. base + argc). */
+export type MethodImpl = (c: NativeCtx, recv: never, base: number, argc: number) => unknown;
+
+function mutable(c: NativeCtx, a: unknown[], name: string): void {
+  if (Object.isFrozen(a)) c.fail(`this array is read-only: it comes from plan() or a neighbour's broadcast; copy it first (\`[...arr]\`) to ${name} it`, "TypeError");
+}
+
+function sameValueZero(a: unknown, b: unknown): boolean {
+  return a === b || (a !== a && b !== b);
+}
+
+type ArrM = (c: NativeCtx, a: unknown[], b: number, n: number) => unknown;
+type StrM = (c: NativeCtx, s: string, b: number, n: number) => unknown;
+
+/** Array methods implemented natively. (Callback methods are bytecode: see prelude.ts.) */
+export const ARRAY_NATIVE: ReadonlyMap<string, ArrM> = new Map<string, ArrM>([
+  [
+    "push",
+    (c, a, b, n) => {
+      mutable(c, a, "change");
+      c.alloc(8 * n);
+      for (let i = 0; i < n; i++) a.push(c.s[b + i]);
+      return a.length;
+    },
+  ],
+  [
+    "pop",
+    (c, a) => {
+      mutable(c, a, "change");
+      return a.pop();
+    },
+  ],
+  [
+    "shift",
+    (c, a) => {
+      mutable(c, a, "change");
+      c.charge(a.length);
+      return a.shift();
+    },
+  ],
+  [
+    "unshift",
+    (c, a, b, n) => {
+      mutable(c, a, "change");
+      c.alloc(8 * n);
+      c.charge(a.length + n);
+      a.unshift(...c.s.slice(b, b + n));
+      return a.length;
+    },
+  ],
+  [
+    "includes",
+    (c, a, b, n) => {
+      const x = arg(c, b, n, 0);
+      const from = relIndex(arg(c, b, n, 1), a.length, 0);
+      let i = from;
+      for (; i < a.length; i++) if (sameValueZero(a[i], x)) break;
+      c.charge(i - from);
+      return i < a.length;
+    },
+  ],
+  [
+    "indexOf",
+    (c, a, b, n) => {
+      const x = arg(c, b, n, 0);
+      const from = relIndex(arg(c, b, n, 1), a.length, 0);
+      let i = from;
+      for (; i < a.length; i++) if (a[i] === x) break;
+      c.charge(i - from);
+      return i < a.length ? i : -1;
+    },
+  ],
+  [
+    "lastIndexOf",
+    (c, a, b, n) => {
+      const x = arg(c, b, n, 0);
+      let from = a.length - 1;
+      if (n > 1) {
+        const k = toInt(arg(c, b, n, 1));
+        from = k >= 0 ? Math.min(k, a.length - 1) : a.length + k;
+      }
+      let i = from;
+      for (; i >= 0; i--) if (a[i] === x) break;
+      c.charge(from - i);
+      return i;
+    },
+  ],
+  [
+    "slice",
+    (c, a, b, n) => {
+      const start = relIndex(arg(c, b, n, 0), a.length, 0);
+      const end = relIndex(arg(c, b, n, 1), a.length, a.length);
+      const len = Math.max(0, end - start);
+      c.alloc(arrBytes(len));
+      c.charge(len);
+      return a.slice(start, end);
+    },
+  ],
+  [
+    "splice",
+    (c, a, b, n) => {
+      mutable(c, a, "change");
+      const start = relIndex(arg(c, b, n, 0), a.length, 0);
+      const del = n === 0 ? 0 : n === 1 ? a.length - start : Math.min(Math.max(toInt(arg(c, b, n, 1)), 0), a.length - start);
+      const items = n > 2 ? c.s.slice(b + 2, b + n) : [];
+      c.alloc(arrBytes(del) + 8 * items.length);
+      c.charge(a.length - start + items.length);
+      return a.splice(start, del, ...items);
+    },
+  ],
+  [
+    "join",
+    (c, a, b, n) => {
+      const sepv = arg(c, b, n, 0);
+      const sep = sepv === undefined ? "," : toStr(sepv);
+      const r = joinArray(a, sep);
+      c.charge(a.length + strCost(r.length));
+      c.alloc(strBytes(r.length));
+      return r;
+    },
+  ],
+  [
+    "toString",
+    (c, a) => {
+      const r = joinArray(a, ",");
+      c.charge(a.length + strCost(r.length));
+      c.alloc(strBytes(r.length));
+      return r;
+    },
+  ],
+  [
+    "concat",
+    (c, a, b, n) => {
+      let len = a.length;
+      for (let i = 0; i < n; i++) {
+        const x = c.s[b + i];
+        len += Array.isArray(x) ? x.length : 1;
+      }
+      c.alloc(arrBytes(len));
+      c.charge(len);
+      const out = a.slice();
+      for (let i = 0; i < n; i++) {
+        const x = c.s[b + i];
+        if (Array.isArray(x)) for (const e of x) out.push(e);
+        else out.push(x);
+      }
+      return out;
+    },
+  ],
+  [
+    "reverse",
+    (c, a) => {
+      mutable(c, a, "change");
+      c.charge(a.length);
+      return a.reverse();
+    },
+  ],
+  [
+    "fill",
+    (c, a, b, n) => {
+      mutable(c, a, "change");
+      const v = arg(c, b, n, 0);
+      const start = relIndex(arg(c, b, n, 1), a.length, 0);
+      const end = relIndex(arg(c, b, n, 2), a.length, a.length);
+      for (let i = start; i < end; i++) a[i] = v;
+      c.charge(Math.max(0, end - start));
+      return a;
+    },
+  ],
+  [
+    "flat",
+    (c, a, b, n) => {
+      const dv = arg(c, b, n, 0);
+      const depth = dv === undefined ? 1 : toInt(dv);
+      // count first (bounded by the memory cap: shared sub-arrays can multiply the size)
+      const maxLen = Math.floor(c.memoryCap / 8) + 1;
+      let len = 0;
+      const count = (x: unknown[], d: number): void => {
+        if (d > MAX_NESTING) c.fail(`flat(): nested more than ${MAX_NESTING} levels deep`, "RangeError");
+        for (const e of x) {
+          if (Array.isArray(e) && d < depth) count(e, d + 1);
+          else if (++len > maxLen) c.alloc(arrBytes(len));
+        }
+      };
+      count(a, 0);
+      c.alloc(arrBytes(len));
+      c.charge(len);
+      const out: unknown[] = [];
+      const fill = (x: unknown[], d: number): void => {
+        for (const e of x) {
+          if (Array.isArray(e) && d < depth) fill(e, d + 1);
+          else out.push(e);
+        }
+      };
+      fill(a, 0);
+      return out;
+    },
+  ],
+  [
+    "at",
+    (c, a, b, n) => {
+      const k = toInt(arg(c, b, n, 0));
+      return a[k < 0 ? a.length + k : k];
+    },
+  ],
+]);
+
+/** Default sort (no comparator): JS sorts as text. Allowed when every element is a string (or undefined). */
+export function defaultSort(c: NativeCtx, a: unknown[]): unknown[] {
+  mutable(c, a, "sort");
+  const strs: string[] = [];
+  let undef = 0;
+  for (const x of a) {
+    if (x === undefined) undef++;
+    else if (typeof x === "string") strs.push(x);
+    else {
+      c.fail(
+        `\`sort()\` without a comparator sorts as text, so [10, 9, 1] becomes [1, 10, 9]: pass a comparator, e.g. \`.sort((a, b) => a - b)\` for numbers (it found ${describeType(x)})`,
+        "Unsupported",
+      );
+    }
+  }
+  c.charge(strs.length * Math.max(1, Math.ceil(Math.log2(strs.length + 1))));
+  strs.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  let i = 0;
+  for (; i < strs.length; i++) a[i] = strs[i];
+  for (; i < a.length; i++) a[i] = undefined;
+  return a;
+}
+
+/** String methods. */
+export const STRING_METHODS: ReadonlyMap<string, StrM> = new Map<string, StrM>([
+  ["at", (c, s, b, n) => s.at(toInt(arg(c, b, n, 0)))],
+  ["charAt", (c, s, b, n) => s.charAt(toInt(arg(c, b, n, 0)))],
+  ["charCodeAt", (c, s, b, n) => s.charCodeAt(toInt(arg(c, b, n, 0)))],
+  ["codePointAt", (c, s, b, n) => s.codePointAt(toInt(arg(c, b, n, 0)))],
+  [
+    "indexOf",
+    (c, s, b, n) => {
+      c.charge(strCost(s.length));
+      return s.indexOf(toStr(arg(c, b, n, 0)), toInt(arg(c, b, n, 1)));
+    },
+  ],
+  [
+    "lastIndexOf",
+    (c, s, b, n) => {
+      c.charge(strCost(s.length));
+      const p = arg(c, b, n, 1);
+      const pn = toNum(p);
+      return s.lastIndexOf(toStr(arg(c, b, n, 0)), Number.isNaN(pn) ? Infinity : toInt(pn));
+    },
+  ],
+  [
+    "includes",
+    (c, s, b, n) => {
+      c.charge(strCost(s.length));
+      return s.includes(searchStr(c, b, n), toInt(arg(c, b, n, 1)));
+    },
+  ],
+  [
+    "startsWith",
+    (c, s, b, n) => {
+      const x = searchStr(c, b, n);
+      c.charge(strCost(x.length));
+      return s.startsWith(x, toInt(arg(c, b, n, 1)));
+    },
+  ],
+  [
+    "endsWith",
+    (c, s, b, n) => {
+      const x = searchStr(c, b, n);
+      c.charge(strCost(x.length));
+      const e = arg(c, b, n, 1);
+      return s.endsWith(x, e === undefined ? s.length : toInt(e));
+    },
+  ],
+  [
+    "slice",
+    (c, s, b, n) => {
+      const e = arg(c, b, n, 1);
+      const r = s.slice(toInt(arg(c, b, n, 0)), e === undefined ? undefined : toInt(e));
+      c.charge(strCost(r.length));
+      c.alloc(strBytes(r.length));
+      return r;
+    },
+  ],
+  [
+    "substring",
+    (c, s, b, n) => {
+      const e = arg(c, b, n, 1);
+      const r = s.substring(toInt(arg(c, b, n, 0)), e === undefined ? undefined : toInt(e));
+      c.charge(strCost(r.length));
+      c.alloc(strBytes(r.length));
+      return r;
+    },
+  ],
+  [
+    "split",
+    (c, s, b, n) => {
+      const sepv = arg(c, b, n, 0);
+      const lim = arg(c, b, n, 1);
+      const limit = lim === undefined ? undefined : toNum(lim) >>> 0;
+      if (sepv === undefined) {
+        c.alloc(arrBytes(1) + strBytes(s.length));
+        return limit === 0 ? [] : [s];
+      }
+      const sep = toStr(sepv);
+      const r = s.split(sep, limit);
+      c.charge(strCost(s.length) + r.length);
+      c.alloc(arrBytes(r.length) + 16 * r.length + s.length);
+      return r;
+    },
+  ],
+  ["toUpperCase", (c, s) => strResult(c, s.toUpperCase())],
+  ["toLowerCase", (c, s) => strResult(c, s.toLowerCase())],
+  ["trim", (c, s) => strResult(c, s.trim())],
+  ["trimStart", (c, s) => strResult(c, s.trimStart())],
+  ["trimEnd", (c, s) => strResult(c, s.trimEnd())],
+  ["padStart", (c, s, b, n) => pad(c, s, b, n, true)],
+  ["padEnd", (c, s, b, n) => pad(c, s, b, n, false)],
+  [
+    "repeat",
+    (c, s, b, n) => {
+      const k = toInt(arg(c, b, n, 0));
+      if (k < 0 || k === Infinity) c.fail(`repeat(): invalid count ${k}`, "RangeError");
+      if (s.length === 0 || k === 0) return "";
+      c.alloc(strBytes(s.length * k)); // before building it: a huge count is a memory error, not a host crash
+      c.charge(strCost(s.length * k));
+      return s.repeat(k);
+    },
+  ],
+  [
+    "concat",
+    (c, s, b, n) => {
+      let r = s;
+      for (let i = 0; i < n; i++) {
+        const x = toStr(c.s[b + i]);
+        c.alloc(strBytes(r.length + x.length));
+        r += x;
+      }
+      c.charge(strCost(r.length));
+      return r;
+    },
+  ],
+  ["toString", (_c, s) => s],
+]);
+
+/** The search string of includes/startsWith/endsWith (JS refuses a RegExp here; drones have none). */
+function searchStr(c: NativeCtx, b: number, n: number): string {
+  return toStr(arg(c, b, n, 0));
+}
+
+function strResult(c: NativeCtx, r: string): string {
+  c.charge(strCost(r.length));
+  c.alloc(strBytes(r.length));
+  return r;
+}
+
+function pad(c: NativeCtx, s: string, b: number, n: number, start: boolean): string {
+  const target = toNum(arg(c, b, n, 0));
+  const fv = arg(c, b, n, 1);
+  const fill = fv === undefined ? " " : toStr(fv);
+  const len = Math.trunc(target);
+  if (!(len > s.length) || fill === "") return s;
+  c.alloc(strBytes(len)); // before building it
+  c.charge(strCost(len));
+  return start ? s.padStart(len, fill) : s.padEnd(len, fill);
+}
+
+/** Number methods. */
+export const NUMBER_METHODS: ReadonlyMap<string, (c: NativeCtx, x: number, b: number, n: number) => unknown> = new Map([
+  [
+    "toString",
+    (c: NativeCtx, x: number, b: number, n: number) => {
+      const rv = arg(c, b, n, 0);
+      const radix = rv === undefined ? 10 : toInt(rv);
+      if (radix < 2 || radix > 36) c.fail("toString() radix must be between 2 and 36", "RangeError");
+      if (radix !== 10 && !Number.isInteger(x) && Number.isFinite(x)) {
+        c.fail("toString(radix) of a fraction is not exact on every machine: only whole numbers can use a radix", "Unsupported");
+      }
+      return x.toString(radix);
+    },
+  ],
+  [
+    "toFixed",
+    (c: NativeCtx, x: number, b: number, n: number) => {
+      const d = toInt(arg(c, b, n, 0));
+      if (d < 0 || d > 100) c.fail("toFixed() digits must be between 0 and 100", "RangeError");
+      return x.toFixed(d);
+    },
+  ],
+]);
+
+export const BOOLEAN_METHODS: ReadonlyMap<string, (c: NativeCtx, x: boolean) => unknown> = new Map([["toString", (_c: NativeCtx, x: boolean) => String(x)]]);
+
+/** Names of every array method a script can call (native and bytecode). */
+export const ARRAY_CALLBACK_METHODS = ["map", "filter", "find", "findIndex", "some", "every", "forEach", "reduce", "sort"] as const;
+export const ARRAY_METHOD_NAMES: readonly string[] = [...ARRAY_NATIVE.keys(), ...ARRAY_CALLBACK_METHODS].sort();
+export const STRING_METHOD_NAMES: readonly string[] = [...STRING_METHODS.keys()].sort();
+export const NUMBER_METHOD_NAMES: readonly string[] = [...NUMBER_METHODS.keys()];
+
+/** `obj.hasOwnProperty(k)`, the one Object.prototype method objects have. */
+export function hasOwn(o: object, k: unknown): boolean {
+  const key = typeof k === "number" ? String(k) : toStr(k);
+  if (Array.isArray(o)) return key === "length" || arrayIndex(key) < o.length;
+  return Object.prototype.hasOwnProperty.call(o, key);
+}
 
 /** Globals that exist in browsers or Node but not for drones, with a reason. */
 export const FORBIDDEN_GLOBALS = new Map<string, string>([
@@ -236,13 +798,15 @@ export const FORBIDDEN_GLOBALS = new Map<string, string>([
   ["eval", "`eval` is not available"],
   ["Function", "`Function` is not available"],
   ["Promise", "there is nothing to wait for: step() runs once per tick"],
-  ["JSON", "`JSON` is not available"],
   ["Reflect", "`Reflect` is not available"],
   ["Proxy", "`Proxy` is not available"],
   ["Symbol", "`Symbol` is not available"],
   ["Map", "use a plain object `{}` as a map"],
   ["Set", "use a plain object `{}` or an array as a set"],
-  ["arguments", "`arguments` is not supported: name the parameters"],
+  ["WeakMap", "use a plain object `{}` as a map"],
+  ["BigInt", "drones count with plain numbers"],
+  ["Intl", "drones have no locale: format text yourself"],
+  ["arguments", "`arguments` is not supported: name the parameters, or use a rest parameter `(...args)`"],
   ["require", "drones cannot load modules"],
   ["fetch", "drones have no network: use `broadcast()` and `neighbors()`"],
 ]);

@@ -1,11 +1,14 @@
 // The drone JS interpreter: runs bytecode from ./compile with an explicit call
 // stack held as data, so execution can stop after any instruction (budget,
-// breakpoint, line step) and resume later. Implements DroneVM / LuaRuntime from
+// breakpoint, line step) and resume later, and so the whole drone state can be
+// snapshotted as plain data (rewind). Implements DroneVM / LuaRuntime from
 // ../vm/types so the engine runs it unchanged.
 //
-// Values are plain JS values: numbers, strings, booleans, null, undefined,
-// arrays and plain objects. Functions are Closure / NativeFn instances whose
-// internals sit behind symbol keys, out of reach of string property names.
+// Values: see ./values. Script objects have a frozen null prototype, arrays
+// never have holes, functions are Fn instances whose internals sit behind
+// symbol keys. Every property read that misses an own data property goes
+// through getSlow(), which never hands a host function or prototype to the
+// script; every conversion of an object to a primitive is our own code.
 // Nothing reads a clock or Math.random; the only randomness is random(),
 // seeded per drone by the engine.
 
@@ -25,10 +28,51 @@ import {
   type StepMode,
   type StepResult,
 } from "../vm/types";
-import { describeType, Fn, NativeFn, NATIVES, type DroneApi, type NativeCtx } from "./builtins";
+import {
+  ARRAY_METHOD_NAMES,
+  ARRAY_NATIVE,
+  arrBytes,
+  BOOLEAN_METHODS,
+  defaultSort,
+  hasOwn,
+  jsonStringify,
+  NATIVES,
+  NUMBER_METHOD_NAMES,
+  NUMBER_METHODS,
+  STRING_METHOD_NAMES,
+  STRING_METHODS,
+  strBytes,
+  type DroneApi,
+  type NativeCtx,
+} from "./builtins";
 import { CompileError, compileProgram, suggest, type FuncProto, type Program } from "./compile";
+import { pow } from "./mathx";
 import * as O from "./opcodes";
 import { PRELUDE_SOURCE } from "./prelude";
+import {
+  arrayIndex,
+  codePoints,
+  describeType,
+  Fn,
+  FN_SOURCE,
+  MemoryLimitErr,
+  METHOD_ON,
+  MethodFn,
+  methodFn,
+  NATIVE_ID,
+  NativeFn,
+  newObject,
+  OBJECT_PROTO_NAMES,
+  prim,
+  RuntimeErr,
+  setStringLimit,
+  toKey,
+  toNum,
+  toStr,
+  typeOf,
+  type ErrKind,
+  type MethodOn,
+} from "./values";
 
 export const PROTO = Symbol("proto");
 export const UPVALS = Symbol("upvals");
@@ -43,6 +87,9 @@ export class Closure extends Fn {
   }
   get name(): string {
     return this[PROTO].name;
+  }
+  get [FN_SOURCE](): string | undefined {
+    return this[PROTO].source;
   }
 }
 
@@ -60,28 +107,32 @@ interface Frame {
   base: number;
 }
 
-class RuntimeErr extends Error {}
 class MemoryErr extends Error {}
 
-const MAX_FRAMES = 200;
+/** Engine ids are 1-based; drone code sees 0-based ids. Set to 0 once the engine counts from 0. */
+export const HOST_ID_BASE = 1;
+/** Nested calls (frames) a drone may have: deeper recursion is a friendly error, never a host stack overflow. */
+export const MAX_FRAMES = 1000;
+/** Arguments a spread call may pass. */
+export const MAX_SPREAD_ARGS = 10_000;
 const BP_LINES = 8192;
-const NATIVE_FNS = NATIVES.map((d, i) => new NativeFn(i, d.name));
+const NATIVE_FNS = NATIVES.map((d, i) => new NativeFn(i, d.name.replace(/^.*\./, ""))); // `Math.floor.name` is "floor"
 const NATIVE_IMPLS = NATIVES.map((d) => d.impl);
 const NATIVE_HOST = NATIVES.map((d) => !!d.host);
 
 // Callback-taking array methods are bytecode (./prelude), so a breakpoint in a
 // callback pauses like anywhere else and their work counts against the budget.
+const PRELUDE_PROGRAM = compileProgram(PRELUDE_SOURCE, { prelude: true });
 const PRELUDE: Map<string, Closure> = (() => {
-  const prog = compileProgram(PRELUDE_SOURCE, { prelude: true });
   const m = new Map<string, Closure>();
-  for (const p of prog.protos) {
+  for (const p of PRELUDE_PROGRAM.protos) {
     const key = p.name;
     p.name = `Array.${key === "reduce1" ? "reduce" : key}`;
     m.set(key, new Closure(p, []));
   }
   return m;
 })();
-const ARRAY_METHODS = ["push", "pop", "includes", "indexOf", "slice", "join", ...[...PRELUDE.keys()].filter((k) => k !== "reduce1")];
+const ARRAY_METHOD_SET = new Set(ARRAY_METHOD_NAMES);
 
 // StepResult codes from run()
 const R_DONE = 0,
@@ -93,45 +144,56 @@ const MODE_NONE = 0,
   MODE_OVER = 2,
   MODE_OUT = 3;
 const MODES: Record<StepMode, number> = { none: MODE_NONE, into: MODE_INTO, over: MODE_OVER, out: MODE_OUT };
+const MODE_NAMES: StepMode[] = ["none", "into", "over", "out"];
 
-function typeOf(v: unknown): string {
-  if (v instanceof Fn) return "function";
-  return typeof v;
-}
-
-function str(v: unknown): string {
-  if (v instanceof Fn) return `function ${v.name}`;
-  return String(v);
-}
-
-/** Deeply frozen copy of host data (plan()): shared by every drone of a runtime. */
+/** Deeply frozen copy of host data (plan()): script-prototype objects, shared by every drone of a runtime. */
 function frozenCopy(v: unknown, depth = 0): unknown {
-  if (v === null || typeof v !== "object" || depth > 32) return v;
-  const out: Record<string, unknown> | unknown[] = Array.isArray(v) ? v.map((x) => frozenCopy(x, depth + 1)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, frozenCopy(x, depth + 1)]));
+  if (v === null || typeof v !== "object") return v;
+  if (depth > 64) throw new Error("plan data is nested more than 64 levels deep");
+  if (Array.isArray(v)) return Object.freeze(v.map((x) => frozenCopy(x, depth + 1)));
+  const out = newObject();
+  for (const k of Object.keys(v)) {
+    if (k === "__proto__") continue;
+    out[k] = frozenCopy((v as Record<string, unknown>)[k], depth + 1);
+  }
   return Object.freeze(out);
 }
 
-/** Inspector view of a value (LuaValue: undefined reads as null). */
-function toView(v: unknown, depth = 0): LuaValue {
+/** Inspector view of a value (LuaValue: undefined reads as null). At most `budget` nodes, so shared sub-arrays can't blow it up. */
+function toView(v: unknown, depth = 0, budget = { n: 2000 }): LuaValue {
   if (v === undefined || v === null || v === TDZ) return null;
   if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") return v;
   if (v instanceof Fn) return `function ${v.name}()`;
-  if (v instanceof Box) return toView(v.v, depth);
-  if (depth >= 6) return Array.isArray(v) ? "[...]" : "{...}";
-  if (Array.isArray(v)) return v.slice(0, 64).map((x) => toView(x, depth + 1));
+  if (v instanceof Box) return toView(v.v, depth, budget);
+  if (depth >= 6 || --budget.n < 0) return Array.isArray(v) ? "[...]" : "{...}";
+  if (Array.isArray(v)) return v.slice(0, 64).map((x) => toView(x, depth + 1, budget));
   if (typeof v === "object") {
     const out: { [k: string]: LuaValue } = {};
-    for (const k of Object.keys(v).slice(0, 64)) out[k] = toView((v as Record<string, unknown>)[k], depth + 1);
+    for (const k of Object.keys(v).slice(0, 64)) out[k] = toView((v as Record<string, unknown>)[k], depth + 1, budget);
     return out;
   }
   return String(v);
 }
 
-function containsFunction(v: unknown, depth = 0): boolean {
-  if (v === null || typeof v !== "object" || depth > 32) return false;
-  if (v instanceof Fn) return true;
-  for (const x of Array.isArray(v) ? v : Object.values(v)) if (containsFunction(x, depth + 1)) return true;
+/** Does `v` hold a function anywhere? (Iterative, each object once.) */
+function containsFunction(v: unknown): boolean {
+  const seen = new Set<object>();
+  const todo: unknown[] = [v];
+  while (todo.length) {
+    const x = todo.pop();
+    if (x === null || typeof x !== "object" || seen.has(x)) continue;
+    if (x instanceof Fn) return true;
+    seen.add(x);
+    for (const y of Array.isArray(x) ? x : Object.values(x)) todo.push(y);
+  }
   return false;
+}
+
+/** Own enumerable keys of a spread/rest source, as JS's CopyDataProperties sees them. */
+function spreadKeys(v: unknown): string[] {
+  if (typeof v === "string") return Array.from({ length: v.length }, (_, i) => String(i));
+  if (v === null || typeof v !== "object" || v instanceof Fn) return [];
+  return Object.keys(v);
 }
 
 export interface JsVMOptions extends DroneVMOptions {
@@ -144,8 +206,55 @@ interface SharedCaches {
   plans: WeakMap<object, unknown>;
 }
 
+// ---------------------------------------------------------------- snapshots
+
+/** A value in a snapshot: primitives as themselves, everything else a reference into the heap. */
+export type SnapValue = number | string | boolean | null | undefined | { r: number };
+
+/** One heap object of a snapshot. */
+export type SnapHeap =
+  | { t: "a"; v: SnapValue[] } // array
+  | { t: "o"; k: string[]; v: SnapValue[] } // script object
+  | { t: "x"; x: unknown } // frozen host data (plan(), broadcasts): immutable, kept by reference
+  | { t: "c"; p: number | string; u: SnapValue[] } // closure: proto index (-1 top level) or prelude name; upvalue boxes
+  | { t: "b"; v: SnapValue } // box (a variable captured by a closure)
+  | { t: "n"; id: number } // builtin function
+  | { t: "m"; on: MethodOn; name: string } // builtin method value
+  | { t: "z" }; // not yet initialised (let/const before its declaration)
+
+/** The complete state of one drone VM as plain data (structured-cloneable). */
+export interface DroneSnapshot {
+  version: 1;
+  heap: SnapHeap[];
+  /** Value stack s[0 .. sp). */
+  stack: SnapValue[];
+  frames: { closure: SnapValue; pc: number; base: number }[];
+  globals: SnapValue[];
+  stepFn: SnapValue;
+  result: SnapValue;
+  vm: {
+    midStep: "no" | "paused" | "suspended";
+    left: number;
+    stopDepth: number;
+    allocated: number;
+    allocLimit: number;
+    lastLive: number;
+    dead: boolean;
+    skipLine: boolean;
+    pauseLine: number;
+    pauseDepth: number;
+    pauseReason: "step" | "breakpoint";
+    stepMode: StepMode;
+    stepDepth: number;
+    breakpoints: number[];
+    rng: [number, number, number, number];
+  };
+  /** Approximate size in bytes. */
+  byteLength: number;
+}
+
 export class JsDroneVM implements DroneVM, NativeCtx {
-  // ---- state (all of it plain data: rewind can deep-copy it)
+  // ---- state (all of it plain data: snapshot() copies it)
   s: unknown[] = new Array(256).fill(undefined);
   sp = 0;
   frames: Frame[] = [];
@@ -182,11 +291,15 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   // host
   private readonly host: HostBridge;
   private readonly drone: number;
-  private readonly rng: Xoshiro128ss;
+  private rng: Xoshiro128ss;
   private readonly shared: SharedCaches;
   private nativeFrame: Frame | null = null;
   private nativeAt = 0;
+  /** Set by callMethod: a bytecode function to enter. */
+  private mEnter: Closure | null = null;
   readonly api: DroneApi;
+  /** The JS error class of the last runtime error (for tests and the fuzzer). */
+  lastErrorKind: ErrKind | "Memory" | null = null;
 
   constructor(private readonly opts: JsVMOptions) {
     this.host = opts.host;
@@ -198,16 +311,31 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     const h = this.host,
       d = this.drone;
     this.api = {
-      id: () => h.id(d) - 1,
+      id: () => h.id(d) - HOST_ID_BASE,
       pos: () => {
         const [x, y] = h.pos(d);
         return [x, y];
       },
       move: (dx, dy) => h.move(d, dx, dy),
       stop: () => h.stop(d),
-      neighbors: () => h.neighbors(d).map((n) => ({ id: n.id - 1, dx: n.dx, dy: n.dy, dist: n.dist, data: n.data })),
+      neighbors: () => {
+        const ns = h.neighbors(d);
+        this.alloc(arrBytes(ns.length) + ns.length * (32 + 5 * 24));
+        // fresh script objects per call; `data` is the engine's deep-frozen inbox, shared read-only
+        return ns.map((n) => {
+          const o = newObject();
+          o.id = n.id - HOST_ID_BASE;
+          o.dx = n.dx;
+          o.dy = n.dy;
+          o.dist = n.dist;
+          o.data = Object.isFrozen(n.data) ? n.data : this.frozenHostData(n.data);
+          return o;
+        });
+      },
       broadcast: (key, value) => {
         if (containsFunction(value)) this.fail("functions cannot be broadcast");
+        // bound the text before the engine serialises it (shared sub-arrays can multiply its size)
+        jsonStringify({ charge() {}, fail: (m: string, k?: ErrKind) => this.fail(m, k) } as unknown as NativeCtx, value, "", Math.max(this.cap, 4096));
         h.broadcast(d, key, (value === undefined ? null : value) as LuaValue);
       },
       light: (r, g, b) => h.light(d, r, g, b),
@@ -222,68 +350,83 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     };
   }
 
+  private frozenHostData(v: unknown): unknown {
+    if (v === null || typeof v !== "object") return v;
+    let p = this.shared.plans.get(v);
+    if (p === undefined) {
+      p = frozenCopy(v);
+      this.shared.plans.set(v, p);
+    }
+    return p;
+  }
+
   // ---------------------------------------------------------------- NativeCtx
 
   charge(n: number): void {
     this.extra += n;
   }
 
+  /** Charge `bytes` about to be created (not yet reachable) against the cap. */
   alloc(bytes: number): void {
     this.allocated += bytes;
-    if (this.allocated > this.allocLimit) this.collect();
+    if (this.allocated > this.allocLimit) this.collect(bytes);
   }
 
-  fail(message: string): never {
-    throw new RuntimeErr(message);
+  get memoryCap(): number {
+    return this.cap;
   }
 
-  /** Measure live memory; throw if over the cap. Deterministic: depends only on the drone's state. */
-  private collect(): void {
+  fail(message: string, kind: ErrKind = "TypeError"): never {
+    throw new RuntimeErr(message, kind);
+  }
+
+  /** Measure live memory (plus `pending` bytes about to be created); throw if over the cap. Deterministic: depends only on the drone's state. */
+  private collect(pending: number): void {
     const live = this.measure();
-    if (live > this.cap) throw new MemoryErr(`not enough memory: about ${live} bytes in use, the limit is ${this.cap}`);
+    if (live + pending > this.cap) throw new MemoryErr(`not enough memory: about ${live + pending} bytes in use, the limit is ${this.cap}`);
     this.lastLive = live;
-    this.allocated = 0;
+    this.allocated = pending;
     this.allocLimit = Math.max(1024, this.cap - live);
   }
 
-  /** Approximate bytes held by values reachable from globals, the stack and frames. */
+  /** Approximate bytes held by values reachable from globals, the stack and frames. Iterative: any depth. */
   private measure(): number {
     const seen = new Set<object>();
-    let total = 0;
-    const visit = (v: unknown, depth: number): void => {
+    let total = 8 * this.sp + 64 * this.frames.length;
+    const todo: unknown[] = [];
+    for (const g of this.globals) todo.push(g);
+    for (let i = 0; i < this.sp; i++) todo.push(this.s[i]);
+    for (const f of this.frames) todo.push(f.closure);
+    while (todo.length) {
+      const v = todo.pop();
       if (typeof v === "string") {
         total += 16 + v.length;
-        return;
+        continue;
       }
-      if (v === null || typeof v !== "object") return;
-      if (seen.has(v) || Object.isFrozen(v)) return; // frozen: shared host data (plan, broadcasts)
+      if (v === null || typeof v !== "object") continue;
+      if (seen.has(v) || Object.isFrozen(v)) continue; // frozen: shared host data (plan, broadcasts)
       seen.add(v);
-      if (depth > 4000) return;
       if (v instanceof Box) {
         total += 16;
-        visit(v.v, depth + 1);
+        todo.push(v.v);
       } else if (v instanceof Closure) {
-        if (v[PROTO].prelude) return;
+        if (v[PROTO].prelude) continue;
         total += 32 + 8 * v[UPVALS].length;
-        for (const b of v[UPVALS]) visit(b, depth + 1);
+        for (const b of v[UPVALS]) todo.push(b);
       } else if (v instanceof Fn) {
-        return;
+        continue;
       } else if (Array.isArray(v)) {
         total += 32 + 8 * v.length;
-        for (const x of v) visit(x, depth + 1);
+        for (const x of v) todo.push(x);
       } else {
         const keys = Object.keys(v);
         total += 32 + 16 * keys.length;
         for (const k of keys) {
           total += 16 + k.length;
-          visit((v as Record<string, unknown>)[k], depth + 1);
+          todo.push((v as Record<string, unknown>)[k]);
         }
       }
-    };
-    for (const g of this.globals) visit(g, 0);
-    for (let i = 0; i < this.sp; i++) visit(this.s[i], 0);
-    for (const f of this.frames) visit(f.closure, 0);
-    total += 8 * this.sp + 64 * this.frames.length;
+    }
     return total;
   }
 
@@ -291,16 +434,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
 
   /** The engine hands plan() data here instead of loading a Lua prelude chunk. */
   loadPlan(plan: LuaValue): void {
-    if (plan === null || typeof plan !== "object") {
-      this.planData = plan;
-      return;
-    }
-    let p = this.shared.plans.get(plan);
-    if (p === undefined) {
-      p = frozenCopy(plan);
-      this.shared.plans.set(plan, p);
-    }
-    this.planData = p;
+    this.planData = this.frozenHostData(plan);
   }
 
   load(source: string, chunkName: string): LoadResult {
@@ -388,22 +522,33 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   private exec(): StepResult {
     const budget = Math.max(1, Math.floor(this.opts.limits.instructionBudget));
     let code: number;
+    setStringLimit(Math.max(this.cap, 1024));
     try {
       code = this.run();
     } catch (e) {
       const used = budget - Math.max(0, this.left);
       const line = this.currentLine();
-      if (e instanceof MemoryErr) {
+      if (e instanceof MemoryErr || e instanceof MemoryLimitErr) {
         this.dead = true;
+        this.lastErrorKind = "Memory";
         this.reset();
-        return { status: "memory", instructions: used, error: { message: `${this.chunk}:${line ?? "?"}: ${e.message}`, line } };
+        const msg = e instanceof MemoryErr ? e.message : `not enough memory: ${e.message} would pass the limit of ${this.cap} bytes`;
+        return { status: "memory", instructions: used, error: { message: `${this.chunk}:${line ?? "?"}: ${msg}`, line } };
       }
       let message: string;
-      if (e instanceof RuntimeErr) message = e.message;
-      else if (e instanceof HostError) message = e.message;
-      else if (e instanceof TypeError && this.readOnlyWrite()) message = "this value is read-only: it comes from plan() or a neighbour's broadcast; copy it into a new object to change it";
-      else if (e instanceof RangeError && /call stack/i.test(e.message)) message = "too much recursion";
-      else message = `internal engine error: ${e instanceof Error ? e.message : String(e)}`;
+      let kind: ErrKind = "TypeError";
+      if (e instanceof RuntimeErr) {
+        message = e.message;
+        kind = e.kind;
+      } else if (e instanceof HostError) {
+        message = e.message;
+        kind = "Host";
+      } else if (e instanceof TypeError && this.readOnlyWrite()) message = "this value is read-only: it comes from plan() or a neighbour's broadcast; copy it into a new object to change it";
+      else if (e instanceof RangeError && /call stack/i.test(e.message)) {
+        message = "too much recursion";
+        kind = "RangeError";
+      } else message = `internal engine error: ${e instanceof Error ? e.message : String(e)}`;
+      this.lastErrorKind = kind;
       this.reset();
       return { status: "error", instructions: used, error: { message: `${this.chunk}:${line ?? "?"}: ${message}`, line } };
     }
@@ -430,7 +575,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     const f = this.frames[this.frames.length - 1];
     if (!f) return false;
     const op = f.proto.code[f.pc];
-    return op === O.SETP || op === O.SETE;
+    return op === O.SETP || op === O.SETE || op === O.CALLM || op === O.CALLMV;
   }
 
   /** Source line of the innermost user (non-prelude) frame. */
@@ -520,6 +665,13 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return out;
   }
 
+  /** The raw value of a global (tests, the fuzzer): script values, not inspector views. */
+  globalValue(name: string): unknown {
+    const i = this.program ? this.program.globals.indexOf(name) : -1;
+    const v = i >= 0 ? this.globals[i] : undefined;
+    return v === TDZ ? undefined : v;
+  }
+
   memoryUsed(): number {
     if (this.disposed) return 0;
     return this.measure();
@@ -537,17 +689,174 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return this.currentLine();
   }
 
+  // ---------------------------------------------------------------- snapshot and restore
+
+  /** The full drone state (heap, stack, frames, globals, counters, RNG, debugger settings) as plain data. Only between VM calls. */
+  snapshot(): DroneSnapshot {
+    const index = new Map<unknown, number>();
+    const heap: SnapHeap[] = [];
+    const todo: [unknown, number][] = [];
+    let bytes = 256;
+    const ref = (v: unknown): SnapValue => {
+      if (v === TDZ || (v !== null && typeof v === "object")) {
+        let i = index.get(v);
+        if (i === undefined) {
+          i = heap.length;
+          heap.push({ t: "z" });
+          index.set(v, i);
+          todo.push([v, i]);
+        }
+        bytes += 16;
+        return { r: i };
+      }
+      if (typeof v === "string") bytes += 16 + v.length;
+      else bytes += 8;
+      return v as SnapValue;
+    };
+    const stack: SnapValue[] = [];
+    for (let i = 0; i < this.sp; i++) stack.push(ref(this.s[i]));
+    const frames = this.frames.map((f) => ({ closure: ref(f.closure), pc: f.pc, base: f.base }));
+    const globals = this.globals.map(ref);
+    const stepFn = ref(this.stepFn ?? undefined);
+    const result = ref(this.result);
+    while (todo.length) {
+      const [v, i] = todo.pop()!;
+      bytes += 32;
+      let e: SnapHeap;
+      if (v === TDZ) e = { t: "z" };
+      else if (Object.isFrozen(v)) e = { t: "x", x: v };
+      else if (v instanceof Box) e = { t: "b", v: ref(v.v) };
+      else if (v instanceof Closure) {
+        const p = v[PROTO];
+        e = { t: "c", p: p.prelude ? preludeKey(v) : p.index, u: v[UPVALS].map(ref) };
+      } else if (v instanceof NativeFn) e = { t: "n", id: v[NATIVE_ID] };
+      else if (v instanceof MethodFn) e = { t: "m", on: v[METHOD_ON], name: v.name };
+      else if (Array.isArray(v)) e = { t: "a", v: v.map(ref) };
+      else {
+        const k = Object.keys(v as object);
+        e = { t: "o", k, v: k.map((key) => ref((v as Record<string, unknown>)[key])) };
+      }
+      heap[i] = e;
+    }
+    const r = this.rng as unknown as { s0: number; s1: number; s2: number; s3: number };
+    const bps: number[] = [];
+    for (let l = 1; l < BP_LINES; l++) if (this.bp[l]) bps.push(l);
+    return {
+      version: 1,
+      heap,
+      stack,
+      frames,
+      globals,
+      stepFn,
+      result,
+      vm: {
+        midStep: this.midStep,
+        left: this.left,
+        stopDepth: this.stopDepth,
+        allocated: this.allocated,
+        allocLimit: this.allocLimit,
+        lastLive: this.lastLive,
+        dead: this.dead,
+        skipLine: this.skipLine,
+        pauseLine: this.pauseLine,
+        pauseDepth: this.pauseDepth,
+        pauseReason: this.pauseReason,
+        stepMode: MODE_NAMES[this.stepMode]!,
+        stepDepth: this.stepDepth,
+        breakpoints: bps,
+        rng: [r.s0, r.s1, r.s2, r.s3],
+      },
+      byteLength: bytes,
+    };
+  }
+
+  /** Put the drone back into the state of `snap` (taken from this VM, with the same program loaded). */
+  restore(snap: DroneSnapshot): void {
+    if (snap.version !== 1) throw new Error("JsDroneVM.restore: unknown snapshot version");
+    const prog = this.program;
+    const objs: unknown[] = snap.heap.map((e) => {
+      switch (e.t) {
+        case "a":
+          return [];
+        case "o":
+          return newObject();
+        case "x":
+          return e.x;
+        case "c": {
+          const p = typeof e.p === "string" ? PRELUDE.get(e.p)![PROTO] : e.p < 0 ? prog!.main : prog!.protos[e.p]!;
+          return new Closure(p, []);
+        }
+        case "b":
+          return new Box(undefined);
+        case "n":
+          return NATIVE_FNS[e.id];
+        case "m":
+          return methodFn(e.on, e.name);
+        case "z":
+          return TDZ;
+      }
+    });
+    const val = (v: SnapValue): unknown => (v !== null && typeof v === "object" ? objs[v.r] : v);
+    snap.heap.forEach((e, i) => {
+      const o = objs[i];
+      if (e.t === "a") for (const x of e.v) (o as unknown[]).push(val(x));
+      else if (e.t === "o") e.k.forEach((k, j) => ((o as Record<string, unknown>)[k] = val(e.v[j]!)));
+      else if (e.t === "c") for (const u of e.u) (o as Closure)[UPVALS].push(val(u) as Box);
+      else if (e.t === "b") (o as Box).v = val(e.v);
+    });
+    const frames: Frame[] = snap.frames.map((f) => {
+      const c = val(f.closure) as Closure;
+      return { proto: c[PROTO], closure: c, pc: f.pc, base: f.base };
+    });
+    let need = Math.max(256, snap.stack.length);
+    for (const f of frames) need = Math.max(need, f.base + f.proto.nslots + f.proto.maxStack);
+    const s = new Array<unknown>(need).fill(undefined);
+    snap.stack.forEach((v, i) => (s[i] = val(v)));
+    this.s = s;
+    this.sp = snap.stack.length;
+    this.frames = frames;
+    this.globals = snap.globals.map(val);
+    this.stepFn = (val(snap.stepFn) as Closure | undefined) ?? null;
+    this.result = val(snap.result);
+    const m = snap.vm;
+    this.midStep = m.midStep;
+    this.inStep = false;
+    this.left = m.left;
+    this.extra = 0;
+    this.stopDepth = m.stopDepth;
+    this.allocated = m.allocated;
+    this.allocLimit = m.allocLimit;
+    this.lastLive = m.lastLive;
+    this.dead = m.dead;
+    this.skipLine = m.skipLine;
+    this.pauseLine = m.pauseLine;
+    this.pauseDepth = m.pauseDepth;
+    this.pauseReason = m.pauseReason;
+    this.stepMode = MODES[m.stepMode];
+    this.stepDepth = m.stepDepth;
+    this.setBreakpoints(m.breakpoints);
+    this.rng = new Xoshiro128ss(m.rng[0], m.rng[1], m.rng[2], m.rng[3]);
+    this.nativeFrame = null;
+    this.updateDbg();
+  }
+
   // ---------------------------------------------------------------- calls
 
   /** Push a frame for `fn` whose callee slot is s[fp] and args s[fp+1 .. fp+argc]. Returns the new sp. */
   private enter(fn: Closure, fp: number, argc: number): number {
-    if (this.frames.length >= MAX_FRAMES) throw new RuntimeErr(`too much recursion: more than ${MAX_FRAMES} nested calls`);
+    if (this.frames.length >= MAX_FRAMES) throw new RuntimeErr(`too much recursion: more than ${MAX_FRAMES} nested calls`, "RangeError");
     const p = fn[PROTO];
     const base = fp + 1;
     const s = this.s;
-    const need = base + p.nslots + p.maxStack;
+    const need = base + Math.max(p.nslots, argc) + p.maxStack;
     while (s.length < need) s.push(undefined);
-    for (let i = argc; i < p.nparams; i++) s[base + i] = undefined;
+    if (p.rest) {
+      const r = p.nparams - 1;
+      const n = Math.max(0, argc - r);
+      this.alloc(arrBytes(n));
+      s[base + r] = n > 0 ? s.slice(base + r, base + argc) : [];
+      for (let i = argc; i < r; i++) s[base + i] = undefined;
+    } else for (let i = argc; i < p.nparams; i++) s[base + i] = undefined;
     this.frames.push({ proto: p, closure: fn, pc: 0, base });
     return base + p.nslots;
   }
@@ -561,138 +870,252 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return new Closure(p, ups);
   }
 
+  /** Expand the array on top of the stack into arguments (spread calls). Returns the new sp; the count is in this.spreadN. */
+  private spreadN = 0;
+  private spreadArgs(sp: number): number {
+    const s = this.s;
+    const a = s[--sp] as unknown[];
+    const n = a.length;
+    if (n > MAX_SPREAD_ARGS) throw new RuntimeErr(`too many arguments in a spread call: ${n} (at most ${MAX_SPREAD_ARGS})`, "RangeError");
+    while (s.length < sp + n + 8) s.push(undefined);
+    for (let i = 0; i < n; i++) s[sp + i] = a[i];
+    this.spreadN = n;
+    this.extra += n;
+    return sp + n;
+  }
+
   // ---------------------------------------------------------------- slow paths
 
   private desc(f: Frame, at: number): string {
     return f.proto.desc[at] ?? "value";
   }
 
+  private refuseBuiltin(proto: object, key: string, what: string, names: readonly string[]): void {
+    if (key in proto) {
+      const hint = suggest(key, names);
+      throw new RuntimeErr(`${what} have no \`${key}\` here${hint ? `; did you mean \`${hint}\`?` : ""} (available: ${names.join(", ")})`, "Unsupported");
+    }
+  }
+
+  /** obj[key] for every case the fast paths don't take. */
   private getSlow(o: unknown, k: unknown, f: Frame, at: number): unknown {
-    if (o === undefined || o === null) {
-      const d = this.desc(f, at);
-      throw new RuntimeErr(`cannot read \`${String(k)}\` of ${o} (\`${d}\` is ${o})`);
+    if (o === undefined || o === null) throw new RuntimeErr(`cannot read \`${typeof k === "string" || typeof k === "number" ? k : "property"}\` of ${o} (\`${this.desc(f, at)}\` is ${o})`);
+    const key = toKey(k);
+    switch (typeof o) {
+      case "string": {
+        if (key === "length") return o.length;
+        const i = arrayIndex(key);
+        if (i >= 0) return o[i];
+        if (typeof key === "string") {
+          if (STRING_METHODS.has(key)) return methodFn("string", key);
+          this.refuseBuiltin(String.prototype, key, "strings", STRING_METHOD_NAMES);
+        }
+        return undefined;
+      }
+      case "number":
+        if (typeof key === "string") {
+          if (NUMBER_METHODS.has(key)) return methodFn("number", key);
+          this.refuseBuiltin(Number.prototype, key, "numbers", NUMBER_METHOD_NAMES);
+        }
+        return undefined;
+      case "boolean":
+        if (key === "toString") return methodFn("boolean", key);
+        if (typeof key === "string") this.refuseBuiltin(Boolean.prototype, key, "booleans", ["toString"]);
+        return undefined;
+      case "object":
+        break;
+      default:
+        return undefined;
     }
-    if (typeof o === "string") {
-      if (k === "length") return o.length;
-      if (typeof k === "number") return o[k];
-      throw new RuntimeErr(`strings have no \`${String(k)}\` here (only \`.length\` and \`[i]\`)`);
-    }
-    if (typeof o !== "object") return undefined; // numbers, booleans: no properties
-    if (k === "__proto__") throw new RuntimeErr("`__proto__` is not supported");
+    if (key === "__proto__") throw new RuntimeErr("`__proto__` is not supported", "Unsupported");
     if (Array.isArray(o)) {
-      if (typeof k === "string" && ARRAY_METHODS.includes(k)) throw new RuntimeErr(`\`${this.desc(f, at)}.${k}\` is a method: call it, e.g. \`${this.desc(f, at)}.${k}(...)\``);
-      if (typeof k === "string" && /^(0|[1-9]\d*)$/.test(k)) return o[Number(k)];
+      const i = arrayIndex(key);
+      if (i >= 0) return o[i];
+      if (key === "length") return o.length;
+      if (typeof key === "string") {
+        if (ARRAY_METHOD_SET.has(key)) return methodFn("array", key);
+        this.refuseBuiltin(Array.prototype, key, "arrays", ARRAY_METHOD_NAMES);
+      }
       return undefined;
     }
-    const v = (o as Record<string, unknown>)[k as string];
-    if (typeof v === "function") throw new RuntimeErr(`\`${String(k)}\` is not supported on objects`);
-    return v;
+    const sk = String(key);
+    if (o instanceof Fn) {
+      if (sk === "name") return o.name;
+      if (sk in Function.prototype || sk === "length") throw new RuntimeErr(`functions have no \`${sk}\` here`, "Unsupported");
+      return undefined;
+    }
+    if (Object.prototype.hasOwnProperty.call(o, sk)) {
+      const v = (o as Record<string, unknown>)[sk];
+      if (typeof v === "function") throw new RuntimeErr(`\`${sk}\` is not supported on objects`, "Unsupported");
+      return v;
+    }
+    if (sk === "hasOwnProperty") return methodFn("object", sk);
+    if (OBJECT_PROTO_NAMES.has(sk)) throw new RuntimeErr(`\`${this.desc(f, at)}.${sk}\` is not supported: objects here have only their own fields (and \`hasOwnProperty\`)`, "Unsupported");
+    return undefined;
   }
 
   private setSlow(o: unknown, k: unknown, v: unknown, f: Frame, at: number): void {
     if (o === undefined || o === null) {
-      const d = this.desc(f, at);
-      throw new RuntimeErr(`cannot set \`${String(k)}\` of ${o} (\`${d}\` is ${o})`);
+      throw new RuntimeErr(`cannot set \`${typeof k === "string" || typeof k === "number" ? k : "property"}\` of ${o} (\`${this.desc(f, at)}\` is ${o})`);
     }
-    if (typeof o !== "object") throw new RuntimeErr(`cannot set \`${String(k)}\` on ${describeType(o)} (\`${this.desc(f, at)}\`)`);
-    if (k === "__proto__") throw new RuntimeErr("`__proto__` is not supported");
-    if (o instanceof Fn) throw new RuntimeErr("functions have no fields to set");
+    if (typeof o !== "object") throw new RuntimeErr(`cannot set a field on ${describeType(o)} (\`${this.desc(f, at)}\`)`);
+    if (o instanceof Fn) throw new RuntimeErr("functions have no fields to set", "Unsupported");
+    const key = toKey(k);
+    if (key === "__proto__") throw new RuntimeErr("`__proto__` is not supported", "Unsupported");
+    if (Object.isFrozen(o)) throw new RuntimeErr("this value is read-only: it comes from plan() or a neighbour's broadcast; copy it into a new object to change it");
     if (Array.isArray(o)) {
-      if (k === "length") {
-        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > o.length) throw new RuntimeErr("an array's length can only be made shorter");
+      if (key === "length") {
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > o.length) throw new RuntimeErr("an array's length can only be made shorter", "Unsupported");
         o.length = v;
         return;
       }
-      const i = typeof k === "string" && /^(0|[1-9]\d*)$/.test(k) ? Number(k) : k;
-      if (typeof i !== "number" || !Number.isInteger(i) || i < 0) throw new RuntimeErr(`arrays have numbered elements only: \`${String(k)}\` is not a valid index`);
-      if (i > o.length + 1024) throw new RuntimeErr(`index ${i} is too far past the end of the array (length ${o.length})`);
-      if (i >= o.length) this.alloc(8 * (i + 1 - o.length));
+      const i = arrayIndex(key);
+      if (i < 0) throw new RuntimeErr(`arrays have numbered elements only: \`${String(key)}\` is not a valid index`, "Unsupported");
+      if (i > o.length + 1024) throw new RuntimeErr(`index ${i} is too far past the end of the array (length ${o.length})`, "Unsupported");
+      if (i >= o.length) {
+        this.alloc(8 * (i + 1 - o.length));
+        while (o.length < i) o.push(undefined); // no holes: the gap reads as undefined, as it would in JS
+      }
       o[i] = v;
       return;
     }
     this.alloc(16);
-    (o as Record<string, unknown>)[k as string] = v;
+    (o as Record<string, unknown>)[String(key)] = v;
+  }
+
+  /** `k in o`. */
+  private hasProp(k: unknown, o: unknown, f: Frame, at: number): boolean {
+    if (o === null || typeof o !== "object") throw new RuntimeErr(`\`in\` needs an object on its right, but \`${this.desc(f, at)}\` is ${describeType(o)}`);
+    const key = toKey(k);
+    if (Array.isArray(o)) return key in o;
+    const sk = String(key);
+    if (o instanceof Fn) return sk === "name" || sk === "length" || sk in Function.prototype;
+    return Object.prototype.hasOwnProperty.call(o, sk) || sk in Object.prototype;
   }
 
   private add(a: unknown, b: unknown): unknown {
-    const r: unknown = (a as number) + (b as number);
-    if (typeof r === "string") {
-      if (a instanceof Fn || b instanceof Fn) {
-        const t = str(a) + str(b);
-        this.alloc(16 + t.length);
-        return t;
-      }
-      this.alloc(16 + r.length);
+    const pa = prim(a),
+      pb = prim(b);
+    if (typeof pa === "string" || typeof pb === "string") {
+      const sa = toStr(pa),
+        sb = toStr(pb);
+      this.alloc(strBytes(sa.length + sb.length));
+      return sa + sb;
     }
-    return r;
+    return (pa as number) + (pb as number); // primitives, neither a string: numeric addition
   }
 
-  private callMethod(f: Frame, at: number, name: string, argc: number, sp: number): { sp: number; enter: Closure | null; fp: number } {
+  private arith(op: number, a: unknown, b: unknown): number {
+    const x = toNum(a),
+      y = toNum(b);
+    switch (op) {
+      case O.SUB:
+        return x - y;
+      case O.MUL:
+        return x * y;
+      case O.DIV:
+        return x / y;
+      case O.MOD:
+        return x % y;
+      default:
+        return pow(x, y);
+    }
+  }
+
+  /** <, <=, >, >= on anything: primitives compare as JS does (strings by code units, else as numbers). */
+  private compare(op: number, a: unknown, b: unknown): boolean {
+    const x = prim(a) as number,
+      y = prim(b) as number;
+    switch (op) {
+      case O.LT:
+        return x < y;
+      case O.LE:
+        return x <= y;
+      case O.GT:
+        return x > y;
+      default:
+        return x >= y;
+    }
+  }
+
+  /** Method call on s[op], arguments s[op+1 .. sp). Returns the new sp; if this.mEnter is set, the caller enters it (callee slot op). */
+  private callMethod(f: Frame, at: number, name: string, argc: number, sp: number): number {
+    this.mEnter = null;
     const s = this.s;
     const op = sp - argc - 1;
     const o = s[op];
+    this.nativeFrame = f;
+    this.nativeAt = at;
     if (Array.isArray(o)) {
-      switch (name) {
-        case "push":
-          for (let i = 0; i < argc; i++) o.push(s[op + 1 + i]);
-          this.alloc(8 * argc);
-          s[op] = o.length;
-          return { sp: op + 1, enter: null, fp: op };
-        case "pop":
-          s[op] = o.pop();
-          return { sp: op + 1, enter: null, fp: op };
-        case "includes":
-        case "indexOf": {
-          const x = s[op + 1];
-          let i = 0;
-          for (; i < o.length; i++) if (o[i] === x || (name === "includes" && x !== x && o[i] !== o[i])) break;
-          this.charge(i);
-          s[op] = name === "includes" ? i < o.length : i < o.length ? i : -1;
-          return { sp: op + 1, enter: null, fp: op };
-        }
-        case "slice": {
-          const r = o.slice(argc > 0 ? (s[op + 1] as number) : undefined, argc > 1 ? (s[op + 2] as number) : undefined);
-          this.charge(r.length);
-          this.alloc(32 + 8 * r.length);
-          s[op] = r;
-          return { sp: op + 1, enter: null, fp: op };
-        }
-        case "join": {
-          const sep = argc > 0 && s[op + 1] !== undefined ? str(s[op + 1]) : ",";
-          const r = o.map((x) => (x === undefined || x === null ? "" : str(x))).join(sep);
-          this.charge(o.length);
-          this.alloc(16 + r.length);
-          s[op] = r;
-          return { sp: op + 1, enter: null, fp: op };
-        }
+      const nat = ARRAY_NATIVE.get(name);
+      if (nat) {
+        s[op] = nat(this, o, op + 1, argc);
+        return op + 1;
+      }
+      if (name === "sort" && (argc === 0 || s[op + 1] === undefined)) {
+        s[op] = defaultSort(this, o);
+        return op + 1;
       }
       const key = name === "reduce" && argc === 1 ? "reduce1" : name;
-      const fn = PRELUDE.get(key);
+      const fn = name === "reduce1" ? undefined : PRELUDE.get(key);
       if (!fn) {
-        const hint = suggest(name, ARRAY_METHODS);
-        throw new RuntimeErr(`arrays have no method \`${name}\`${hint ? `; did you mean \`${hint}\`?` : ""} (available: ${ARRAY_METHODS.join(", ")})`);
+        const hint = suggest(name, ARRAY_METHOD_NAMES);
+        throw new RuntimeErr(`arrays have no method \`${name}\`${hint ? `; did you mean \`${hint}\`?` : ""} (available: ${ARRAY_METHOD_NAMES.join(", ")})`, Array.prototype.hasOwnProperty(name) ? "Unsupported" : "TypeError");
       }
-      if (!(s[op + 1] instanceof Fn)) throw new RuntimeErr(`\`${name}()\` needs a function, e.g. \`${this.desc(f, at)}.${name}((x) => ...)\``);
+      if (argc === 0 || !(s[op + 1] instanceof Fn)) throw new RuntimeErr(`\`${name}()\` needs a function, e.g. \`${this.desc(f, at)}.${name}((x) => ...)\``);
       if (key === "reduce1" && o.length === 0) throw new RuntimeErr("`reduce()` of an empty array needs a starting value: `reduce(fn, start)`");
+      if (key === "sort" && Object.isFrozen(o)) throw new RuntimeErr("this array is read-only: it comes from plan() or a neighbour's broadcast; copy it first (`[...arr]`) to sort it");
       // [arr, args...] -> [helper, arr, args...]
+      while (s.length < sp + 2) s.push(undefined);
       for (let k = sp; k > op; k--) s[k] = s[k - 1];
       s[op] = fn;
-      return { sp: sp + 1, enter: fn, fp: op };
+      this.mEnter = fn;
+      return sp + 1;
+    }
+    switch (typeof o) {
+      case "string": {
+        const m = STRING_METHODS.get(name);
+        if (!m) {
+          const hint = suggest(name, STRING_METHOD_NAMES);
+          throw new RuntimeErr(`strings have no method \`${name}\`${hint ? `; did you mean \`${hint}\`?` : ""} (available: ${STRING_METHOD_NAMES.join(", ")})`, name in String.prototype ? "Unsupported" : "TypeError");
+        }
+        s[op] = m(this, o, op + 1, argc);
+        return op + 1;
+      }
+      case "number": {
+        const m = NUMBER_METHODS.get(name);
+        if (!m) throw new RuntimeErr(`numbers have no method \`${name}\` (available: ${NUMBER_METHOD_NAMES.join(", ")})`, name in Number.prototype ? "Unsupported" : "TypeError");
+        s[op] = m(this, o, op + 1, argc);
+        return op + 1;
+      }
+      case "boolean": {
+        const m = BOOLEAN_METHODS.get(name);
+        if (!m) throw new RuntimeErr(`booleans have no method \`${name}\``, name in Boolean.prototype ? "Unsupported" : "TypeError");
+        s[op] = m(this, o);
+        return op + 1;
+      }
     }
     if (o !== null && typeof o === "object" && !(o instanceof Fn)) {
-      const v = (o as Record<string, unknown>)[name];
+      const v = Object.prototype.hasOwnProperty.call(o, name) ? (o as Record<string, unknown>)[name] : undefined;
       if (v instanceof Closure) {
         s[op] = v; // [obj, args...] -> [fn, args...]: no `this`
-        return { sp, enter: v, fp: op };
+        this.mEnter = v;
+        return sp;
       }
       if (v instanceof NativeFn) {
-        s[op] = v;
-        return { sp, enter: null, fp: -1 };
+        s[op] = this.callNative(v[NATIVE_ID], f, at, op + 1, argc);
+        return op + 1;
       }
+      if (v instanceof MethodFn) throw new RuntimeErr(`\`${this.desc(f, at)}.${name}\` holds \`${v.name}\`, a method of ${v[METHOD_ON]}s: call it on one, e.g. \`list.${v.name}(...)\``);
+      if (v === undefined && name === "hasOwnProperty") {
+        s[op] = hasOwn(o, argc > 0 ? s[op + 1] : undefined);
+        return op + 1;
+      }
+      if (v === undefined && OBJECT_PROTO_NAMES.has(name)) throw new RuntimeErr(`\`${this.desc(f, at)}.${name}()\` is not supported: objects here have only their own fields (and \`hasOwnProperty\`)`, "Unsupported");
       throw new RuntimeErr(`\`${this.desc(f, at)}.${name}\` is not a function (it is ${describeType(typeof v === "function" ? undefined : v)})`);
     }
-    if (o === undefined || o === null) throw new RuntimeErr(`cannot call \`${name}\` of ${o} (\`${this.desc(f, at)}\` is ${o})`);
-    throw new RuntimeErr(`${describeType(o)} has no method \`${name}\``);
+    if (o instanceof Fn) throw new RuntimeErr(`functions have no method \`${name}\` here (\`call\`, \`apply\` and \`bind\` are not supported)`, "Unsupported");
+    throw new RuntimeErr(`cannot call \`${name}\` of ${o} (\`${this.desc(f, at)}\` is ${o})`);
   }
 
   private callNative(id: number, f: Frame, at: number, base: number, argc: number): unknown {
@@ -702,14 +1125,31 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     return NATIVE_IMPLS[id]!(this, base, argc);
   }
 
+  private notCallable(callee: unknown, f: Frame, at: number): never {
+    if (callee instanceof MethodFn) throw new RuntimeErr(`\`${this.desc(f, at)}\` is \`${callee.name}\`, a method of ${callee[METHOD_ON]}s: call it on one, e.g. \`list.${callee.name}(...)\``);
+    throw new RuntimeErr(`\`${this.desc(f, at)}\` is not a function (it is ${describeType(callee)})`);
+  }
+
+  /** Iterable for for...of / spread / array destructuring: arrays as they are, strings as code points. */
+  private iterable(v: unknown, f: Frame, at: number, what: string): unknown[] {
+    if (Array.isArray(v)) return v;
+    if (typeof v === "string") {
+      const a = codePoints(v);
+      this.alloc(arrBytes(a.length));
+      this.extra += a.length;
+      return a;
+    }
+    throw new RuntimeErr(what === "of" ? `\`${this.desc(f, at)}\` is ${describeType(v)}, not an array: \`for ... of\` works on arrays and strings (use \`Object.keys(obj)\` for an object's keys)` : what === "destructure" ? `cannot destructure \`${this.desc(f, at)}\`: it is ${describeType(v)}, not an array` : `cannot spread \`${this.desc(f, at)}\`: it is ${describeType(v)}, not an array or a string`);
+  }
+
   // ---------------------------------------------------------------- the interpreter loop
 
   // Case labels are numeric literals (opcode names in comments) so the switch
   // compiles to a jump table; jsvm.test.ts checks them against opcodes.ts.
   /** Run until the outermost call returns (R_DONE), the budget runs out (R_BUDGET) or the debugger pauses (R_PAUSED). */
   private run(): number {
-    const s = this.s;
     const frames = this.frames;
+    let s = this.s;
     let f = frames[frames.length - 1]!;
     let code = f.proto.code;
     let consts = f.proto.consts;
@@ -772,11 +1212,11 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             break;
           case 13: { // LOADB
             const v = (s[base + code[pc++]!] as Box).v;
-            if (v === TDZ) throw new RuntimeErr(`\`${this.slotName(f, code[pc - 1]!, at)}\` is used before its declaration`);
+            if (v === TDZ) throw new RuntimeErr(`\`${this.slotName(f, code[pc - 1]!, at)}\` is used before its declaration`, "ReferenceError");
             s[sp++] = v;
             break;
           }
-          case 14: // STOREB
+          case 14: // STOREB (also initialises a boxed declaration: no TDZ check)
             (s[base + code[pc++]!] as Box).v = s[--sp];
             break;
           case 15: // SETB
@@ -798,27 +1238,29 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           case 19: { // LOADU
             const i = code[pc++]!;
             const v = f.closure[UPVALS][i]!.v;
-            if (v === TDZ) throw new RuntimeErr(`\`${f.proto.upvalNames[i]}\` is used before its declaration`);
+            if (v === TDZ) throw new RuntimeErr(`\`${f.proto.upvalNames[i]}\` is used before its declaration`, "ReferenceError");
             s[sp++] = v;
             break;
           }
           case 20: // STOREU
-            f.closure[UPVALS][code[pc++]!]!.v = s[--sp];
+          case 21: { // SETU
+            const i = code[pc++]!;
+            const bx = f.closure[UPVALS][i]!;
+            if (bx.v === TDZ) throw new RuntimeErr(`\`${f.proto.upvalNames[i]}\` is used before its declaration`, "ReferenceError");
+            bx.v = code[at] === 20 /* STOREU */ ? s[--sp] : s[sp - 1];
             break;
-          case 21: // SETU
-            f.closure[UPVALS][code[pc++]!]!.v = s[sp - 1];
-            break;
+          }
           case 22: { // LOADG
             const g = code[pc++]!;
             const v = this.globals[g];
-            if (v === TDZ) throw new RuntimeErr(`\`${this.program!.globals[g]}\` is used before its declaration`);
+            if (v === TDZ) throw new RuntimeErr(`\`${this.program!.globals[g]}\` is used before its declaration`, "ReferenceError");
             s[sp++] = v;
             break;
           }
           case 23: // STOREG
           case 24: { // SETG
             const g = code[pc++]!;
-            if (this.globals[g] === TDZ) throw new RuntimeErr(`\`${this.program!.globals[g]}\` is used before its declaration`);
+            if (this.globals[g] === TDZ) throw new RuntimeErr(`\`${this.program!.globals[g]}\` is used before its declaration`, "ReferenceError");
             this.globals[g] = code[at] === 23 /* STOREG */ ? s[--sp] : s[sp - 1];
             break;
           }
@@ -826,7 +1268,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             this.globals[code[pc++]!] = s[--sp];
             break;
           case 26: // UNDEFREF
-            throw new RuntimeErr(consts[code[pc++]!] as string);
+            throw new RuntimeErr(consts[code[pc++]!] as string, "ReferenceError");
           case 27: // LOADBI
             s[sp++] = NATIVE_FNS[code[pc++]!];
             break;
@@ -835,11 +1277,12 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const k = consts[code[pc++]!] as string;
             if (typeof o === "object" && o !== null) {
               const v = (o as Record<string, unknown>)[k];
-              if (typeof v !== "function") {
+              if (v !== undefined && typeof v !== "function") {
                 s[sp - 1] = v;
                 break;
               }
             }
+            this.sp = sp;
             s[sp - 1] = this.getSlow(o, k, f, at);
             break;
           }
@@ -848,11 +1291,12 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const k = consts[code[pc++]!] as string;
             if (typeof o === "object" && o !== null) {
               const v = (o as Record<string, unknown>)[k];
-              if (typeof v !== "function") {
+              if (v !== undefined && typeof v !== "function") {
                 s[sp++] = v;
                 break;
               }
             }
+            this.sp = sp;
             s[sp++] = this.getSlow(o, k, f, at);
             break;
           }
@@ -864,13 +1308,18 @@ export class JsDroneVM implements DroneVM, NativeCtx {
                 s[sp - 1] = o[k];
                 break;
               }
-            } else if (typeof k === "string" && typeof o === "object" && o !== null && !Array.isArray(o) && k !== "__proto__") {
+              if (typeof o === "string") {
+                s[sp - 1] = o[k];
+                break;
+              }
+            } else if (typeof k === "string" && typeof o === "object" && o !== null && !Array.isArray(o)) {
               const v = (o as Record<string, unknown>)[k];
-              if (typeof v !== "function") {
+              if (v !== undefined && typeof v !== "function" && k !== "__proto__") {
                 s[sp - 1] = v;
                 break;
               }
             }
+            this.sp = sp;
             s[sp - 1] = this.getSlow(o, k, f, at);
             break;
           }
@@ -881,7 +1330,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             this.sp = sp;
             f.pc = at;
             if (typeof o === "object" && o !== null && !Array.isArray(o) && !(o instanceof Fn)) {
-              if ((this.allocated += 16) > this.allocLimit) this.collect();
+              if ((this.allocated += 16) > this.allocLimit) this.collect(0);
               (o as Record<string, unknown>)[k] = v;
             } else this.setSlow(o, k, v, f, at);
             s[sp - 1] = v;
@@ -894,7 +1343,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             this.sp = sp;
             f.pc = at;
             if (typeof k === "number" && Array.isArray(o) && Number.isInteger(k) && k >= 0 && k < o.length) o[k] = v;
-            else this.setSlow(o, typeof k === "number" || typeof k === "string" ? k : String(k), v, f, at);
+            else this.setSlow(o, k, v, f, at);
             s[sp - 1] = v;
             break;
           }
@@ -902,50 +1351,39 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const b = s[--sp];
             const a = s[sp - 1];
             if (typeof a === "number" && typeof b === "number") s[sp - 1] = a + b;
-            else {
+            else if (typeof a === "string" && typeof b === "string") {
+              const r = a + b;
+              this.sp = sp;
+              if ((this.allocated += 16 + r.length) > this.allocLimit) this.collect(16 + r.length);
+              s[sp - 1] = r;
+            } else {
               this.sp = sp;
               s[sp - 1] = this.add(a, b);
             }
             break;
           }
-          case 34: { // SUB
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) - b;
-            break;
-          }
-          case 35: { // MUL
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) * b;
-            break;
-          }
-          case 36: { // DIV
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) / b;
-            break;
-          }
+          case 34: // SUB
+          case 35: // MUL
+          case 36: // DIV
           case 37: { // MOD
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) % b;
+            const b = s[--sp];
+            const a = s[sp - 1];
+            if (typeof a === "number" && typeof b === "number") {
+              const op = code[at];
+              s[sp - 1] = op === 34 /* SUB */ ? a - b : op === 35 /* MUL */ ? a * b : op === 36 /* DIV */ ? a / b : a % b;
+            } else s[sp - 1] = this.arith(code[at]!, a, b);
             break;
           }
-          case 38: { // LT
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) < b;
-            break;
-          }
-          case 39: { // LE
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) <= b;
-            break;
-          }
-          case 40: { // GT
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) > b;
-            break;
-          }
+          case 38: // LT
+          case 39: // LE
+          case 40: // GT
           case 41: { // GE
-            const b = s[--sp] as number;
-            s[sp - 1] = (s[sp - 1] as number) >= b;
+            const b = s[--sp];
+            const a = s[sp - 1];
+            if (typeof a === "number" && typeof b === "number") {
+              const op = code[at];
+              s[sp - 1] = op === 38 /* LT */ ? a < b : op === 39 /* LE */ ? a <= b : op === 40 /* GT */ ? a > b : a >= b;
+            } else s[sp - 1] = this.compare(code[at]!, a, b);
             break;
           }
           case 42: { // SEQ
@@ -958,27 +1396,36 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             s[sp - 1] = s[sp - 1] !== b;
             break;
           }
-          case 44: // NEG
-            s[sp - 1] = -(s[sp - 1] as number);
+          case 44: { // NEG
+            const a = s[sp - 1];
+            s[sp - 1] = typeof a === "number" ? -a : -toNum(a);
             break;
-          case 45: // POS
-            s[sp - 1] = +(s[sp - 1] as number);
+          }
+          case 45: { // POS
+            const a = s[sp - 1];
+            s[sp - 1] = typeof a === "number" ? a : toNum(a);
             break;
+          }
           case 46: // NOT
             s[sp - 1] = !s[sp - 1];
             break;
           case 47: // TYPEOF
             s[sp - 1] = typeOf(s[sp - 1]);
             break;
-          case 48: // INC
-            s[sp - 1] = +(s[sp - 1] as number) + 1;
+          case 48: { // INC
+            const a = s[sp - 1];
+            s[sp - 1] = (typeof a === "number" ? a : toNum(a)) + 1;
             break;
-          case 49: // DEC
-            s[sp - 1] = +(s[sp - 1] as number) - 1;
+          }
+          case 49: { // DEC
+            const a = s[sp - 1];
+            s[sp - 1] = (typeof a === "number" ? a : toNum(a)) - 1;
             break;
+          }
           case 50: { // INCL
             const i = base + code[pc++]!;
-            s[i] = +(s[i] as number) + code[pc++]!;
+            const a = s[i];
+            s[i] = (typeof a === "number" ? a : toNum(a)) + code[pc++]!;
             break;
           }
           case 51: // JMP
@@ -1022,6 +1469,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
               f.pc = pc;
               this.sp = sp;
               sp = this.enter(callee, fp, argc);
+              s = this.s;
               f = frames[frames.length - 1]!;
               code = f.proto.code;
               consts = f.proto.consts;
@@ -1030,7 +1478,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             } else if (callee instanceof NativeFn) {
               f.pc = at;
               this.sp = sp;
-              s[fp] = this.callNative(callee.id, f, at, fp + 1, argc);
+              s[fp] = this.callNative(callee[NATIVE_ID], f, at, fp + 1, argc);
               sp = fp + 1;
               if (this.extra) {
                 left -= this.extra;
@@ -1038,7 +1486,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
               }
             } else {
               f.pc = at;
-              throw new RuntimeErr(`\`${this.desc(f, at)}\` is not a function (it is ${describeType(callee)})`);
+              this.notCallable(callee, f, at);
             }
             break;
           }
@@ -1047,25 +1495,31 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const argc = code[pc++]!;
             f.pc = at;
             this.sp = sp;
-            const r = this.callMethod(f, at, name, argc, sp);
+            const o = s[sp - argc - 1];
+            if (name === "push" && argc === 1 && Array.isArray(o)) {
+              // the hot one, inline (a frozen array throws a TypeError: the read-only message)
+              if ((this.allocated += 8) > this.allocLimit) this.collect(8);
+              s[sp - 2] = o.push(s[sp - 1]);
+              sp--;
+              break;
+            }
+            sp = this.callMethod(f, at, name, argc, sp);
             if (this.extra) {
               left -= this.extra;
               this.extra = 0;
             }
-            if (r.enter) {
+            const fn = this.mEnter;
+            if (fn) {
               f.pc = pc;
-              sp = this.enter(r.enter, r.fp, r.sp - r.fp - 1);
+              const fp = sp - (fn[PROTO].prelude ? argc + 2 : argc + 1);
+              sp = this.enter(fn, fp, sp - fp - 1);
+              s = this.s;
               f = frames[frames.length - 1]!;
               code = f.proto.code;
               consts = f.proto.consts;
               pc = 0;
               base = f.base;
-            } else if (r.fp < 0) {
-              // a builtin stored in an object field
-              const fp = sp - argc - 1;
-              s[fp] = this.callNative((s[fp] as NativeFn).id, f, at, fp + 1, argc);
-              sp = fp + 1;
-            } else sp = r.sp;
+            }
             break;
           }
           case 59: { // CALLN
@@ -1109,20 +1563,20 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             s[sp++] = a;
             this.sp = sp;
             f.pc = at;
-            if ((this.allocated += 32 + 8 * n) > this.allocLimit) this.collect();
+            if ((this.allocated += 32 + 8 * n) > this.allocLimit) this.collect(0);
             break;
           }
           case 63: { // OBJ
             const keys = consts[code[pc++]!] as string[];
             const n = code[pc++]!;
-            const o: Record<string, unknown> = {};
+            const o = newObject();
             const b = sp - n;
             for (let i = 0; i < n; i++) o[keys[i]!] = s[b + i];
             sp = b;
             s[sp++] = o;
             this.sp = sp;
             f.pc = at;
-            if ((this.allocated += 32 + 16 * n) > this.allocLimit) this.collect();
+            if ((this.allocated += 32 + 16 * n) > this.allocLimit) this.collect(0);
             break;
           }
           case 64: { // CLOSURE
@@ -1130,14 +1584,17 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             s[sp++] = this.makeClosure(p, f);
             this.sp = sp;
             f.pc = at;
-            if ((this.allocated += 32 + 4 * p.captures.length) > this.allocLimit) this.collect();
+            if ((this.allocated += 32 + 4 * p.captures.length) > this.allocLimit) this.collect(0);
             break;
           }
           case 65: { // FOROF_INIT
             const v = s[sp - 1];
             if (!Array.isArray(v)) {
               f.pc = at;
-              throw new RuntimeErr(`\`${this.desc(f, at)}\` is ${describeType(v)}, not an array: \`for ... of\` works on arrays (use \`Object.keys(obj)\` for an object's keys)`);
+              this.sp = sp;
+              s[sp - 1] = this.iterable(v, f, at, "of");
+              left -= this.extra;
+              this.extra = 0;
             }
             break;
           }
@@ -1154,13 +1611,17 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           }
           case 67: { // TEMPLATE
             const n = code[pc++]!;
+            f.pc = at;
+            this.sp = sp;
             let out = "";
-            for (let i = sp - n; i < sp; i++) out += str(s[i]);
+            for (let i = sp - n; i < sp; i++) {
+              const v = s[i];
+              out += typeof v === "string" ? v : toStr(v);
+            }
             sp -= n;
             s[sp++] = out;
             this.sp = sp;
-            f.pc = at;
-            if ((this.allocated += 16 + out.length) > this.allocLimit) this.collect();
+            if ((this.allocated += 16 + out.length) > this.allocLimit) this.collect(0);
             break;
           }
           case 68: { // LINE
@@ -1189,12 +1650,15 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           }
           case 69: { // UNPACK
             const n = code[pc++]!;
-            const a = s[--sp];
+            let a = s[--sp];
             if (!Array.isArray(a)) {
               f.pc = at;
-              throw new RuntimeErr(`cannot destructure \`${this.desc(f, at)}\`: it is ${describeType(a)}, not an array`);
+              this.sp = sp + 1;
+              a = this.iterable(a, f, at, "destructure");
+              left -= this.extra;
+              this.extra = 0;
             }
-            for (let i = 0; i < n; i++) s[sp++] = a[i];
+            for (let i = 0; i < n; i++) s[sp++] = (a as unknown[])[i];
             break;
           }
           case 70: { // UNPACKO
@@ -1202,35 +1666,27 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             const n = code[pc++]!;
             const o = s[--sp];
             f.pc = at;
+            this.sp = sp;
             if (o === undefined || o === null) throw new RuntimeErr(`cannot destructure \`${this.desc(f, at)}\`: it is ${o}`);
+            const plain = typeof o === "object" && !Array.isArray(o) && !(o instanceof Fn);
             for (let i = 0; i < n; i++) {
               const k = keys[i]!;
-              const v = typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined;
-              s[sp++] = typeof v === "function" ? this.getSlow(o, k, f, at) : v;
+              const v = plain ? (o as Record<string, unknown>)[k] : undefined;
+              s[sp++] = v !== undefined && typeof v !== "function" ? v : this.getSlow(o, k, f, at);
             }
             break;
           }
-          case 71: { // JLT
-            const b = s[--sp] as number;
-            if ((s[--sp] as number) < b) pc++;
-            else pc = code[pc]!;
-            break;
-          }
-          case 72: { // JLE
-            const b = s[--sp] as number;
-            if ((s[--sp] as number) <= b) pc++;
-            else pc = code[pc]!;
-            break;
-          }
-          case 73: { // JGT
-            const b = s[--sp] as number;
-            if ((s[--sp] as number) > b) pc++;
-            else pc = code[pc]!;
-            break;
-          }
+          case 71: // JLT
+          case 72: // JLE
+          case 73: // JGT
           case 74: { // JGE
-            const b = s[--sp] as number;
-            if ((s[--sp] as number) >= b) pc++;
+            const b = s[--sp];
+            const a = s[--sp];
+            const op = code[at];
+            let r: boolean;
+            if (typeof a === "number" && typeof b === "number") r = op === 71 /* JLT */ ? a < b : op === 72 /* JLE */ ? a <= b : op === 73 /* JGT */ ? a > b : a >= b;
+            else r = this.compare(op === 71 /* JLT */ ? O.LT : op === 72 /* JLE */ ? O.LE : op === 73 /* JGT */ ? O.GT : O.GE, a, b);
+            if (r) pc++;
             else pc = code[pc]!;
             break;
           }
@@ -1257,15 +1713,21 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             }
             break;
           }
-          case 78: // SUBI
-            s[sp - 1] = (s[sp - 1] as number) - code[pc++]!;
+          case 78: { // SUBI
+            const a = s[sp - 1];
+            s[sp - 1] = (typeof a === "number" ? a : toNum(a)) - code[pc++]!;
             break;
-          case 79: // MULI
-            s[sp - 1] = (s[sp - 1] as number) * code[pc++]!;
+          }
+          case 79: { // MULI
+            const a = s[sp - 1];
+            s[sp - 1] = (typeof a === "number" ? a : toNum(a)) * code[pc++]!;
             break;
-          case 80: // MODI
-            s[sp - 1] = (s[sp - 1] as number) % code[pc++]!;
+          }
+          case 80: { // MODI
+            const a = s[sp - 1];
+            s[sp - 1] = (typeof a === "number" ? a : toNum(a)) % code[pc++]!;
             break;
+          }
           case 81: { // ADDL
             const v = s[--sp];
             const i = base + code[pc++]!;
@@ -1289,6 +1751,174 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             } else pc = code[pc + 1]!;
             break;
           }
+          case 83: { // POW
+            const b = s[--sp];
+            const a = s[sp - 1];
+            f.pc = at;
+            this.sp = sp;
+            s[sp - 1] = pow(typeof a === "number" ? a : toNum(a), typeof b === "number" ? b : toNum(b));
+            break;
+          }
+          case 84: { // IN
+            const o = s[--sp];
+            f.pc = at;
+            this.sp = sp;
+            s[sp - 1] = this.hasProp(s[sp - 1], o, f, at);
+            break;
+          }
+          case 85: { // JNIL
+            const v = s[sp - 1];
+            if (v === undefined || v === null) {
+              sp -= code[pc + 1]!;
+              s[sp - 1] = undefined;
+              pc = code[pc]!;
+            } else pc += 2;
+            break;
+          }
+          case 86: { // APPEND
+            const v = s[--sp];
+            (s[sp - 1] as unknown[]).push(v);
+            this.sp = sp;
+            f.pc = at;
+            if ((this.allocated += 8) > this.allocLimit) this.collect(0);
+            break;
+          }
+          case 87: { // SPREADA
+            const it = s[--sp];
+            f.pc = at;
+            this.sp = sp + 1;
+            const src = this.iterable(it, f, at, "spread");
+            this.alloc(8 * src.length);
+            const dst = s[sp - 1] as unknown[];
+            for (let i = 0; i < src.length; i++) dst.push(src[i]);
+            left -= this.extra + src.length;
+            this.extra = 0;
+            break;
+          }
+          case 88: { // OBJSPREAD
+            const src = s[--sp];
+            f.pc = at;
+            this.sp = sp + 1;
+            const keys = spreadKeys(src);
+            this.alloc(16 * keys.length);
+            const o = s[sp - 1] as Record<string, unknown>;
+            for (const k of keys) {
+              if (k === "__proto__") throw new RuntimeErr("`__proto__` is not supported", "Unsupported");
+              o[k] = typeof src === "string" ? src[Number(k)] : (src as Record<string, unknown>)[k];
+            }
+            left -= keys.length;
+            break;
+          }
+          case 89: { // OBJSET
+            const v = s[--sp];
+            (s[sp - 1] as Record<string, unknown>)[consts[code[pc++]!] as string] = v;
+            this.sp = sp;
+            f.pc = at;
+            if ((this.allocated += 16) > this.allocLimit) this.collect(0);
+            break;
+          }
+          case 90: { // CALLV
+            f.pc = at;
+            this.sp = sp;
+            sp = this.spreadArgs(sp);
+            const argc = this.spreadN;
+            left -= this.extra;
+            this.extra = 0;
+            const fp = sp - argc - 1;
+            const callee = s[fp];
+            if (callee instanceof Closure) {
+              f.pc = pc;
+              this.sp = sp;
+              sp = this.enter(callee, fp, argc);
+              s = this.s;
+              f = frames[frames.length - 1]!;
+              code = f.proto.code;
+              consts = f.proto.consts;
+              pc = 0;
+              base = f.base;
+            } else if (callee instanceof NativeFn) {
+              this.sp = sp;
+              s[fp] = this.callNative(callee[NATIVE_ID], f, at, fp + 1, argc);
+              sp = fp + 1;
+              left -= this.extra;
+              this.extra = 0;
+            } else this.notCallable(callee, f, at);
+            break;
+          }
+          case 91: { // CALLMV
+            const name = consts[code[pc++]!] as string;
+            f.pc = at;
+            this.sp = sp;
+            sp = this.spreadArgs(sp);
+            const argc = this.spreadN;
+            this.sp = sp;
+            sp = this.callMethod(f, at, name, argc, sp);
+            left -= this.extra;
+            this.extra = 0;
+            const fn = this.mEnter;
+            if (fn) {
+              f.pc = pc;
+              const fp = sp - (fn[PROTO].prelude ? argc + 2 : argc + 1);
+              sp = this.enter(fn, fp, sp - fp - 1);
+              s = this.s;
+              f = frames[frames.length - 1]!;
+              code = f.proto.code;
+              consts = f.proto.consts;
+              pc = 0;
+              base = f.base;
+            }
+            break;
+          }
+          case 92: { // TOARR
+            const v = s[sp - 1];
+            if (!Array.isArray(v)) {
+              f.pc = at;
+              this.sp = sp;
+              s[sp - 1] = this.iterable(v, f, at, "destructure");
+              left -= this.extra;
+              this.extra = 0;
+            }
+            break;
+          }
+          case 93: { // OBJCHK
+            const v = s[sp - 1];
+            if (v === undefined || v === null) {
+              f.pc = at;
+              throw new RuntimeErr(`cannot destructure \`${this.desc(f, at)}\`: it is ${v}`);
+            }
+            break;
+          }
+          case 94: { // RESTA
+            const n = code[pc++]!;
+            const a = s[sp - 1] as unknown[];
+            const len = Math.max(0, a.length - n);
+            this.sp = sp;
+            f.pc = at;
+            this.alloc(arrBytes(len));
+            s[sp - 1] = a.slice(n);
+            left -= len;
+            break;
+          }
+          case 95: { // RESTO
+            const skip = consts[code[pc++]!] as string[];
+            const src = s[sp - 1];
+            this.sp = sp;
+            f.pc = at;
+            const keys = spreadKeys(src).filter((k) => !skip.includes(k));
+            this.alloc(32 + 16 * keys.length);
+            const o = newObject();
+            for (const k of keys) o[k] = typeof src === "string" ? src[Number(k)] : (src as Record<string, unknown>)[k];
+            s[sp - 1] = o;
+            left -= keys.length;
+            break;
+          }
+          case 96: // JNUNDEF
+            if (s[sp - 1] !== undefined) pc = code[pc]!;
+            else {
+              sp--;
+              pc++;
+            }
+            break;
           default:
             throw new Error(`bad opcode ${code[at]} at ${at}`);
         }
@@ -1307,6 +1937,17 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   }
 }
 
+function preludeKey(c: Closure): string {
+  for (const [k, v] of PRELUDE) if (v === c) return k;
+  throw new Error("snapshot: unknown prelude function");
+}
+
+/** Snapshot of every drone VM of a runtime (World checkpoints). */
+interface JsRuntimeSnapshot extends RuntimeSnapshot {
+  readonly vms: readonly JsDroneVM[];
+  readonly drones: readonly DroneSnapshot[];
+}
+
 export class JsRuntime implements LuaRuntime {
   private readonly shared: SharedCaches = { programs: new Map(), plans: new WeakMap() };
   readonly vms: JsDroneVM[] = [];
@@ -1317,8 +1958,19 @@ export class JsRuntime implements LuaRuntime {
     return vm;
   }
 
-  snapshot?(): RuntimeSnapshot;
-  restore?(snapshot: RuntimeSnapshot): void;
+  /** Every drone's state as plain data. Call only between VM calls. */
+  snapshot(): RuntimeSnapshot {
+    const drones = this.vms.map((vm) => vm.snapshot());
+    const snap: JsRuntimeSnapshot = { vms: [...this.vms], drones, byteLength: drones.reduce((n, d) => n + d.byteLength, 0) };
+    return snap;
+  }
+
+  restore(snapshot: RuntimeSnapshot): void {
+    const s = snapshot as JsRuntimeSnapshot;
+    if (!Array.isArray(s.drones) || !Array.isArray(s.vms)) throw new Error("JsRuntime.restore: not a snapshot of this runtime");
+    if (s.vms.length !== this.vms.length || s.vms.some((vm, i) => vm !== this.vms[i])) throw new Error("JsRuntime.restore: drones were created or disposed since the snapshot");
+    this.vms.forEach((vm, i) => vm.restore(s.drones[i]!));
+  }
 }
 
 export async function loadJsRuntime(): Promise<LuaRuntime> {

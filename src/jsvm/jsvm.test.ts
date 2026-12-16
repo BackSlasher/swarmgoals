@@ -3,7 +3,7 @@
 // breakpoints and stepping, memory cap, determinism.
 
 import { describe, expect, it } from "vitest";
-import { mockHost } from "../../test/vm/helpers";
+import { testHost as mockHost } from "./testutil";
 import type { DroneVM, StepResult, VMLimits } from "../vm/types";
 import { compileProgram, CompileError } from "./compile";
 import { JsDroneVM, JsRuntime } from "./vm";
@@ -219,19 +219,14 @@ describe("subset rejection", () => {
     ["throw 1;", /`throw` is not supported/],
     ["const o = { get x() { return 1; } };", /getters and setters/],
     ["eval('1');", /`eval` is not available/],
-    ["outer: for (;;) { break outer; }", /labels are not supported/],
     ["const r = /ab+/;", /regular expressions/],
     ["const o = {}; delete o.x;", /`delete` is not supported/],
     ["const t = Date.now();", /`Date` is not available: drones have no clock/],
     ["window.x = 1;", /`window` is not available/],
     ["const r = Math.random();", /use `random\(\)`/],
     ["const r = Math.sin(1);", /`Math.sin` is not available/],
-    ["const x = 2 ** 3;", /`\*\*` is not supported/],
     ["const c = 1; c = 2;", /`c` is a constant/],
     ["function f() { return x; let x = 1; }", /`x` is used before its declaration/],
-    ["let a = [1, ...[2]];", /spread/],
-    ["const o = {}; const v = o?.x;", /optional chaining/],
-    ["switch (1) {}", /`switch` is not supported/],
     ["let x = 1 x", /syntax error/],
     ["for (const k in {}) {}", /`for \.\.\. in` is not supported/],
   ];
