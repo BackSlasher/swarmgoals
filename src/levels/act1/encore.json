@@ -1,0 +1,102 @@
+{
+  "id": "encore",
+  "act": 1,
+  "order": 11,
+  "title": "Encore",
+  "client": "Lumen & Daughters",
+  "briefing": "New Year's Eve, the whole town on the quay, and Lumen & Daughters want a clock face over the water at midnight. They have sent the picture. Only the picture: no pad order, no slots, no list of who goes where.\n\nThe crew, who started celebrating early, have left the twelve drones in a heap in the staging area (x = 2 to 13, y = 0 to 2), and it is a different heap in every test. The radios reach three cells, so no drone can see the whole heap. Twelve drones, twelve pixels. Sort it out among yourselves.",
+  "goal": "Every pixel of the clock face is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
+  "nudges": [
+    "The approach: get every drone to know the same facts, then let them all do the same sum. 1. Gossip: each drone keeps a roster of where every drone started. Every tick it copies in what its neighbours' rosters know and broadcasts its own. The heap is connected and has twelve drones, so after twelve ticks every roster is complete, and they are all the same. 2. Match: everyone sorts the roster the same way, front row (largest y) first, then left to right. That is the launch order. Sort the pixels the same way, farthest first. The k-th drone to launch takes the k-th pixel. Same list, same code, same answer: nobody has to negotiate. 3. Fly in turn, one drone in the air at a time. The front row leaves first, so nobody is waiting in your way, and the far pixels fill first, so you never fly through a filled one.",
+    "Phase 1, at the top of `step()`: for each neighbour `n`, read its roster with `n.data.roster ?? null` (it may not have said anything yet). If it has one, fill in each of your `null` entries from it: `if (roster[i] === null) roster[i] = theirs[i];`. Then `broadcast(\"roster\", roster);` and wait while the news spreads: `if (t <= N) return;`.",
+    "Phase 2, once, in place of the starter's count: turn the roster into drones, `const drones = roster.map((c, i) => ({ id: i, x: c % 16, y: Math.floor(c / 16) }));`, and sort them front row first: `drones.sort((a, b) => b.y - a.y || a.x - b.x);`. Your turn is your place in that list: `turn = drones.findIndex((d) => d.id === id());`. `plan()` is read-only, so sort a copy of it with the same comparator (`plan().slice().sort(...)`, farthest first) and take `target = pixels[turn];`. Run it: everyone picks a different pixel, and then they all leave at once.",
+    "Phase 3: no flight takes more than 16 moves, so give each drone 20 ticks. Just before `flyTo(target)`: `if (t <= N + turn * 20) return;`. That passes, slowly. For a faster show, launch a whole row at once, or give the drones heading left their own lane on row 4."
+  ],
+  "hints": [
+    "plan() is the clock face: twelve pixels {x, y, r, g, b}, in no useful order. Twelve pixels, so twelve drones, ids 0 to 11.",
+    "Radio range is 3: neighbors() lists the drones within three cells of you, across, forward or diagonally.",
+    "broadcast(key, value) is heard next tick, in neighbors()[i].data[key]. A value may be an array of up to 256 bytes as JSON; a roster of twelve small numbers fits easily. A neighbour that hasn't broadcast yet sent nothing: read `n.data.roster ?? null`.",
+    "xs.sort((a, b) => ...) sorts in place: a negative result puts a first. plan() is read-only, so sort a copy: plan().slice()."
+  ],
+  "starter": "encore.js",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "a heap"
+    },
+    {
+      "name": "Test 2",
+      "label": "a tight heap",
+      "seed": 2,
+      "spawn": {"mode": "random_in_zone", "zones": [{"x": 6, "y": 0, "w": 5, "h": 3}], "connected": true}
+    },
+    {
+      "name": "Test 3",
+      "label": "a long thin line",
+      "spawn": {"mode": "fixed", "cells": [{"x": 4, "y": 0}, {"x": 7, "y": 1}, {"x": 2, "y": 0}, {"x": 8, "y": 1}, {"x": 12, "y": 2}, {"x": 6, "y": 1}, {"x": 3, "y": 0}, {"x": 5, "y": 0}, {"x": 11, "y": 2}, {"x": 13, "y": 2}, {"x": 10, "y": 2}, {"x": 9, "y": 1}]}
+    },
+    {
+      "name": "Test 4",
+      "label": "two clumps joined by one drone",
+      "spawn": {"mode": "fixed", "cells": [{"x": 10, "y": 0}, {"x": 13, "y": 2}, {"x": 3, "y": 1}, {"x": 7, "y": 1}, {"x": 11, "y": 2}, {"x": 3, "y": 0}, {"x": 4, "y": 1}, {"x": 4, "y": 2}, {"x": 12, "y": 0}, {"x": 11, "y": 1}, {"x": 2, "y": 2}, {"x": 2, "y": 0}]}
+    },
+    {
+      "name": "Test 5",
+      "label": "another heap",
+      "seed": 5
+    },
+    {
+      "name": "Test 6",
+      "label": "a low, wide heap",
+      "seed": 6,
+      "spawn": {"mode": "random_in_zone", "zones": [{"x": 2, "y": 0, "w": 12, "h": 2}], "connected": true}
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
+  "config": {
+    "name": "Encore",
+    "width": 16,
+    "height": 12,
+    "droneCount": 12,
+    "spawn": {"mode": "random_in_zone", "zones": [{"x": 2, "y": 0, "w": 12, "h": 3}], "connected": true},
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 400,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 7, "y": 10, "color": [255, 90, 70]},
+          {"x": 8, "y": 10, "color": [255, 90, 70]},
+          {"x": 6, "y": 9, "color": [160, 205, 255]},
+          {"x": 9, "y": 9, "color": [160, 205, 255]},
+          {"x": 5, "y": 8, "color": [255, 200, 70]},
+          {"x": 10, "y": 8, "color": [255, 200, 70]},
+          {"x": 5, "y": 7, "color": [255, 200, 70]},
+          {"x": 10, "y": 7, "color": [255, 200, 70]},
+          {"x": 6, "y": 6, "color": [160, 205, 255]},
+          {"x": 9, "y": 6, "color": [160, 205, 255]},
+          {"x": 7, "y": 5, "color": [255, 200, 70]},
+          {"x": 8, "y": 5, "color": [255, 200, 70]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 10, "y": 8, "r": 255, "g": 200, "b": 70},
+      {"x": 7, "y": 5, "r": 255, "g": 200, "b": 70},
+      {"x": 6, "y": 9, "r": 160, "g": 205, "b": 255},
+      {"x": 10, "y": 7, "r": 255, "g": 200, "b": 70},
+      {"x": 7, "y": 10, "r": 255, "g": 90, "b": 70},
+      {"x": 9, "y": 6, "r": 160, "g": 205, "b": 255},
+      {"x": 5, "y": 8, "r": 255, "g": 200, "b": 70},
+      {"x": 8, "y": 5, "r": 255, "g": 200, "b": 70},
+      {"x": 5, "y": 7, "r": 255, "g": 200, "b": 70},
+      {"x": 8, "y": 10, "r": 255, "g": 90, "b": 70},
+      {"x": 6, "y": 6, "r": 160, "g": 205, "b": 255},
+      {"x": 9, "y": 9, "r": 160, "g": 205, "b": 255}
+    ]
+  }
+}

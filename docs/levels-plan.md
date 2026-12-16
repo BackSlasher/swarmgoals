@@ -556,6 +556,7 @@ Summary:
 
 ### 1-10 Encore (new, act finale)
 
+- **Status (2026-12-16):** built as `src/levels/act1/encore.json`, the 11th and last Act 1 level in the final numbering (`order: 11`, shown as 1-11). Picture, staging area, comm range and the intended solution are as below. The tests, measured numbers and decoys are under "Built" at the end of this section. Still marked draft.
 - **Client:** Lumen & Daughters.
 - **Briefing draft:** New Year's Eve, the whole town on the quay, and Lumen & Daughters want a clock face over the water at midnight. They have sent the picture. Only the picture. No pad order, no slots, no list of who goes where; and the crew, who have started celebrating early, have left the drones in a heap in the staging area. Twelve drones, twelve pixels. Sort it out among yourselves.
 - **Lesson:** agreement by shared knowledge. If every drone gossips what it knows until all of them hold the same list of who is where, then all of them, running the same code on the same list, compute the same assignment. No negotiation is needed.
@@ -591,6 +592,14 @@ Summary:
   - *Optimisation (ticks):* the reference is deliberately slow, and the ticks histogram is the heart of this level. Launch each staging row as a wave; within a wave, match drones to pixels in left-to-right order so slides on the travel row never cross; use row 3 eastbound and row 4 westbound; shrink the gossip phase to the swarm's actual diameter by flooding a hop count. An expert solution might get under 60 ticks (a guess). *Energy:* choose the assignment that minimises total distance, which every drone can compute once the roster is shared. *Code size:* the fight is over the two sorts and the roster merge.
 - **Engine:** existing.
 - **Difficulty 5.** Beginner 2 to 3 hours, experienced 45 min.
+- **Built (2026-12-16):**
+  - *Colours:* the 12 o'clock pair is red, the 3, 6 and 9 o'clock pairs gold, the four diagonals ice blue. `plan()` lists the twelve pixels shuffled (sorted neither by x nor by y).
+  - *Tests:* six stagings, all comm-connected at range 3 and inside x 2..13, y 0..2: 1 "a heap" (`random_in_zone` over the whole staging area, `connected`, seed 1); 2 "a tight heap" (a 5 x 3 zone, x 6..10); 3 "a long thin line" (fixed: one drone per column, stepping up a row every four columns, ids shuffled); 4 "two clumps joined by one drone" (fixed: six drones at x 2..4, five at x 10..13, and one at (7, 1), the only link); 5 "another heap" (whole area, seed 5); 6 "a low, wide heap" (rows 0 and 1 only, seed 6). The widest of them is 4 hops across, so the reference's 12 ticks of gossip is generous: that slack is part of the ticks histogram.
+  - *Starter:* Head count's rank (count the drones on my left) in place of the match, with the three phases as comments and TODOs, the roster array already declared (own entry filled in) and a `flyTo(p)` helper for the row-3 route. It crashes on tick 2 or 3 in every test. Four nudges: the whole approach in words, then the gossip code, the match code, and the launch timing.
+  - *Reference* (`solutions/encore.js`, as in "Intended" with `GAP = 20`): goal at ticks 247, 249, 250, 251, 251 and 250; scores 367 tokens, 251 ticks, energy 1,548. The longest flight is 16 moves.
+  - *Time limit:* 400, as planned. Every decoy crashes long before it, so the limit only stops very slow turn-taking: with 12 ticks of gossip, a gap of up to 33 ticks still passes (measured: 394 ticks at worst), and 34 misses it. The tightest safe gap, 17, finishes in 218.
+  - *Decoys* (all crash): `crash-count-the-crowd` (naive failure 1; every test, tick 2 or 3); `crash-everyone-at-once` (right roster and match, no turns: they meet on the travel row at tick 14 or 15); `crash-launch-in-id-order` (turns by id, not front row first: flies into a drone still waiting in front of it; tests 1, 2, 4 and 6, while 3 and 5 happen to pass); `crash-pixels-in-plan-order` (the near pixel of a column fills first and blocks the far one: every test, around tick 100); `crash-take-turns-by-id` (Crossing paths' answer, `plan()[id()]` at `id() * GAP`: every test); `crash-short-gossip` (three ticks of gossip, matching the drones it has heard of: every test but the tight heap, whose diameter is 2).
+  - *Not built:* naive failure 2 (nearest empty pixel with 1-6's reservation) was not implemented or confirmed in the engine, so no hint promises it.
 
 ---
 

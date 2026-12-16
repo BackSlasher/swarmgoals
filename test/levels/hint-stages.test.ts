@@ -141,4 +141,56 @@ describe("hint stages", () => {
     const r = run("dibs", (s) => patch(s, MOVES, `  ${code}\n`));
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
+
+  // Encore: the nudges' code, phase by phase, on the real starter.
+  const GOSSIP = `  for (const n of neighbors()) {
+    const theirs = n.data.roster ?? null;
+    if (theirs === null) continue;
+    for (let i = 0; i < N; i++) {
+      if (roster[i] === null) roster[i] = theirs[i];
+    }
+  }
+  broadcast("roster", roster);
+  if (t <= N) return;
+`;
+  const MATCH = `    const drones = roster.map((c, i) => ({ id: i, x: c % 16, y: Math.floor(c / 16) }));
+    drones.sort((a, b) => b.y - a.y || a.x - b.x);
+    turn = drones.findIndex((d) => d.id === id());
+    const pixels = plan().slice().sort((a, b) => b.y - a.y || a.x - b.x);
+    target = pixels[turn];
+`;
+  const STARTER_COUNT = `    // TODO: wait until every roster is complete, then sort it
+    let rank = 0;
+    for (const n of neighbors()) {
+      if (n.dx < 0) rank += 1;
+    }
+    target = plan()[rank];
+`;
+  const STARTER_GOSSIP = '  // TODO: copy in what each neighbour\'s roster knows, then say yours:\n  // broadcast("roster", roster)\n';
+  it("1-11 Encore: gossip and match, then everyone leaves at once and crashes; taking turns solves it", () => {
+    const l = levelById("encore")!;
+    expect(firstFailure(run("encore", (s) => s))).toBe("crash");
+    // the snippets below are the nudges' own code
+    const said = l.nudges!.join("\n");
+    for (const code of [
+      "n.data.roster ?? null",
+      "if (roster[i] === null) roster[i] = theirs[i];",
+      'broadcast("roster", roster);',
+      "if (t <= N) return;",
+      "const drones = roster.map((c, i) => ({ id: i, x: c % 16, y: Math.floor(c / 16) }));",
+      "drones.sort((a, b) => b.y - a.y || a.x - b.x);",
+      "turn = drones.findIndex((d) => d.id === id());",
+      "plan().slice().sort(",
+      "target = pixels[turn];",
+      "if (t <= N + turn * 20) return;",
+    ]) expect(said).toContain(code);
+    const matched = (s: string) => patch(patch(s, STARTER_GOSSIP, GOSSIP), STARTER_COUNT, MATCH);
+    // gossip alone (the starter's count still in place) still crashes
+    expect(firstFailure(run("encore", (s) => patch(s, STARTER_GOSSIP, GOSSIP)))).toBe("crash");
+    // everyone has a different pixel, and they all leave at once: a crash on the travel row
+    const r1 = run("encore", matched);
+    expect(r1.tests.every((t) => t.outcome?.kind === "crash" && t.ticks <= 16)).toBe(true);
+    const r2 = run("encore", (s) => patch(matched(s), "  // TODO: wait for your turn\n", "  if (t <= N + turn * 20) return;\n"));
+    expect(r2.passed).toBe(true);
+  });
 });

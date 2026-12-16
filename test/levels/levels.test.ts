@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { keyframesOf } from "../../src/engine/goals";
-import { normalizeLevel, placeSpawns } from "../../src/engine/level";
+import { commConnected, normalizeLevel, placeSpawns } from "../../src/engine/level";
 import { Xoshiro128ss } from "../../src/engine/prng";
 import { applyTestCase, type TestCase } from "../../src/engine/testcase";
 import type { GoalPredicate, PictureCell } from "../../src/engine/types";
@@ -29,7 +29,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "wake-up-call"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "wake-up-call", "encore"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -39,13 +39,15 @@ describe("level registry", () => {
     }
   });
 
-  it("launch pads are row 0, the near edge (y grows forward), in every test", () => {
+  it("launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
     // Dibs is the exception: the wind left the drones over the water, and row 0 is where they land.
     for (const l of LEVELS.filter((x) => x.id !== "dibs")) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;
-        const ys = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
-        expect(Math.max(...ys), `${l.id} ${t.name}`).toBe(0);
+        const lo = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y);
+        const hi = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
+        expect(Math.min(...lo), `${l.id} ${t.name}`).toBe(0);
+        expect(Math.max(...hi), `${l.id} ${t.name}`).toBeLessThanOrEqual(l.id === "encore" ? 2 : 0);
       }
     }
   });
@@ -84,7 +86,7 @@ describe("level registry", () => {
     type Slot = { x: number; y: number; r?: number; g?: number; b?: number };
     const slotKeys = (slots: Slot[]) =>
       slots.filter((s) => s.r === undefined || s.r || s.g || s.b).map((s) => key(s, s.r === undefined ? undefined : [s.r, s.g!, s.b!])).sort();
-    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off"]) {
+    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "encore"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
@@ -165,6 +167,7 @@ describe("Act 1 on the JS runtime", () => {
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
       dibs: { codeSize: 224, ticks: 42, drones: 8, energy: 61 },
+      encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
     });
   });
 
@@ -308,6 +311,30 @@ describe("Act 1 on the JS runtime", () => {
       expect(slow.passed).toBe(true);
       expect(slow.scores!.ticks).toBeGreaterThan(2 * l.config.maxTicks);
     });
+  });
+
+  it("Encore: a heap in the staging area, comm-connected in every test, and Head count's rank crashes in every test", () => {
+    const l = levelById("encore")!;
+    expect(l.config.comm.range).toBe(3);
+    const cellsOf = (t: TestCase) => {
+      const run = applyTestCase(l.config, t);
+      return placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed));
+    };
+    const layouts = l.tests.map((t) => cellsOf(t));
+    for (const [i, cells] of layouts.entries()) {
+      expect(commConnected(cells, 3), l.tests[i]!.name).toBe(true);
+      for (const c of cells) expect(c.x >= 2 && c.x <= 13 && c.y >= 0 && c.y <= 2, `${l.tests[i]!.name} (${c.x},${c.y})`).toBe(true);
+    }
+    expect(new Set(layouts.map((cs) => JSON.stringify(cs))).size).toBe(l.tests.length);
+    // "two clumps joined by one drone": removing the joiner splits the swarm
+    const clumps = layouts[l.tests.findIndex((t) => t.label === "two clumps joined by one drone")]!;
+    expect(clumps.some((_, i) => !commConnected(clumps.filter((__, j) => j !== i), 3))).toBe(true);
+    // the plan is the picture in no useful order: not sorted by x or by y
+    const plan = l.config.plan as unknown as { x: number; y: number }[];
+    expect(plan.map((p) => p.x)).not.toEqual(plan.map((p) => p.x).sort((a, b) => a - b));
+    expect(plan.map((p) => p.y)).not.toEqual(plan.map((p) => p.y).sort((a, b) => a - b));
+    const r = verify(l, read("decoys/encore/crash-count-the-crowd.js"));
+    expect(r.tests.map((s) => s.outcome?.kind)).toEqual(l.tests.map(() => "crash"));
   });
 
   it("verification is deterministic: identical reports across reruns", () => {

@@ -222,4 +222,35 @@ test.describe("3D fairground", () => {
     await page.waitForTimeout(1300);
     await shot("scenery-solved-fireworks");
   });
+
+  test("screenshots: Encore, the act's finale: the heap, mid-run, and the finished clock face", async ({ page, openApp, shot }) => {
+    test.setTimeout(120_000);
+    await open3d(page, openApp, "encore");
+    await shot("scenery-encore-start");
+    const solution = await readFile("/harness/solutions/encore.js", "utf8");
+    await page.evaluate((c) => window.swarm.editor.setCode(c), solution);
+    await page.evaluate(() => {
+      const s = document.querySelector("#speed");
+      s.value = "60"; // about 63 ticks/s
+      s.dispatchEvent(new Event("input"));
+    });
+    await page.locator("#run").click();
+    await page.waitForFunction(() => window.swarm.state.snap?.tick >= 125, null, { timeout: 30_000 });
+    await page.locator("#pause").click();
+    await page.waitForFunction(() => window.swarm.state.runState === "paused");
+    const mid = await page.evaluate(() => ({ outcome: window.swarm.state.snap.outcome, filled: window.swarm.state.snap.goal.filled }));
+    expect(mid.outcome).toBeNull();
+    expect(mid.filled).toBeGreaterThan(0);
+    expect(mid.filled).toBeLessThan(12);
+    await page.waitForTimeout(500);
+    await shot("scenery-encore-midrun");
+    await page.locator("#run").click();
+    await page.waitForFunction(() => window.swarm.state.snap?.outcome?.kind === "goal", null, { timeout: 30_000 });
+    expect(await page.evaluate(() => window.swarm.state.snap.goal.filled)).toBe(12);
+    await page.waitForTimeout(1300);
+    await shot("scenery-encore-solved");
+    await setView(page, 20, 89.5, 1);
+    await page.waitForTimeout(150);
+    await shot("scenery-encore-solved-top");
+  });
 });
