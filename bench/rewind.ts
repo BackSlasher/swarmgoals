@@ -1,17 +1,16 @@
-// Rewind cost: rewinding re-simulates from tick 0 (World cannot be cloned: the
-// Lua states live in wasm memory). Run with:  bun bench/rewind.ts
+// Rewind cost. Run with:  bun bench/rewind.ts
 //
-// For 20 / 100 / 500 drones running scripts/gather.lua with real Lua, reports
+// For 20 / 100 / 500 drones running scripts/gather.js on the JS runtime, reports
 // the time to build a fresh World (load + init for every drone) and to
 // re-simulate to tick T (what a rewind costs without checkpoints, e.g. the mock
-// runtime), then the cost of checkpoints, which SimHost uses with real Lua.
+// runtime), then the cost of checkpoints, which SimHost uses with the JS runtime.
 
 import { readFileSync } from "node:fs";
 import { gatherLevel } from "../src/engine/levels";
 import { World } from "../src/engine/world";
-import { loadLuaRuntime } from "../src/vm/index";
+import { JsRuntime } from "../src/jsvm/vm";
 
-const source = readFileSync(new URL("../scripts/gather.lua", import.meta.url), "utf8");
+const source = readFileSync(new URL("../scripts/gather.js", import.meta.url), "utf8");
 
 function sizeFor(n: number): { width: number; height: number } {
   const side = Math.ceil(Math.sqrt(n / 0.15));
@@ -22,7 +21,7 @@ const targets = [100, 300, 1000];
 console.log("drones | build ms | " + targets.map((t) => `to ${t} ms`).join(" | ") + " | ms/tick");
 for (const n of [20, 100, 500]) {
   const level = { ...gatherLevel(n, sizeFor(n)), goal: undefined, maxTicks: 100_000 };
-  const runtime = await loadLuaRuntime(); // fresh module per size, as the worker does per load
+  const runtime = new JsRuntime(); // fresh runtime per size, as the worker does per load
   // warm-up
   new World({ level, seed: 1, runtime, source }).dispose();
   const cells: string[] = [];
@@ -46,13 +45,13 @@ for (const n of [20, 100, 500]) {
   console.log(`${n} | ${build.toFixed(1)} | ${cells.join(" | ")} | ${perTick.toFixed(2)}`);
 }
 
-// Checkpoints (what SimHost.rewind actually does with the Lua runtime): every
-// CHECKPOINT_INTERVAL ticks a copy of wasm memory + World JS state is kept, so
+// Checkpoints (what SimHost.rewind actually does with the JS runtime): every
+// CHECKPOINT_INTERVAL ticks a snapshot of every VM + World JS state is kept, so
 // a rewind = restore the nearest checkpoint + re-simulate < interval ticks.
 console.log("\ndrones | checkpoint MB | take ms | restore ms | worst rewind ms (restore + 24 ticks)");
 for (const n of [20, 100, 500]) {
   const level = { ...gatherLevel(n, sizeFor(n)), goal: undefined, maxTicks: 100_000 };
-  const w = new World({ level, seed: 1, runtime: await loadLuaRuntime(), source });
+  const w = new World({ level, seed: 1, runtime: new JsRuntime(), source });
   w.run(50);
   const reps = 5;
   let t0 = performance.now();

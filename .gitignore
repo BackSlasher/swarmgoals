@@ -1,4 +1,2 @@
 node_modules/
 dist/
-native/build/
-third_party/*.tar.gz

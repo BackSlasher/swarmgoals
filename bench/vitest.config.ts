@@ -1,4 +1,4 @@
-// Runs the VM comparison benchmark (not part of `npm test`):
+// Runs the benchmarks and the fuzzer in bench/*.run.ts (not part of `npm test`):
 //   npx vitest run -c bench/vitest.config.ts
 import { defineConfig } from "vitest/config";
 

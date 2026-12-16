@@ -1,4 +1,4 @@
-// Spike demo: the full game UI running 1-1 in JS (?lang=js) with the debugger,
+// Demo: the full game UI running 1-1 with the debugger,
 // driven over CDP in a new window of its own (closed afterwards). Seeds the
 // JS solution and a breakpoint on line 11 (move(1, 0)), presses Run, waits for
 // the pause, reads the debug strip and the Drone tab, steps over, reads again,
@@ -34,7 +34,7 @@ function connect(wsUrl) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = connect(version.webSocketDebuggerUrl);
 await browser.ready;
-const url = `${base}/?lang=js#/first-light`;
+const url = `${base}/#/first-light`;
 const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", newWindow: true });
 const report = {};
 try {
