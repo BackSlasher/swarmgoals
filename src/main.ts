@@ -29,7 +29,7 @@ import { PlanPanel, planSource } from "./ui/planPanel";
 import { ResultsPanel } from "./ui/resultsPanel";
 import { chipLabel, goalPill, goalProgress } from "./ui/resultsModel";
 import { isTypingTarget, RendererSwitch } from "./ui/rendererSwitch";
-import { padFromSpawn } from "./ui/scene3d/timeline";
+import { padFor } from "./ui/scene3d/timeline";
 import { findTest, formatRoute, parseHash, type Route, sameRoute, slug } from "./ui/router";
 import { SandboxPanel, type SandboxSelection } from "./ui/sandboxPanel";
 import { syncRangeFill, trackRangeFill } from "./ui/style/rangeFill";
@@ -887,7 +887,7 @@ function load(): void {
   renderer.highlight = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
-  renderer.setPad(padFromSpawn(test.spawn ?? cfg.spawn));
+  renderer.setPad(padFor(test.spawn ?? cfg.spawn, cfg.goal));
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });

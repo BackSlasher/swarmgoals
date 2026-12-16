@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DroneSnapshot, WorldSnapshot } from "../../engine/types";
 import { paletteFromTheme, NEON_NIGHT, rgb01 } from "./palette";
-import { ease, heldTargets, neighboursOf, padCells, padFromSpawn, SnapshotTimeline } from "./timeline";
+import { ease, heldTargets, neighboursOf, padCells, padFor, padFromSpawn, SnapshotTimeline } from "./timeline";
 
 function drone(id: number, x: number, y: number, led: [number, number, number] = [0, 0, 0]): DroneSnapshot {
   return { id, x, y, mdx: 0, mdy: 0, idx: 0, idy: 0, led, status: "", alive: true, lastError: null };
@@ -94,6 +94,16 @@ describe("launch pad", () => {
     expect(padFromSpawn({ mode: "fixed", cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }] })).toHaveLength(2);
     expect(padFromSpawn({ mode: "random_in_zone", zones: [{ x: 0, y: 0, w: 4, h: 1 }] })).toEqual([]);
     expect(padFromSpawn(undefined)).toEqual([]);
+  });
+
+  it("a scattered start that lands on one row (Dibs' pier) draws that row as the pad", () => {
+    const scattered = { mode: "random_in_zone" as const, zones: [{ x: 0, y: 2, w: 8, h: 7 }] };
+    const pier = { predicate: { type: "inZone" as const, zone: { x: 0, y: 0, w: 3, h: 1 } }, holdTicks: 5 };
+    expect(padFor(scattered, pier)).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }]);
+    // a launch pad wins; a zone more than one row high, or no zone goal, draws nothing
+    expect(padFor({ mode: "fixed", cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }] }, pier)).toHaveLength(2);
+    expect(padFor(scattered, { ...pier, predicate: { ...pier.predicate, zone: { x: 0, y: 0, w: 3, h: 2 } } })).toEqual([]);
+    expect(padFor(scattered, undefined)).toEqual([]);
   });
 });
 

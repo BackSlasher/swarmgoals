@@ -5,7 +5,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { keyframesOf } from "../../src/engine/goals";
-import { applyTestCase } from "../../src/engine/testcase";
+import { normalizeLevel, placeSpawns } from "../../src/engine/level";
+import { Xoshiro128ss } from "../../src/engine/prng";
+import { applyTestCase, type TestCase } from "../../src/engine/testcase";
 import type { GoalPredicate, PictureCell } from "../../src/engine/types";
 import { LEVELS, levelById, type Level } from "../../src/levels/index";
 import { validateLevelFile } from "../../src/levels/schema";
@@ -27,7 +29,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "wake-up-call"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "wake-up-call"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -38,7 +40,8 @@ describe("level registry", () => {
   });
 
   it("launch pads are row 0, the near edge (y grows forward), in every test", () => {
-    for (const l of LEVELS) {
+    // Dibs is the exception: the wind left the drones over the water, and row 0 is where they land.
+    for (const l of LEVELS.filter((x) => x.id !== "dibs")) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;
         const ys = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
@@ -161,6 +164,7 @@ describe("Act 1 on the JS runtime", () => {
       "count-off": { codeSize: 203, ticks: 33, drones: 12, energy: 353 },
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
+      dibs: { codeSize: 224, ticks: 42, drones: 8, energy: 61 },
     });
   });
 
@@ -253,6 +257,57 @@ describe("Act 1 on the JS runtime", () => {
     const unlimited = verifySolution({ level: { ...l.config, maxTicks: 1000 }, source: padded, tests: [l.tests[4]!], runtime: createJsRuntime() });
     expect(unlimited.passed).toBe(true);
     expect(unlimited.tests[0]!.ticks).toBeGreaterThan(l.config.maxTicks);
+  });
+
+  describe("Dibs", () => {
+    const l = levelById("dibs")!;
+    const decoy = (name: string) => read(`decoys/dibs/${name}.js`);
+    const spawnOf = (t: TestCase) => placeSpawns(normalizeLevel(applyTestCase(l.config, t).level), Xoshiro128ss.fromSeed(applyTestCase(l.config, t).seed));
+
+    it("scatters the drones over the west half, comm-connected, differently in every test, landing on all of row 0", () => {
+      expect(l.config.goal).toEqual({ predicate: { type: "inZone", zone: { x: 0, y: 0, w: l.config.width, h: 1 } }, holdTicks: 5 });
+      expect(l.config.plan).toEqual({ width: l.config.width, height: l.config.height });
+      expect(l.config.spawn).toMatchObject({ mode: "random_in_zone", connected: true });
+      expect(l.tests.length).toBe(6);
+      const layouts = l.tests.map((t) => {
+        const cells = spawnOf(t);
+        // West half, above row 1: going east along row 1 always finds a free pier cell.
+        for (const c of cells) expect(c.x < l.config.width / 2 && c.y >= 2, `${t.name} (${c.x}, ${c.y})`).toBe(true);
+        return cells;
+      });
+      expect(new Set(layouts.map((c) => JSON.stringify(c))).size).toBe(l.tests.length);
+      // At least four tests stack two or more drones in one column.
+      const stacked = layouts.filter((cells) => new Set(cells.map((c) => c.x)).size < cells.length);
+      expect(stacked.length).toBeGreaterThanOrEqual(4);
+    });
+
+    it("the reference beats curfew by at least 25% on every test", () => {
+      const r = verify(l, solutionFor(l));
+      for (const t of r.tests) expect(t.ticks * 1.25, t.name).toBeLessThanOrEqual(l.config.maxTicks);
+    });
+
+    it("moving without a claim crashes on at least four tests, Test 1 among them", () => {
+      for (const name of ["crash-down-or-sidestep", "crash-claim-and-go"]) {
+        const r = verify(l, decoy(name));
+        expect(r.tests.filter((t) => t.outcome?.kind === "crash").length, name).toBeGreaterThanOrEqual(4);
+        expect(r.tests[0]!.outcome?.kind, name).toBe("crash");
+      }
+      expect(verify(l, l.starterCode).tests[0]!.outcome?.kind).toBe("crash");
+    });
+
+    it("taking turns by id fails at every gap: short gaps crash, long ones miss curfew", () => {
+      const turns = decoy("turns-by-id");
+      expect(turns).toContain("const GAP = 16;");
+      for (let gap = 1; gap <= 16; gap++) {
+        const r = verify(l, turns.replace("const GAP = 16;", `const GAP = ${gap};`));
+        expect(r.passed, `GAP = ${gap}`).toBe(false);
+      }
+      // Turns are safe given room: with no curfew, GAP = 16 lands everyone, a long way past it.
+      const relaxed = { ...l, config: { ...l.config, maxTicks: 1000 } };
+      const slow = verify(relaxed, turns);
+      expect(slow.passed).toBe(true);
+      expect(slow.scores!.ticks).toBeGreaterThan(2 * l.config.maxTicks);
+    });
   });
 
   it("verification is deterministic: identical reports across reruns", () => {

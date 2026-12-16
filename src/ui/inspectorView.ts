@@ -76,7 +76,8 @@ function jsLiteral(v: DroneValue[] | { [k: string]: DroneValue }): string {
   return `{${parts.join(", ")}}`;
 }
 
-const DIRS: Record<string, string> = { "1,0": "right", "-1,0": "left", "0,1": "down", "0,-1": "up" };
+// The field is a horizontal plane: y grows forward, away from the viewer.
+const DIRS: Record<string, string> = { "1,0": "right", "-1,0": "left", "0,1": "forward", "0,-1": "back" };
 
 export function describeMove(dx: number, dy: number, x: number, y: number): string {
   if (!dx && !dy) return "staying put";

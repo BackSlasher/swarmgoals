@@ -2,7 +2,7 @@
 // drawn when it arrived (so glides chain smoothly), and the crash / solved
 // effect clocks. Same semantics as the 2D renderer. Pure: no DOM, no WebGL.
 
-import type { DroneSnapshot, SpawnConfig, WorldSnapshot } from "../../engine/types";
+import type { DroneSnapshot, GoalConfig, SpawnConfig, WorldSnapshot } from "../../engine/types";
 
 export interface Pos {
   x: number;
@@ -69,6 +69,18 @@ export class SnapshotTimeline {
  */
 export function padFromSpawn(spawn: SpawnConfig | undefined): Pos[] {
   return spawn?.mode === "fixed" ? padCells(spawn.cells) : [];
+}
+
+/**
+ * The pad to draw for a level: its launch pad, or, when the drones start
+ * scattered (no pad) and the goal is to land on one row (Dibs' pier, an
+ * inZone goal one cell high), that row.
+ */
+export function padFor(spawn: SpawnConfig | undefined, goal: GoalConfig | undefined): Pos[] {
+  const pad = padFromSpawn(spawn);
+  const p = goal?.predicate;
+  if (pad.length > 0 || p?.type !== "inZone" || p.zone.h !== 1) return pad;
+  return Array.from({ length: p.zone.w }, (_, i) => ({ x: p.zone.x + i, y: p.zone.y }));
 }
 
 /** One row of cells from the leftmost to the rightmost of `drones`, if they all share a row and are not scattered; else none. */
