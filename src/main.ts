@@ -75,7 +75,7 @@ const timelineLabel = $<HTMLSpanElement>("timelineLabel");
 const modeSwitch = $<HTMLButtonElement>("modeSwitch");
 
 for (const p of MOCK_PROGRAM_NAMES) programSel.add(new Option(p, p));
-for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
+for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(s, s));
 runtimeSel.value = DEFAULT_RUNTIME;
 
 const toasts = new Toasts($("toasts"));
