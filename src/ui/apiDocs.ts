@@ -1,33 +1,39 @@
-// The drone API reference: one entry per function the player's Lua can call.
-// Single source for the editor's hover tooltips and autocompletion, and later
-// for the in-game manual. Keep it true to the engine (src/engine/world.ts) and
-// the VM glue (native/swarm_lua.c); the defaults quoted here are the engine's
-// (src/engine/level.ts), and a level may override the comm limits.
+// The drone API reference: one entry per function the player's code can call,
+// plus the array methods and a summary of the language (the JS subset that
+// src/jsvm compiles). Single source for the editor's hover tooltips and
+// autocompletion and the Brief's reference section. Keep it true to the engine
+// (src/engine/world.ts) and the JS VM (src/jsvm/builtins.ts, compile.ts); the
+// defaults quoted here are the engine's (src/engine/level.ts), and a level may
+// override the comm limits.
 
 export interface ApiDoc {
-  /** The name as typed in code ("math.random" for library entries). */
+  /** The name as typed in code ("Math.floor" for namespace members, "push" for methods). */
   name: string;
   /** Call signature, e.g. "move(dx, dy)". */
   signature: string;
   /** One-line description. */
   summary: string;
-  /** What it returns, or "nothing". */
+  /** What it returns, or "nothing" (`undefined`). */
   returns: string;
-  /** Extra facts: fields, limits, timing. */
+  /** Extra facts: fields, limits, timing, an example. */
   notes?: string[];
   /** Autocompletion: text inserted (defaults to `name`). */
   apply?: string;
+  /** "method": called on a value (`ns.map(...)`); default: a global or namespace function. */
+  kind?: "function" | "method";
 }
 
-export const API_DOCS: readonly ApiDoc[] = [
+/** The drone API: what makes a drone do things. */
+export const DRONE_API: readonly ApiDoc[] = [
   {
     name: "id",
     signature: "id()",
     summary: "This drone's id. Every drone runs the same program; the id is what tells them apart.",
-    returns: "integer, 1 .. number of drones (ids start at 1)",
+    returns: "a whole number from 0 to (number of drones - 1): ids start at 0",
     notes: [
       "Ids never change during a run.",
-      "In levels that assign pixels to drones, each id has a fixed toy animal (1 is the duck, 2 the frog, 3 the cat, and so on), shown on the drone and on the tile it should end up on.",
+      "In levels with a plan, `plan()[id()]` is this drone's own row.",
+      "In levels that assign pixels to drones, each id has a fixed toy animal (0 is the duck, 1 the frog, 2 the cat, and so on), shown on the drone and on the tile it should end up on.",
     ],
     apply: "id()",
   },
@@ -35,9 +41,9 @@ export const API_DOCS: readonly ApiDoc[] = [
     name: "pos",
     signature: "pos()",
     summary: "This drone's current cell.",
-    returns: "x, y (two integers)",
+    returns: "[x, y]: an array of two integers",
     notes: [
-      "Use it as `local x, y = pos()`.",
+      "Use it as `const [x, y] = pos()`.",
       "Drones fly on a flat grid: x grows to the right and y grows forward, away from the pad (up on screen). In Act 1 the launch pad is the near row, y = 0.",
       "The position changes only at the end of a tick, after every drone has run step().",
     ],
@@ -52,7 +58,7 @@ export const API_DOCS: readonly ApiDoc[] = [
       "dx and dy are integers, each clamped to -1, 0 or 1; only one may be non-zero (no diagonals).",
       "The last move() or stop() in a tick wins. A drone that calls neither stays put.",
       "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash, and ends the run.",
-      "A Lua error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",
+      "An error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",
     ],
     apply: "move(",
   },
@@ -67,11 +73,12 @@ export const API_DOCS: readonly ApiDoc[] = [
     name: "neighbors",
     signature: "neighbors()",
     summary: "The other drones within comm range (Chebyshev distance), sorted by id.",
-    returns: "a list of {id, dx, dy, dist, data}",
+    returns: "an array of {id, dx, dy, dist, data}",
     notes: [
       "dx, dy: the neighbour's cell offset from this drone; dist = max(|dx|, |dy|).",
-      "data: the neighbour's broadcasts from the previous tick, as {key = value}.",
+      "data: the neighbour's broadcasts from the previous tick, as an object {key: value}. It is read-only.",
       "Positions are those at the start of this tick.",
+      "Example: `for (const n of neighbors()) { if (n.dist === 1) ... }`",
       "Fried drones are still listed for now (this will change).",
     ],
     apply: "neighbors()",
@@ -83,7 +90,7 @@ export const API_DOCS: readonly ApiDoc[] = [
     returns: "nothing",
     notes: [
       "Delivered next tick, never in the same tick.",
-      "value: nil, a boolean, number, string or table of those.",
+      "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions).",
       "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Broadcasting a key again in the same tick replaces it.",
     ],
     apply: "broadcast(",
@@ -93,59 +100,133 @@ export const API_DOCS: readonly ApiDoc[] = [
     signature: "light(r, g, b)",
     summary: "Set the drone's LED colour. It stays until changed.",
     returns: "nothing",
-    notes: ["Each channel is clamped to 0 .. 255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score."],
+    notes: ["Each channel is clamped to 0-255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score."],
     apply: "light(",
   },
   {
     name: "status",
     signature: "status(label)",
-    summary: "Set a short label shown in the inspector and crash reports, e.g. status(\"heading out\").",
+    summary: 'Set a short label shown in the inspector and crash reports, e.g. status("heading out").',
     returns: "nothing",
     notes: ["Kept until changed; at most 40 characters are shown. status() clears it."],
     apply: "status(",
   },
   {
     name: "log",
-    signature: "log(...)",
-    summary: "Write a line to this drone's log in the inspector. Arguments are converted with tostring and joined with tabs.",
+    signature: "log(...values)",
+    summary: "Write a line to this drone's log in the inspector. Values are joined with spaces; arrays and objects are written out, as [1, 2] and {x: 3}.",
     returns: "nothing",
-    notes: ["print(...) is the same function.", "Lines are cut at 200 characters; the inspector keeps the last 64."],
+    notes: ["Lines are cut at 200 characters; the inspector keeps the last 64.", "There is no console: log() is the drone's console.log."],
     apply: "log(",
-  },
-  {
-    name: "print",
-    signature: "print(...)",
-    summary: "Same as log(...): write a line to this drone's log in the inspector.",
-    returns: "nothing",
-    apply: "print(",
   },
   {
     name: "plan",
     signature: "plan()",
     summary: "The level's read-only flight plan, the same for every drone (levels that have one).",
-    returns: "a read-only table; e.g. in First light plan()[id()] is {x, y, r, g, b}",
+    returns: "read-only data; e.g. in First light, plan()[id()] is {x, y, r, g, b}",
     notes: [
-      "Writing into it raises \"plan() data is read-only\".",
-      "Not defined in levels without a plan.",
+      "Rows start at 0, like ids, so `plan()[id()]` is this drone's row: `const me = plan()[id()]`.",
+      "Writing into it is an error; copy what you need into a new object or array to change it.",
+      "undefined in levels without a plan.",
       "Where pixels are assigned (as in Crossing paths), drone n's pixel plan()[n] counts only when drone n fills it.",
     ],
     apply: "plan()",
   },
   {
-    name: "math.random",
-    signature: "math.random([m [, n]])",
-    summary: "Lua's random numbers, seeded per drone by the game, so every run of a test is identical.",
-    returns: "a float in [0, 1), or an integer in [1, m] or [m, n]",
-    notes: ["Each drone has its own generator. math.randomseed is disabled."],
-    apply: "math.random(",
+    name: "random",
+    signature: "random()",
+    summary: "A random number, seeded per drone by the game, so every run of a test repeats exactly. (Math.random() is not available.)",
+    returns: "a number in [0, 1)",
+    notes: ["Each drone has its own generator.", "A whole number from 0 to n - 1: `Math.floor(random() * n)`."],
+    apply: "random()",
   },
 ];
 
-const BY_NAME = new Map(API_DOCS.map((d) => [d.name, d]));
+const helper = (name: string, signature: string, summary: string, returns: string, notes?: string[]): ApiDoc => ({ name, signature, summary, returns, notes, apply: `${name}(` });
 
-/** The doc for a name as written in code ("move", "math.random"), if any. */
+/** Math, Object, Array and conversions: deterministic, the same on every machine. */
+export const HELPER_API: readonly ApiDoc[] = [
+  helper("Math.floor", "Math.floor(x)", "x rounded down to a whole number.", "a number", ["Math has floor, ceil, round, trunc, abs, sign, sqrt, min, max and PI. They give exactly the same result on every machine."]),
+  helper("Math.ceil", "Math.ceil(x)", "x rounded up to a whole number.", "a number"),
+  helper("Math.round", "Math.round(x)", "x rounded to the nearest whole number (halves round up).", "a number"),
+  helper("Math.trunc", "Math.trunc(x)", "x with its fraction dropped (towards 0).", "a number"),
+  helper("Math.abs", "Math.abs(x)", "The absolute value of x.", "a number"),
+  helper("Math.sign", "Math.sign(x)", "-1, 0 or 1: the sign of x.", "a number"),
+  helper("Math.sqrt", "Math.sqrt(x)", "The square root of x.", "a number"),
+  helper("Math.min", "Math.min(a, b, ...)", "The smallest of its arguments.", "a number"),
+  helper("Math.max", "Math.max(a, b, ...)", "The largest of its arguments.", "a number"),
+  { name: "Math.PI", signature: "Math.PI", summary: "The constant π.", returns: "3.141592653589793" },
+  helper("Object.keys", "Object.keys(obj)", "The object's keys, in insertion order.", "an array of strings"),
+  helper("Object.values", "Object.values(obj)", "The object's values, in key order.", "an array"),
+  helper("Array.isArray", "Array.isArray(v)", "Whether v is an array.", "true or false"),
+  helper("String", "String(v)", "v as a string: String(42) is \"42\".", "a string"),
+  helper("Number", "Number(v)", "v as a number: Number(\"42\") is 42.", "a number (NaN if it isn't one)"),
+];
+
+/** Everything callable by name, for hover and completion. */
+export const API_DOCS: readonly ApiDoc[] = [...DRONE_API, ...HELPER_API];
+
+const method = (name: string, signature: string, summary: string, returns: string, notes?: string[]): ApiDoc => ({ name, signature, summary, returns, notes, apply: `${name}(`, kind: "method" });
+
+/** What arrays have (strings have only `length` and `s[i]`). Offered after a dot. */
+export const METHOD_DOCS: readonly ApiDoc[] = [
+  { name: "length", signature: "arr.length", summary: "The number of elements (or characters, for a string).", returns: "a number", notes: ["`arr.length = n` shortens an array; it cannot grow one."], kind: "method" },
+  method("push", "arr.push(x, ...)", "Add elements to the end.", "the new length"),
+  method("pop", "arr.pop()", "Remove the last element.", "that element, or undefined if the array is empty"),
+  method("includes", "arr.includes(x)", "Whether the array has an element === x.", "true or false"),
+  method("indexOf", "arr.indexOf(x)", "The index of the first element === x.", "a number, or -1"),
+  method("slice", "arr.slice(start, end)", "A copy of the elements from start up to (not including) end.", "a new array"),
+  method("join", "arr.join(sep)", "The elements as one string, with sep between them (default \",\").", "a string"),
+  method("map", "arr.map((x, i) => ...)", "A new array with the function's result for each element.", "a new array"),
+  method("filter", "arr.filter((x, i) => ...)", "The elements for which the function returns something truthy.", "a new array"),
+  method("find", "arr.find((x, i) => ...)", "The first element for which the function returns something truthy.", "that element, or undefined"),
+  method("findIndex", "arr.findIndex((x, i) => ...)", "The index of the first element for which the function returns something truthy.", "a number, or -1"),
+  method("some", "arr.some((x, i) => ...)", "Whether the function returns something truthy for any element.", "true or false"),
+  method("every", "arr.every((x, i) => ...)", "Whether the function returns something truthy for every element.", "true or false"),
+  method("forEach", "arr.forEach((x, i) => ...)", "Call the function for each element.", "nothing"),
+  method("reduce", "arr.reduce((acc, x) => ..., start)", "Fold the elements into one value.", "the final value"),
+];
+
+/** Namespaces whose members are listed in API_DOCS. */
+export const NAMESPACES: ReadonlySet<string> = new Set(["Math", "Object", "Array"]);
+
+/** The language in brief: what the drone JS subset accepts and rejects (src/jsvm/compile.ts). */
+export const LANGUAGE = {
+  intro: "Drone code is JavaScript: a strict, small part of it. Define `function step() { ... }`; every drone runs it once per tick. Top-level `let` and `const` variables are the drone's memory: they keep their values from tick to tick. Code outside the subset doesn't load, and the editor underlines it with the reason.",
+  allowed: [
+    "`let`, `const`, `function` declarations and arrow functions (`(a, b) => a + b`), closures",
+    "`if`/`else`, `while`, `for (let i = 0; i < n; i++)`, `for (const x of arr)`, `break`, `continue`, `return`",
+    "numbers, strings (also template literals in backquotes, with `${x}` inside), `true`, `false`, `null`, `undefined`, arrays `[1, 2]`, objects `{x: 3, y: 4}`",
+    "destructuring: `const [x, y] = pos()`, `const {x, y} = me`",
+    "`===`, `!==`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `??`, `a ? b : c`, `+ - * / %`, `+=` and friends, `++`, `--`, `typeof`",
+    "Math (floor, ceil, round, trunc, abs, sign, sqrt, min, max, PI), Object.keys/values, Array.isArray, String(x), Number(x)",
+    "array methods: length, push, pop, includes, indexOf, slice, join, map, filter, find, findIndex, some, every, forEach, reduce",
+  ],
+  rejected: [
+    "`var` (use `let` or `const`), `==` and `!=` (use `===` and `!==`)",
+    "`class`, `new`, `this`, `switch`, `do … while`, `for … in`, `try`/`throw`, `async`/`await`, generators",
+    "spread and rest (`...`), default parameter values, optional chaining (`?.`), `**`, bitwise operators, `in`, `instanceof`, `delete`, regular expressions",
+    "object methods `{ f() {} }` (write `f: () => ...`), getters and setters, computed keys",
+    "browser and Node globals: `console` (use `log`), `Math.random` (use `random`), `Date`, `JSON`, `Map`, `Set`, `setTimeout`, `fetch`, `window`",
+  ],
+  notes: [
+    "Ids and plan() rows start at 0.",
+    "Strings have only `.length` and `s[i]`.",
+    "plan() data and neighbours' broadcasts are read-only.",
+  ],
+} as const;
+
+const BY_NAME = new Map(API_DOCS.map((d) => [d.name, d]));
+const METHOD_BY_NAME = new Map(METHOD_DOCS.map((d) => [d.name, d]));
+
+/** The doc for a name as written in code ("move", "Math.floor"), if any. */
 export function apiDoc(name: string): ApiDoc | undefined {
   return BY_NAME.get(name);
+}
+
+/** The doc for an array method or `length`, if any. */
+export function methodDoc(name: string): ApiDoc | undefined {
+  return METHOD_BY_NAME.get(name);
 }
 
 /** Plain-text rendering (tests, titles). */
@@ -153,22 +234,38 @@ export function apiDocText(d: ApiDoc): string {
   return [d.signature, d.summary, `Returns: ${d.returns}`, ...(d.notes ?? [])].join("\n");
 }
 
-/** The API name at `offset` in a line of code and its extent, if the word there is one. */
-export function apiNameAt(text: string, offset: number): { name: string; from: number; to: number } | null {
-  const isWord = (c: string | undefined) => !!c && /[\w.]/.test(c);
-  let from = offset;
-  let to = offset;
-  while (from > 0 && isWord(text[from - 1])) from--;
-  while (to < text.length && isWord(text[to])) to++;
-  const word = text.slice(from, to);
-  if (word === "math.random") return { name: word, from, to };
-  // the identifier segment under the cursor; field accesses (x.move) are not API calls
+/** The documented name at `offset` in a line of code and its extent: an API function
+ *  (`move`), a namespace member (`Math.floor`, either half) or a method after a dot (`ns.map`).
+ *  `doc` is the entry to show. Fields of the player's own objects (`me.x`) are not matched. */
+export function apiNameAt(text: string, offset: number): { name: string; from: number; to: number; doc: ApiDoc } | null {
+  const isIdent = (c: string | undefined) => !!c && /[\w$]/.test(c);
   let a = offset;
   let b = offset;
-  while (a > from && /\w/.test(text[a - 1]!)) a--;
-  while (b < to && /\w/.test(text[b]!)) b++;
+  while (a > 0 && isIdent(text[a - 1])) a--;
+  while (b < text.length && isIdent(text[b])) b++;
   const ident = text.slice(a, b);
-  if (a > 0 && (text[a - 1] === "." || text[a - 1] === ":")) return null;
-  return ident && apiDoc(ident) && ident !== "math.random" ? { name: ident, from: a, to: b } : null;
+  if (!ident) return null;
+  // Math.floor with the cursor on "floor"
+  const dotBefore = /\s*\.\s*$/.exec(text.slice(0, a));
+  if (dotBefore) {
+    const objEnd = a - dotBefore[0].length;
+    let objStart = objEnd;
+    while (objStart > 0 && isIdent(text[objStart - 1])) objStart--;
+    const obj = text.slice(objStart, objEnd);
+    if (NAMESPACES.has(obj) && !(objStart > 0 && text[objStart - 1] === ".")) {
+      const d = apiDoc(`${obj}.${ident}`);
+      return d ? { name: d.name, from: objStart, to: b, doc: d } : null;
+    }
+    const m = methodDoc(ident);
+    // a method of a value: arr.push(, plan().length; not a field of the player's own (me.x)
+    return m && (ident === "length" || /^\s*\(/.test(text.slice(b))) ? { name: m.name, from: a, to: b, doc: m } : null;
+  }
+  // Math.floor with the cursor on "Math"
+  const dotAfter = /^\s*\.\s*([\w$]+)/.exec(text.slice(b));
+  if (dotAfter) {
+    const d = NAMESPACES.has(ident) ? apiDoc(`${ident}.${dotAfter[1]}`) : undefined;
+    return d ? { name: d.name, from: a, to: b + dotAfter[0].length, doc: d } : null;
+  }
+  const d = apiDoc(ident);
+  return d ? { name: ident, from: a, to: b, doc: d } : null;
 }
-

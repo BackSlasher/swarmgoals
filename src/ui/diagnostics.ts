@@ -1,13 +1,15 @@
 // Aggregates drone errors into per-line groups for the editor and the problems
-// list ("3 drones: attempt to index a nil value"). Pure: no DOM.
+// list ("3 drones: cannot read `x` of undefined"). Pure: no DOM.
 
 import type { DroneEventKind, DroneSnapshot, MoveOverride } from "../engine/types";
 
 export interface ErrorGroup {
   /** Source line, or null when the error has none. */
   line: number | null;
-  /** Message without the "chunk:line:" prefix. */
+  /** Message without the "chunk:line:" prefix (and the " (column N)" suffix). */
   message: string;
+  /** 1-based column, when the error has one (load errors from the JS compiler). */
+  column?: number;
   /** A drone event kind, or "override": a move() replaced by a later stay in the same tick. */
   kind: DroneEventKind | "override";
   /** Affected drones, ascending. */
@@ -23,16 +25,31 @@ export function stripLocation(message: string): string {
   return message.replace(/^[^\s:]{1,64}:\d+:\s*/, "");
 }
 
+/** Split the JS VM's " (column N)" suffix off a load error: "`var` is not supported ... (column 3)". */
+export function splitColumn(message: string): { message: string; column?: number } {
+  const m = / \(column (\d+)\)$/.exec(message);
+  return m ? { message: message.slice(0, m.index), column: Number(m[1]) } : { message };
+}
+
+/** A load error for people: "drone:2: `var` is not supported ... (column 3)" becomes
+ *  "line 2, column 3: `var` is not supported ...". Other messages pass through. */
+export function describeLoadError(message: string): string {
+  const m = /^[^\s:]{1,64}:(\d+):\s*/.exec(message);
+  if (!m) return message;
+  const { message: rest, column } = splitColumn(message.slice(m[0].length));
+  return `line ${m[1]}${column !== undefined ? `, column ${column}` : ""}: ${rest}`;
+}
+
 /** Group every drone's last error by (kind, line, message). Sorted by line, then message. */
 export function groupErrors(drones: readonly DroneSnapshot[]): ErrorGroup[] {
   const groups = new Map<string, ErrorGroup>();
   for (const d of drones) {
     const e = d.lastError;
     if (!e || !ERROR_KINDS.has(e.kind)) continue;
-    const message = stripLocation(e.message);
-    const key = `${e.kind}\u0000${e.line ?? ""}\u0000${message}`;
+    const { message, column } = splitColumn(stripLocation(e.message));
+    const key = `${e.kind}\u0000${e.line ?? ""}\u0000${column ?? ""}\u0000${message}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { line: e.line, message, kind: e.kind, droneIds: [], lastTick: e.tick }));
+    if (!g) groups.set(key, (g = { line: e.line, ...(column !== undefined && { column }), message, kind: e.kind, droneIds: [], lastTick: e.tick }));
     g.droneIds.push(d.id);
     g.lastTick = Math.max(g.lastTick, e.tick);
   }

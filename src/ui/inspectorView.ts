@@ -1,5 +1,5 @@
 // The drone inspector panel (DOM). Renders a DroneInspect: current action,
-// status, LED, resources, call stack and locals when paused, globals,
+// status, LED, resources, call stack and locals when paused, top-level variables,
 // broadcasts, errors with clickable line links, neighbours and the log.
 
 import { isSilentStay, moveText } from "./diagnostics";
@@ -52,22 +52,27 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
   return el;
 }
 
-export function formatValue(v: LuaValue, max = 120): string {
+/** Strings the VM's inspection view uses for what it doesn't copy: functions, and values
+ *  nested too deep. Shown as they are, not quoted. */
+const VIEW_MARKER = /^(function [\w$]*\(\)|\[\.\.\.\]|\{\.\.\.\}|<\w+>)$/;
+const IDENT = /^([A-Za-z_$][\w$]*|0|[1-9]\d*)$/;
+
+/** A drone's value as JavaScript would write it: `[1, 2]`, `{x: 3, y: 4}`, `"text"`, `null`,
+ *  `undefined`. Cut to `max` characters with an ellipsis. */
+export function formatValue(v: LuaValue | undefined, max = 120): string {
   let s: string;
-  if (v === null) s = "nil";
-  else if (typeof v === "string") s = /^<\w+>$/.test(v) || v === "{...}" ? v : JSON.stringify(v);
-  else if (typeof v === "object") s = luaTable(v);
+  if (v === undefined) s = "undefined";
+  else if (v === null) s = "null";
+  else if (typeof v === "string") s = VIEW_MARKER.test(v) ? v : JSON.stringify(v);
+  else if (typeof v === "object") s = jsLiteral(v);
   else s = String(v);
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-function luaTable(v: LuaValue[] | { [k: string]: LuaValue }): string {
-  if (Array.isArray(v)) return `{${v.map((x) => formatValue(x, 40)).join(", ")}}`;
-  // shallow inspection turns sequences into {"1": .., "2": ..}: show them as lists
-  const keys = Object.keys(v);
-  if (keys.length > 0 && keys.every((k, i) => k === String(i + 1))) return luaTable(keys.map((k) => v[k]!));
+function jsLiteral(v: LuaValue[] | { [k: string]: LuaValue }): string {
+  if (Array.isArray(v)) return `[${v.map((x) => formatValue(x, 40)).join(", ")}]`;
   // fields in the plan table's order: x, y, then r, g, b, then the rest alphabetically
-  const parts = orderFields(keys).map((k) => `${/^[A-Za-z_]\w*$/.test(k) ? k : `[${JSON.stringify(k)}]`} = ${formatValue(v[k]!, 40)}`);
+  const parts = orderFields(Object.keys(v)).map((k) => `${IDENT.test(k) ? k : JSON.stringify(k)}: ${formatValue(v[k], 40)}`);
   return `{${parts.join(", ")}}`;
 }
 
@@ -118,20 +123,24 @@ function droneLink(id: number, ctx: InspectorContext): Node {
   return a;
 }
 
-function bar(used: number, cap: number | undefined, unit: string): Node {
+function bar(used: number, cap: number | undefined, unit: string, approx = false): Node {
   const pct = cap ? Math.min(100, (used / cap) * 100) : 0;
-  const text = cap ? `${used.toLocaleString()} / ${cap.toLocaleString()} ${unit} (${pct.toFixed(0)}%)` : `${used.toLocaleString()} ${unit}`;
+  const n = `${approx ? "≈ " : ""}${used.toLocaleString()}`;
+  const text = cap ? `${n} / ${cap.toLocaleString()} ${unit} (${pct.toFixed(0)}%)` : `${n} ${unit}`;
   const fill = h("div", { class: `bar-fill${pct >= 90 ? " hot" : ""}`, style: `width:${pct}%` });
   return h("div", { class: "bar" }, fill, h("span", null, text));
 }
+
+/** What the memory figure is: the JS VM estimates what the drone's values hold. */
+export const MEMORY_TITLE = "An estimate of the bytes this drone's values hold: its variables' strings, arrays and objects (plan() data and garbage don't count). Over the cap, the drone dies.";
 
 function section(title: string, ...children: Child[]): HTMLElement {
   return h("section", { class: "insp-sec" }, h("h4", null, title), ...children);
 }
 
-function kv(rows: [string, Node | string][]): HTMLElement {
+function kv(rows: ([string, Node | string] | [string, Node | string, string])[]): HTMLElement {
   const t = h("table", { class: "kv" });
-  for (const [k, v] of rows) t.append(h("tr", null, h("th", null, k), h("td", null, v)));
+  for (const [k, v, title] of rows) t.append(h("tr", title ? { title } : null, h("th", null, k), h("td", null, v)));
   return t;
 }
 
@@ -150,7 +159,7 @@ function neighbours(id: number, snap: WorldSnapshot | null): number[] {
 }
 
 /** Render a drone into the Drone tab. Order: the head (LED, id, position, state, mascot); while
- *  paused the call stack and locals come first, then neighbours and globals side by side, then
+ *  paused the call stack and locals come first, then neighbours and top-level variables side by side, then
  *  this tick (action, status, LED, instructions, memory) and the rest; otherwise this tick first. */
 export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: InspectorContext): void {
   const scroll = el.scrollTop;
@@ -181,7 +190,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       ["status()", d.status ? JSON.stringify(d.status) : "—"],
       ["LED", `rgb(${r}, ${g}, ${b})`],
       ["instructions", bar(d.paused ? d.paused.instructions : d.instructionsLastTick, ctx.limits?.instructionBudget, d.paused ? "so far" : "last tick")],
-      ["memory", bar(d.memoryUsed, ctx.limits?.memoryCap, "B")],
+      ["memory held", bar(d.memoryUsed, ctx.limits?.memoryCap, "B", true), MEMORY_TITLE],
     ]),
   );
 
@@ -208,7 +217,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     const stack = h("div", { class: "stack" });
     for (const f of d.callStack) {
       const vars = (d.locals ?? []).filter((v) => v.frame === f.frame);
-      const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name}() `, f.line > 0 ? lineLink(f.line, ctx) : `[${f.what}]`);
+      const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name}() `, f.line > 0 ? lineLink(f.line, ctx) : f.what === "C" ? "[built-in]" : `[${f.what}]`);
       const t = h("table", { class: "kv vars" });
       for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", { title: formatValue(v.value, 2000) }, formatValue(v.value))));
       stack.append(head, vars.length ? t : h("div", { class: "muted indent" }, "(no locals in scope)"));
@@ -218,9 +227,10 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
 
   const gk = Object.keys(d.globals).sort();
   const globals = section(
-    "Globals",
+    "Top-level variables",
     gk.length ? kv(gk.map((k) => [k, h("span", { title: formatValue(d.globals[k]!, 2000) }, formatValue(d.globals[k]!))])) : h("div", { class: "muted" }, "(none)"),
   );
+  globals.title = "The top-level let and const variables: the drone's memory, kept from tick to tick";
   const nb = neighbours(d.id, ctx.snapshot);
   const nbEl = h("div", { class: "nb" });
   if (nb.length) nb.forEach((id, i) => nbEl.append(i ? " " : "", droneLink(id, ctx)));

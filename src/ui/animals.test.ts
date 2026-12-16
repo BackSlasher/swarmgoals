@@ -2,17 +2,18 @@ import { describe, expect, it } from "vitest";
 import { ANIMALS, animalIndex, animalOf, atlasSlot, ATLAS_COLS, ATLAS_ROWS, mascotLabel, showAnimals } from "./animals";
 
 describe("toy animals", () => {
-  it("are a fixed mapping by id: 1 duck, 2 frog, 3 cat, cycling", () => {
+  it("are a fixed mapping by id: 0 duck, 1 frog, 2 cat, cycling", () => {
     expect(ANIMALS.length).toBeGreaterThanOrEqual(8);
     expect(ANIMALS.length).toBeLessThanOrEqual(ATLAS_COLS * ATLAS_ROWS);
-    expect([1, 2, 3].map((id) => animalOf(id).name)).toEqual(["duck", "frog", "cat"]);
-    expect(animalIndex(1 + ANIMALS.length)).toBe(0);
+    expect([0, 1, 2].map((id) => animalOf(id).name)).toEqual(["duck", "frog", "cat"]);
+    expect(animalIndex(ANIMALS.length)).toBe(0);
     expect(new Set(ANIMALS.map((a) => a.name)).size).toBe(ANIMALS.length);
     // Crossing paths has 12 drones: every one gets a different animal
-    expect(new Set(Array.from({ length: 12 }, (_, i) => animalIndex(i + 1))).size).toBe(12);
+    expect(new Set(Array.from({ length: 12 }, (_, i) => animalIndex(i))).size).toBe(12);
   });
   it("words a mascot", () => {
-    expect(mascotLabel(3)).toBe("the cat (drone 3)");
+    expect(mascotLabel(2)).toBe("the cat (drone 2)");
+    expect(mascotLabel(0)).toBe("the duck (drone 0)");
   });
   it("are shown only with assigned cells, unless forced", () => {
     expect(showAnimals(true)).toBe(true);

@@ -3,7 +3,7 @@
 // - On the beat's nested plan renders as tables under their paths (indices from 0);
 // - hovering a row highlights its cell and drone on the field, in 3D and in 2D;
 // - hovering a drone or a tile on the field marks the matching row;
-// - Copy as Lua puts a Lua table literal on the clipboard (its validity in Lua is a unit test:
+// - Copy as JS puts a JavaScript literal on the clipboard (that it equals plan() is a unit test:
 //   test/levels/plan-copy.test.ts).
 import { expect, test } from "./fixtures.mjs";
 
@@ -118,13 +118,13 @@ test.describe("plan panel", () => {
     await shot("plan-hover-field-drone-3d");
   });
 
-  test("Copy as Lua puts the plan on the clipboard as a Lua table literal", async ({ page, openApp }) => {
+  test("Copy as JS puts the plan on the clipboard as a JavaScript literal", async ({ page, openApp }) => {
     const plan = await open(page, openApp, "first-light", "2d");
     await plan.locator(".lp-plan-copy").click();
     await expect(plan.locator(".lp-plan-copy")).toHaveText("Copied ✓");
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip.split("\n").slice(0, 3)).toEqual(["{", "  {x = 2, y = 4, r = 255, g = 70, b = 40},", "  {x = 4, y = 6, r = 255, g = 140, b = 40},"]);
-    expect(clip.trimEnd().endsWith("}")).toBe(true);
+    expect(clip.split("\n").slice(0, 3)).toEqual(["[", "  {x: 2, y: 4, r: 255, g: 70, b: 40},", "  {x: 4, y: 6, r: 255, g: 140, b: 40},"]);
+    expect(clip.trimEnd().endsWith("]")).toBe(true);
   });
 
   test("the section folds, stays folded across levels, and has no plan without plan data", async ({ page, openApp }) => {

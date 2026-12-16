@@ -61,7 +61,7 @@ export interface CodeTokens {
   string: string;
   comment: string;
   punctuation: string;
-  /** Standard library names (math, print, ipairs...). */
+  /** Standard library names (Math, Object, Array...). */
   builtin: string;
   gutterText: string;
   gutterActiveText: string;
