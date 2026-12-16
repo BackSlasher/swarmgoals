@@ -3,6 +3,7 @@
 // processed in index order.
 
 import { HostError } from "./vm";
+import { type Breakpoint, breakpointLinesFor, normalizeBreakpoints } from "./breakpoints";
 import type { DroneVM, HostBridge, DroneRuntime, DroneValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
 import { GoalTracker, type GoalView, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
@@ -405,7 +406,7 @@ export class World implements HostBridge {
   /** The tick in progress (phase 2 not finished): next drone index to run and intended cells. */
   private inTick: { next: number; toX: Int32Array; toY: Int32Array } | null = null;
   private pausedAt: (PauseInfo & { index: number }) | null = null;
-  private breakpointLines: number[] = [];
+  private breakpointList: Breakpoint[] = [];
   /** Index of the drone whose VM has a step mode other than "none" (at most one). */
   private stepping: number | null = null;
   /** The stepping mode was set by `follow` (pause at the first line), not by a user step. */
@@ -446,14 +447,16 @@ export class World implements HostBridge {
     return this.setupNext !== null && this.pausedAt !== null;
   }
 
-  /** Set the breakpoint lines for every drone. They pause advance(), never step(). */
-  setBreakpoints(lines: readonly number[]): void {
-    this.breakpointLines = [...new Set(lines.filter((l) => Number.isInteger(l) && l > 0))].sort((a, b) => a - b);
-    for (const d of this.drones) d.vm.setBreakpoints?.(this.breakpointLines);
+  /** Set the breakpoints: a line for every drone, or `{ line, drone }` for drone `drone` only
+   *  (its id). Each drone's VM gets just its own lines. They pause advance(), never step(). */
+  setBreakpoints(bps: readonly Breakpoint[]): void {
+    this.breakpointList = normalizeBreakpoints(bps);
+    const all = this.breakpointList.every((b) => typeof b === "number") ? (this.breakpointList as number[]) : null;
+    for (const d of this.drones) d.vm.setBreakpoints?.(all ?? breakpointLinesFor(this.breakpointList, d.id));
   }
 
-  get breakpoints(): readonly number[] {
-    return this.breakpointLines;
+  get breakpoints(): readonly Breakpoint[] {
+    return this.breakpointList;
   }
 
   /** Run until the current (or next) tick ends, or until a drone pauses. */

@@ -6,6 +6,7 @@
 import { hex32 } from "../engine/hash";
 import { World, type WorldCheckpoint } from "../engine/world";
 import { applyTestCase } from "../engine/testcase";
+import { type Breakpoint, normalizeBreakpoints } from "../engine/breakpoints";
 import { verifySolution } from "../verify/verify";
 import type { DroneRuntime } from "../engine/vm";
 import type { PauseInfo } from "../engine/types";
@@ -48,7 +49,7 @@ export class SimHost {
   private lastInspectAt = -Infinity;
   private dirty = false;
   private loadSeq = 0;
-  private breakpoints: number[] = [];
+  private breakpoints: Breakpoint[] = [];
   /** Load errors the UI has been told about ("ready", then "setupErrors"). */
   private loadErrorsSent = 0;
   /** Rewind checkpoints of the current world, ascending by tick (runtimes with snapshot() only). */
@@ -253,8 +254,8 @@ export class SimHost {
 
   // ---------------------------------------------------------------- debugger (M2)
 
-  private setBreakpoints(lines: number[]): void {
-    this.breakpoints = Array.isArray(lines) ? lines.filter((l) => Number.isInteger(l) && l > 0) : [];
+  private setBreakpoints(bps: Breakpoint[]): void {
+    this.breakpoints = normalizeBreakpoints(bps);
     this.world?.setBreakpoints(this.breakpoints);
   }
 

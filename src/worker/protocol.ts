@@ -3,6 +3,7 @@
 
 import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
 import type { TestCase } from "../engine/testcase";
+import type { Breakpoint } from "../engine/breakpoints";
 import type { TestResult, VerifyReport } from "../verify/verify";
 
 /** v3: test cases replace seeds in load, ready and verify.
@@ -47,8 +48,9 @@ export type ToWorker =
    *  it runs, so the UI sends it to a second worker, not the one doing the live run. */
   | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; tests: TestCase[]; runtime?: RuntimeKind }
   // ---- M2 debugger
-  /** Breakpoint source lines, applied to every drone (and kept across load/reset/rewind). */
-  | { v: number; type: "setBreakpoints"; lines: number[] }
+  /** Breakpoints (kept across load/reset/rewind): a source line for every drone, or
+   *  `{ line, drone }` for that drone only. */
+  | { v: number; type: "setBreakpoints"; lines: Breakpoint[] }
   /** Step or continue. Outside a mid-tick pause, the step actions pause drone
    *  `droneId` (default: the first live drone) at its first line next tick. */
   | { v: number; type: "debug"; action: DebugAction; droneId?: number | null }

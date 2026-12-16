@@ -2,6 +2,8 @@
 // reports. Copied to the clipboard (and downloadable) from the top bar button.
 // Pure data assembly here; main.ts gathers the inputs.
 
+import type { Breakpoint } from "../engine/breakpoints";
+
 export interface DebugReportInput {
   app: string;
   route: string;
@@ -15,7 +17,8 @@ export interface DebugReportInput {
   inspect: unknown;
   code: string;
   codeMatchesLoaded: boolean;
-  breakpoints: number[];
+  /** A line (all drones) or `{ line, drone }` (that drone only). */
+  breakpoints: Breakpoint[];
   errors: unknown;
   lastSubmit: unknown;
   snapshot: unknown;

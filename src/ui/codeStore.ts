@@ -1,6 +1,7 @@
 // The player's code and breakpoints, per level id ("sandbox" for the M1 demos
 // without one). Keys: "swarmgoals:code:<levelId>", "swarmgoals:breakpoints:<levelId>".
 
+import { type Breakpoint, normalizeBreakpoints } from "../engine/breakpoints";
 import { appStore, type JsonStore } from "../storage";
 
 export const SANDBOX_LEVEL_ID = "sandbox";
@@ -25,12 +26,13 @@ export class CodeStore {
     this.store.remove(CodeStore.key("code", levelId));
   }
 
-  loadBreakpoints(levelId: string): number[] {
-    const v = this.store.get(CodeStore.key("breakpoints", levelId));
-    return Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0) : [];
+  /** Saved breakpoints: line numbers (all drones; the only form older saves have) and
+   *  `{ line, drone }` for a breakpoint limited to one drone. */
+  loadBreakpoints(levelId: string): Breakpoint[] {
+    return normalizeBreakpoints(this.store.get(CodeStore.key("breakpoints", levelId)));
   }
 
-  saveBreakpoints(levelId: string, lines: number[]): void {
-    this.store.set(CodeStore.key("breakpoints", levelId), lines);
+  saveBreakpoints(levelId: string, bps: readonly Breakpoint[]): void {
+    this.store.set(CodeStore.key("breakpoints", levelId), [...bps]);
   }
 }

@@ -208,6 +208,8 @@ That is about 4 ms and 230 kB for 500 drones.
 
 **Breakpoints and callbacks on the same line.** A line breakpoint fires when execution reaches that line in the function where the line's statement lives. It does not fire inside a function expression or arrow that starts on the breakpoint's line: in `if (xs.some(r => r === null)) {` the breakpoint pauses once, for the `if`, not again for each call of `r => r === null`. A callback whose body is on its own lines hits breakpoints on those lines as usual, once per call. A one-line function *declaration* (`function twice(x) { return x * 2; }`) is not inline: its breakpoint fires on every call. Stepping is unaffected: step into still enters the inline arrow. The compiler marks each function expression's proto with its start line (`FuncProto.inlineLine`), and `LINE` skips a breakpoint on that line inside it.
 
+**Breakpoints for one drone** are the engine's business: `setBreakpoints(lines)` is per VM, and `World.setBreakpoints` gives each drone only the lines that apply to it (`src/engine/breakpoints.ts`), so a drone filter costs nothing in the interpreter.
+
 The update clause of a `for` loop sets its line without an event. Parameter defaults use the same rule as statements. `debugger.test.ts` pins the exact pause sequences.
 
 ## 8. Deviations from V8

@@ -15,7 +15,7 @@ describe("debug report", () => {
     inspect: { id: 10 },
     code: "function step() end",
     codeMatchesLoaded: true,
-    breakpoints: [9],
+    breakpoints: [9, { line: 12, drone: 7 }],
     errors: [],
     lastSubmit: null,
     snapshot: { tick: 3 },
@@ -27,6 +27,7 @@ describe("debug report", () => {
     expect(r.kind).toBe("swarmgoals-debug-report");
     expect(r.code).toBe("function step() end");
     expect(r.pause).toEqual({ droneId: 10, line: 9 });
+    expect(r.breakpoints).toEqual([9, { line: 12, drone: 7 }]); // a line for all drones, or { line, drone }
   });
   it("names the file after the context and tick", () => {
     expect(reportFileName(input)).toBe("swarmgoals-report-crossing-paths-t3.json");

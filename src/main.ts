@@ -19,6 +19,7 @@ import { ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
+import { type Breakpoint, breakpointLine } from "./engine/breakpoints";
 import { crashSummary, isCodeDeath, primaryCrash } from "./ui/crashReport";
 import { describeLoadError, type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
@@ -314,19 +315,21 @@ const editor = new CodeEditor({
     renderDebugUi();
     updateLastLine();
   },
-  onBreakpointsChange: (lines) => {
+  selectedDrone: () => state.selected,
+  onBreakpointsChange: (bps) => {
+    const lines = bps.map(breakpointLine);
     if (!settingCode) {
-      codes.saveBreakpoints(codeTarget().bpKey, lines);
+      codes.saveBreakpoints(codeTarget().bpKey, bps);
       const added = lines.filter((l) => !lastBreakpoints.includes(l));
       if (added.length) void hintSetupBreakpoint(added);
     }
     lastBreakpoints = lines;
-    send({ type: "setBreakpoints", lines });
+    send({ type: "setBreakpoints", lines: bps });
     queueMicrotask(renderDebugUi); // the debug strip counts them (after `editor` exists)
   },
 });
 
-function setEditorCode(code: string, bps: number[]): void {
+function setEditorCode(code: string, bps: Breakpoint[]): void {
   settingCode = true;
   try {
     editor.setCode(code, bps);
@@ -992,7 +995,8 @@ function renderDebugUi(): void {
   } else {
     const n = editor.breakpoints.length;
     debugLocation.textContent = n ? `${n} breakpoint${n === 1 ? "" : "s"} · F9 or gutter click toggles` : "F9 or gutter click: breakpoint";
-    debugLocation.title = "Set a breakpoint: click the gutter left of a line number, or press F9 on the line. A run pauses there.";
+    debugLocation.title =
+      "Set a breakpoint: click the gutter left of a line number, or press F9 on the line. A run pauses there. Right-click the gutter (or Shift+click, long-press, Shift+F9) to break only for one drone.";
   }
   const ended = state.runState === "ended";
   const mock = runtimeKind() === "mock";
@@ -1250,6 +1254,7 @@ window.addEventListener(
     else if (e.key === "F10") debug("stepOver");
     else if (e.key === "F11" && e.shiftKey) debug("stepOut");
     else if (e.key === "F11") debug("stepInto");
+    else if (e.key === "F9" && e.shiftKey) editor.openBreakpointMenuAtCursor();
     else if (e.key === "F9") editor.toggleBreakpointAtCursor();
     else if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !isTypingTarget(e.target)) renderer.toggle();
     else if ((e.key === "Home" || e.key === "0") && renderer.mode === "3d" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) renderer.resetView();

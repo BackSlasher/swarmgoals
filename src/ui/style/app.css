@@ -499,3 +499,16 @@ table.vars th { font-family: var(--font-mono); font-size: 12px; color: var(--cod
 .lp .lp-ref .lp-ref-entry ul { margin: 2px 0 0; }
 .lp .lp-ref .lp-ref-methods > div, .lp .lp-ref .lp-ref-sec > div:not(.sub-head):not(.lp-ref-entry):not(.lp-ref-label) { margin: 2px 0; color: color-mix(in srgb, var(--text) 90%, var(--muted)); }
 .lp .lp-ref .lp-ref-label { font-weight: 600; font-size: 12px; color: var(--text); margin-top: 6px; }
+
+/* the editor's breakpoint menu (right-click, Shift+click or long-press in the gutter; Shift+F9) */
+.bp-menu { position: fixed; z-index: 50; min-width: 210px; max-width: 280px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  border-radius: 14px; background: var(--surface); color: var(--text); border: 1.5px solid var(--line); box-shadow: var(--glow-soft); font: 13px var(--font-ui); }
+.bp-menu-title { margin: 2px 8px 4px; font: 600 11px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.bp-menu [role^="menuitem"] { text-align: left; border: none; background: transparent; color: inherit; font: inherit; border-radius: 10px; padding: 5px 10px 5px 26px; position: relative; cursor: pointer; }
+.bp-menu [role^="menuitem"]:hover, .bp-menu [role^="menuitem"]:focus-visible { background: var(--glass-hi); outline: none; }
+.bp-menu [aria-checked="true"]::before { content: "●"; position: absolute; left: 9px; color: var(--code-breakpoint); font-size: 11px; }
+.bp-menu .bp-menu-remove { color: var(--danger); }
+.bp-menu-ask { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px 26px; }
+.bp-menu-ask[hidden] { display: none; }
+.bp-menu-ask input { width: 64px; padding: 3px 6px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--well); color: var(--text); font: 13px var(--font-mono); }
+.bp-menu-ask button { border: 1.5px solid var(--line); border-radius: 99px; padding: 2px 12px; background: var(--glass-hi); color: var(--text); font: inherit; cursor: pointer; }

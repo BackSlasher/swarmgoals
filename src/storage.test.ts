@@ -47,4 +47,17 @@ describe("JsonStore", () => {
     c.saveCode("", "x");
     expect(c.loadCode("sandbox")).toBe("x");
   });
+
+  it("CodeStore keeps drone-filtered breakpoints, and still loads the old plain line lists", () => {
+    const store = new MemoryStore();
+    const c = new CodeStore(store);
+    store.set("swarmgoals:breakpoints:old", [9, 4]); // saved before drone filters existed
+    expect(c.loadBreakpoints("old")).toEqual([4, 9]);
+    c.saveBreakpoints("new", [3, { line: 9, drone: 7 }]);
+    expect(c.loadBreakpoints("new")).toEqual([3, { line: 9, drone: 7 }]);
+    store.set("swarmgoals:breakpoints:bad", [{ line: 2, drone: -1 }, { line: "x" }, { line: 5, drone: null }, "7", { line: 6, drone: 1.5 }]);
+    expect(c.loadBreakpoints("bad")).toEqual([5]);
+    store.set("swarmgoals:breakpoints:junk", { line: 3 });
+    expect(c.loadBreakpoints("junk")).toEqual([]);
+  });
 });
