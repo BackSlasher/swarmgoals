@@ -204,6 +204,31 @@ export interface JsVMOptions extends DroneVMOptions {
 interface SharedCaches {
   programs: Map<string, Program | CompileError>;
   plans: WeakMap<object, unknown>;
+  hostData: HostDataMode;
+}
+
+/** How neighbours' `data` reaches a script. "share" (the default): the engine's deep-frozen inbox
+ *  itself, read-only, no copy and no memory charge. "copy": a fresh mutable copy per neighbors()
+ *  call, charged to the drone's memory (kept for comparison: see docs/jsvm.md, "Engine data"). */
+export type HostDataMode = "share" | "copy";
+
+/** Mutable script-owned deep copy of JSON-like host data. */
+function mutableCopy(v: unknown, depth = 0): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (depth > 64) throw new RuntimeErr("a neighbour's data is nested more than 64 levels deep", "RangeError");
+  if (Array.isArray(v)) return v.map((x) => mutableCopy(x, depth + 1));
+  const out = newObject();
+  for (const k of Object.keys(v)) if (k !== "__proto__") out[k] = mutableCopy((v as Record<string, unknown>)[k], depth + 1);
+  return out;
+}
+
+/** Bytes a mutableCopy of `v` takes, by the memory accounting's measure. */
+function copyBytes(v: unknown): number {
+  if (typeof v === "string") return 24 + v.length;
+  if (v === null || typeof v !== "object") return 0;
+  let n = 32;
+  for (const x of Array.isArray(v) ? v : Object.values(v)) n += 8 + copyBytes(x);
+  return n;
 }
 
 // ---------------------------------------------------------------- snapshots
@@ -307,7 +332,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     this.rng = Xoshiro128ss.fromSeed(opts.seed >>> 0);
     this.cap = Math.max(0, Math.floor(opts.limits.memoryCap));
     this.allocLimit = this.cap;
-    this.shared = opts.shared ?? { programs: new Map(), plans: new WeakMap() };
+    this.shared = opts.shared ?? { programs: new Map(), plans: new WeakMap(), hostData: "share" };
     const h = this.host,
       d = this.drone;
     this.api = {
@@ -328,7 +353,10 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           o.dx = n.dx;
           o.dy = n.dy;
           o.dist = n.dist;
-          o.data = Object.isFrozen(n.data) ? n.data : this.frozenHostData(n.data);
+          if (this.shared.hostData === "copy") {
+            this.alloc(copyBytes(n.data));
+            o.data = mutableCopy(n.data);
+          } else o.data = Object.isFrozen(n.data) ? n.data : this.frozenHostData(n.data);
           return o;
         });
       },
@@ -941,7 +969,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     const sk = String(key);
     if (o instanceof Fn) {
       if (sk === "name") return o.name;
-      if (sk in Function.prototype || sk === "length") throw new RuntimeErr(`functions have no \`${sk}\` here`, "Unsupported");
+      if (sk in Function.prototype || sk === "length" || sk === "prototype") throw new RuntimeErr(`functions have no \`${sk}\` here`, "Unsupported");
       return undefined;
     }
     if (Object.prototype.hasOwnProperty.call(o, sk)) {
@@ -989,7 +1017,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     const key = toKey(k);
     if (Array.isArray(o)) return key in o;
     const sk = String(key);
-    if (o instanceof Fn) return sk === "name" || sk === "length" || sk in Function.prototype;
+    if (o instanceof Fn) return sk === "name" || sk === "length" || sk === "prototype" || sk in Function.prototype;
     return Object.prototype.hasOwnProperty.call(o, sk) || sk in Object.prototype;
   }
 
@@ -1949,8 +1977,12 @@ interface JsRuntimeSnapshot extends RuntimeSnapshot {
 }
 
 export class JsRuntime implements LuaRuntime {
-  private readonly shared: SharedCaches = { programs: new Map(), plans: new WeakMap() };
+  private readonly shared: SharedCaches;
   readonly vms: JsDroneVM[] = [];
+
+  constructor(opts: { hostData?: HostDataMode } = {}) {
+    this.shared = { programs: new Map(), plans: new WeakMap(), hostData: opts.hostData ?? "share" };
+  }
 
   createDroneVM(opts: DroneVMOptions): DroneVM {
     const vm = new JsDroneVM({ ...opts, shared: this.shared });
