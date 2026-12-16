@@ -82,7 +82,8 @@ describe("hint stages", () => {
     expect(run("count-off", (s) => s).passed).toBe(false);
     // hint 2 alone: drones without a number yet fly off with rank === null, or leave too early
     expect(run("count-off", (s) => patch(s, STARTER_RANK, COUNT)).passed).toBe(false);
-    expect(run("count-off", (s) => patch(s, STARTER_RANK, COUNT + "  if (rank === null) return;\n")).passed).toBe(false);
+    // leaving as soon as you have a number (not together) crashes: hint 1's reason for waiting
+    expect(firstFailure(run("count-off", (s) => patch(s, STARTER_RANK, COUNT + "  if (rank === null) return;\n")))).toBe("crash");
     const r = run("count-off", (s) => patch(s, STARTER_RANK, COUNT + "  if (t <= plan().length) return;\n"));
     expect(r.passed).toBe(true);
   });
