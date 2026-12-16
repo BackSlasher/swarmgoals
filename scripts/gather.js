@@ -1,6 +1,5 @@
 // Gather: scattered drones gather into one compact cluster without colliding.
-// JS port of gather.lua (drone JS subset spike, docs/jsvm-spike.md): the same
-// logic line for line, with 0-based ids and random() for math.random().
+// (A line-for-line port of the old gather.lua.)
 //
 // Direction: every drone floods the smallest id it has heard of ("lead") and
 // its hop count to it. A drone whose upstream neighbour (hop - 1) is more than

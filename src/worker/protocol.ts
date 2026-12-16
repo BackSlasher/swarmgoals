@@ -11,8 +11,9 @@ import type { TestResult, VerifyReport } from "../verify/verify";
  *  assigned cells (`drone`), `filled` and `wrongDrone`. */
 export const PROTOCOL_VERSION = 4;
 
-/** "js": the drone JS subset interpreter (spike, src/jsvm/). */
-export type RuntimeKind = "mock" | "lua" | "js";
+/** "js": the drone JS subset interpreter (src/jsvm/), the only real runtime;
+ *  "mock": scripted TypeScript programs for engine tests and ?dev. */
+export type RuntimeKind = "mock" | "js";
 
 /** "break": paused mid-tick at a drone's source line by the debugger (see debugPaused). */
 export type RunState = "idle" | "running" | "paused" | "break" | "ended";
@@ -27,7 +28,7 @@ export type ToWorker =
       v: number;
       type: "load";
       level: LevelConfig;
-      /** Lua source, or "mock:<program>" for the mock runtime. */
+      /** Drone source (JS), or "mock:<program>" for the mock runtime. */
       source: string;
       /** The test case to run (its spawn override and internal seed are applied by the worker). */
       test: TestCase;
@@ -102,4 +103,4 @@ export function fromWorker(body: FromWorkerBody): FromWorker {
 }
 
 /** Runtime the UI selects on startup. Lives here (not in runtime.ts) so the main thread doesn't bundle the wasm. */
-export const DEFAULT_RUNTIME: RuntimeKind = "lua";
+export const DEFAULT_RUNTIME: RuntimeKind = "js";

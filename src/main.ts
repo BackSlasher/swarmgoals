@@ -36,7 +36,6 @@ import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport
 import { Toasts } from "./ui/toast";
 import { UiPrefsStore } from "./ui/uiPrefs";
 import type { VerifyReport } from "./verify/verify";
-import { jsStarterFor } from "./levels/js/index";
 import {
   DEFAULT_RUNTIME,
   type DebugAction,
@@ -52,10 +51,8 @@ import {
 
 /** Developer controls (runtime picker, mock programs, examples, state hash) only with ?dev. */
 const DEV = new URLSearchParams(location.search).has("dev");
-/** Drone JS subset spike (docs/jsvm-spike.md): ?lang=js runs puzzle levels with JS code on the JS interpreter.
- *  JS code is saved under its own keys, so it never overwrites the Lua code. */
-const LANG_JS = new URLSearchParams(location.search).get("lang") === "js";
-const codeKey = (id: string): string => (LANG_JS ? `${id}:js` : id);
+/** Saved level code is JS, under `<level>:js` keys: code saved when drone code was Lua stays under the bare level id, unused. */
+const codeKey = (id: string): string => `${id}:js`;
 document.body.classList.toggle("dev", DEV);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -75,7 +72,7 @@ const timelineLabel = $<HTMLSpanElement>("timelineLabel");
 const modeSwitch = $<HTMLButtonElement>("modeSwitch");
 
 for (const p of MOCK_PROGRAM_NAMES) programSel.add(new Option(p, p));
-for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(`${s}.lua`, s));
+for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(`${s}.js`, s));
 runtimeSel.value = DEFAULT_RUNTIME;
 
 const toasts = new Toasts($("toasts"));
@@ -129,11 +126,11 @@ let lastResults: VerifyReport["tests"] | null = null;
 const puzzle = (): Level | null => (ctx.kind === "level" ? ctx.level : null);
 const premade = (): Premade | null => (ctx.kind === "level" ? null : ctx.premade);
 const isSandbox = () => ctx.kind !== "level";
-/** Puzzle levels always run real Lua; the runtime picker only exists with ?dev. */
-const runtimeKind = (): RuntimeKind => (puzzle() || !DEV ? (LANG_JS ? "js" : "lua") : (runtimeSel.value as RuntimeKind));
-/** A real interpreter (Lua or JS), not the mock runtime. */
+/** Puzzle levels always run the JS interpreter; the runtime picker only exists with ?dev. */
+const runtimeKind = (): RuntimeKind => (puzzle() || !DEV ? "js" : (runtimeSel.value as RuntimeKind));
+/** The real interpreter, not the mock runtime. */
 const realRuntime = (): boolean => runtimeKind() !== "mock";
-const starterOf = (l: Level): string => (LANG_JS ? (jsStarterFor(l.starter) ?? "// This level has no JS starter yet (spike: 1-1 and 1-2 only).\nfunction step() {\n}\n") : l.starterCode);
+const starterOf = (l: Level): string => l.starterCode;
 /** Sandbox demos have one implicit test. Dev only: `?seed=N` overrides its seed. */
 const devSeed = (() => {
   const v = new URLSearchParams(location.search).get("seed");
@@ -275,7 +272,7 @@ let settingCode = false;
 const editor = new CodeEditor({
   parent: $("editor"),
   doc: "",
-  language: LANG_JS ? "js" : "lua",
+  language: "js",
   onChange: (code) => {
     if (settingCode) return;
     flushSave();
@@ -691,7 +688,7 @@ function submit(l: Level, source: string, auto: string | null): void {
     body: `Checking ${l.tests.length === 1 ? "the test" : `all ${l.tests.length} tests`}…`,
     closable: false,
   });
-  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests, runtime: LANG_JS ? "js" : "lua" }));
+  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests, runtime: "js" }));
 }
 
 function verifyFailed(message: string): void {

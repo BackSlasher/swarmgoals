@@ -1,21 +1,21 @@
-// Milestone 1 acceptance checks: the real Lua VM driving the real engine.
+// Milestone 1 acceptance checks: the JS runtime driving the real engine.
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { loadLuaRuntime } from "../../src/vm/index";
+import { createJsRuntime } from "../../src/worker/jsRuntime";
 import { World } from "../../src/engine/world";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "../../src/engine/levels";
 import type { LevelConfig } from "../../src/engine/types";
 
-const script = (name: string) => readFileSync(new URL(`../../scripts/${name}.lua`, import.meta.url), "utf8");
+const script = (name: string) => readFileSync(new URL(`../../scripts/${name}.js`, import.meta.url), "utf8");
 
 async function makeWorld(level: LevelConfig, source: string, seed: number) {
-  const runtime = await loadLuaRuntime();
+  const runtime = createJsRuntime();
   return new World({ level, seed, runtime, source, chunkName: "script" });
 }
 
-describe("M1 with real Lua", () => {
-  it("gather.lua reaches the cluster goal without crashing", async () => {
+describe("M1 on the JS runtime", () => {
+  it("gather.js reaches the cluster goal without crashing", async () => {
     for (const seed of [1, 2, 3]) {
       const w = await makeWorld(gatherLevel(20), script("gather"), seed);
       expect(w.loadErrors()).toEqual([]);
@@ -25,7 +25,7 @@ describe("M1 with real Lua", () => {
     }
   });
 
-  it("firefly.lua synchronises", async () => {
+  it("firefly.js synchronises", async () => {
     for (const seed of [1, 2, 3]) {
       const w = await makeWorld(fireflyLevel(20), script("firefly"), seed);
       const outcome = w.run(3000);
@@ -81,9 +81,9 @@ describe("M1 with real Lua", () => {
     console.log(`state hash after 1000 ticks: seed 42 = ${a.toString(16)} (twice), seed 43 = ${c.toString(16)}`);
     expect(a).toBe(b);
     expect(a).not.toBe(c);
-  }, 30_000); // 3000 ticks of real Lua: ~5 s on a loaded machine
+  }, 30_000);
 
-  it("perf: time per tick with real Lua (gather.lua)", async () => {
+  it("perf: time per tick on the JS runtime (gather.js)", async () => {
     for (const n of [20, 100, 500]) {
       const size = { width: Math.ceil(Math.sqrt(n / 0.05)), height: Math.ceil(Math.sqrt(n / 0.05)) };
       const level = { ...gatherLevel(n, size), maxTicks: 100_000, goal: undefined };

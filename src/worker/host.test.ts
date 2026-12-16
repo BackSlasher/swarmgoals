@@ -120,6 +120,6 @@ describe("SimHost", () => {
     await host.handle(toWorker({ type: "load", level: { ...gatherLevel(5), comm: { range: 1, latency: 1 } }, source: "mock:gather", test: { name: "Test 1", seed: 1 }, runtime: "mock" }));
     expect(out.at(-1)).toMatchObject({ type: "error" });
     await host.handle(toWorker({ type: "load", level: gatherLevel(5), source: "mock:nope", test: { name: "Test 1", seed: 1 }, runtime: "mock" }));
-    expect(out.find((m) => m.type === "ready")).toMatchObject({ loadErrors: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }] });
+    expect(out.find((m) => m.type === "ready")).toMatchObject({ loadErrors: [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] });
   });
 });

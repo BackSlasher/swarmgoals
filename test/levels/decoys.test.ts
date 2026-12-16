@@ -4,15 +4,15 @@
 //
 // - A decoy is a wrong solution that must NOT solve its level: the naive answer,
 //   the previous level's solution, a loophole that has been closed.
-// - It lives at src/levels/decoys/<levelId>/<name>.lua, where <levelId> is the id
+// - It lives at src/levels/decoys/<levelId>/<name>.js, where <levelId> is the id
 //   of a registered level. <name> is lower-case words joined by dashes.
-// - Its first line is exactly `-- decoy: <one-line reason it must fail>`.
+// - Its first line is exactly `// decoy: <one-line reason it must fail>`.
 // - It must load (a syntax error proves nothing) and it is run like Submit: on
 //   every named test case of the level.
 // - Every decoy must FAIL AT LEAST ONE test case: the goal is not reached in
 //   time, or the run ends early.
 // - A decoy whose name starts with `crash-` must END THE RUN on at least one
-//   test case: a collision, a Lua runtime error or a memory death (outcome kind
+//   test case: a collision, a runtime error or a memory death (outcome kind
 //   "crash"). Running out of time does not count.
 // - Every level has at least one decoy, and its reference solution
 //   (src/levels/solutions/<starter file name>) passes every test case.
@@ -20,13 +20,12 @@
 // To stay fast, a decoy stops at the first test case that settles its rule.
 
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { LEVELS, type Level } from "../../src/levels/index";
 import { type TestResult, verifyTest } from "../../src/verify/verify";
-import { loadLuaRuntime } from "../../src/vm/index";
-import type { LuaRuntime } from "../../src/vm/types";
+import { createJsRuntime } from "../../src/worker/jsRuntime";
 
-const decoyFiles = import.meta.glob<string>("../../src/levels/decoys/*/*.lua", { eager: true, query: "?raw", import: "default" });
+const decoyFiles = import.meta.glob<string>("../../src/levels/decoys/*/*.js", { eager: true, query: "?raw", import: "default" });
 
 interface Decoy {
   level: string;
@@ -37,29 +36,26 @@ interface Decoy {
 
 const DECOYS: Decoy[] = Object.entries(decoyFiles)
   .map(([path, source]) => {
-    const m = /decoys\/([^/]+)\/([^/]+)\.lua$/.exec(path)!;
+    const m = /decoys\/([^/]+)\/([^/]+)\.js$/.exec(path)!;
     return { level: m[1]!, name: m[2]!, path: path.replace(/^(\.\.\/)+/, ""), source };
   })
   .sort((a, b) => a.path.localeCompare(b.path));
 
-const HEADER = /^-- decoy: \S.*$/;
+const HEADER = /^\/\/ decoy: \S.*$/;
 
 const solutionFor = (l: Level) => readFileSync(new URL(`../../src/levels/solutions/${l.starter}`, import.meta.url), "utf8");
 
-let runtime: LuaRuntime;
-beforeAll(async () => {
-  runtime = await loadLuaRuntime();
-});
+const runtime = createJsRuntime();
 
 const brief = (r: TestResult) => `${r.name}: ${r.passed ? "passed" : r.reason}`;
 
 describe("decoy files follow the convention", () => {
-  it("live under a registered level, with a name and a `-- decoy:` first line", () => {
+  it("live under a registered level, with a name and a `// decoy:` first line", () => {
     const ids = new Set(LEVELS.map((l) => l.id));
     for (const d of DECOYS) {
       expect(ids.has(d.level), `${d.path}: no level with id "${d.level}"`).toBe(true);
       expect(d.name, d.path).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
-      expect(d.source.split("\n")[0], `${d.path}: first line must be "-- decoy: <reason>"`).toMatch(HEADER);
+      expect(d.source.split("\n")[0], `${d.path}: first line must be "// decoy: <reason>"`).toMatch(HEADER);
     }
   });
 

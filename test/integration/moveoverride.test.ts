@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
-import { loadLuaRuntime } from "../../src/vm/index";
+import { createJsRuntime } from "../../src/worker/jsRuntime";
 import { describeOverride, groupOverrides } from "../../src/ui/diagnostics";
 
 const level = {
@@ -18,30 +18,30 @@ const level = {
 } as unknown as LevelConfig;
 
 // Gets stuck: once x == me.x, line 7 becomes move(0, 0) and replaces line 5's move(0, 1).
-const STUCK = `function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  if y < me.y then
-    move(0, 1)
-  end
-  move(me.x - x, 0)
-end
+const STUCK = `function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  if (y < me.y) {
+    move(0, 1);
+  }
+  move(me.x - x, 0);
+}
 `;
 // Works: the second move only runs while the drone is in the wrong column.
-const WORKS = `function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  if y < me.y then
-    move(0, 1)
-  end
-  if x ~= me.x then
-    move(me.x - x, 0)
-  end
-end
+const WORKS = `function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  if (y < me.y) {
+    move(0, 1);
+  }
+  if (x !== me.x) {
+    move(me.x - x, 0);
+  }
+}
 `;
 
 async function run(src: string, ticks: number) {
-  const w = new World({ level, seed: 1, runtime: await loadLuaRuntime(), source: src });
+  const w = new World({ level, seed: 1, runtime: createJsRuntime(), source: src });
   for (let t = 0; t < ticks; t++) w.step();
   const snap = w.snapshot();
   w.dispose();
@@ -56,7 +56,7 @@ describe("replaced move() calls", () => {
     expect(o).toMatchObject({ tick: 6, line: 5, dx: 0, dy: 1, byLine: 7, byDx: 0, byDy: 0, byStop: false });
     const groups = groupOverrides(snap.drones);
     expect(groups).toHaveLength(1);
-    expect(groups[0]).toMatchObject({ line: 5, kind: "override", droneIds: [1] });
+    expect(groups[0]).toMatchObject({ line: 5, kind: "override", droneIds: [0] });
     expect(describeOverride(o)).toBe("move(0, 1) was replaced by move(0, 0) on line 7 in the same tick, so the drone stayed put. Only the last move() in a tick counts.");
   });
 
@@ -68,7 +68,7 @@ describe("replaced move() calls", () => {
   });
 
   it("a deliberate stop() after a move is not flagged", async () => {
-    const snap = await run(`function step()\n  move(1, 0)\n  stop()\nend\n`, 2);
+    const snap = await run(`function step() {\n  move(1, 0);\n  stop();\n}\n`, 2);
     expect(snap.drones[0]!.lastOverride).toMatchObject({ line: 2, byLine: 3, byStop: true });
     expect(groupOverrides(snap.drones)).toEqual([]);
   });

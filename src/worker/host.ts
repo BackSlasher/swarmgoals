@@ -49,7 +49,7 @@ export class SimHost {
   private dirty = false;
   private loadSeq = 0;
   private breakpoints: number[] = [];
-  /** Rewind checkpoints of the current world, ascending by tick (Lua runtime only). */
+  /** Rewind checkpoints of the current world, ascending by tick (runtimes with snapshot() only). */
   private checkpoints: WorldCheckpoint[] = [];
   private checkpointInterval = CHECKPOINT_INTERVAL;
 
@@ -107,7 +107,7 @@ export class SimHost {
 
   /** Headless verification on a fresh World per test case; never touches the live world. */
   private async verify(msg: Extract<ToWorker, { type: "verify" }>): Promise<void> {
-    const runtime = await this.env.createRuntime(msg.runtime ?? "lua");
+    const runtime = await this.env.createRuntime(msg.runtime ?? "js");
     const total = msg.tests.length;
     const report = verifySolution({
       level: msg.level,
@@ -286,9 +286,16 @@ export class SimHost {
   }
 
   /** Rewind (or fast-forward) to the state after `target` ticks. With checkpoints
-   *  (Lua runtime): restore the latest one at or before `target` and re-simulate
-   *  the rest. Without (mock runtime): rebuild the world and re-simulate from tick 0.
-   *  Forward targets reachable from the current state just run on. */
+   *  (a runtime with snapshot()/restore()): restore the latest one at or before
+   *  `target` and re-simulate the rest. Without (the mock runtime, and the JS
+   *  runtime for now): rebuild the world and re-simulate from tick 0.
+   *  Forward targets reachable from the current state just run on.
+   *
+   *  TODO(jsvm rewind): JsRuntime has no snapshot()/restore() yet, so every
+   *  backward rewind re-simulates from tick 0. Once src/jsvm adds them,
+   *  World.canCheckpoint turns true and resetCheckpoints() starts taking
+   *  checkpoints here with no other change; then re-enable the checkpoint
+   *  assertions in host.debug.test.ts (search for "TODO(jsvm rewind)"). */
   private async rewind(target: number): Promise<void> {
     const load = this.lastLoad;
     let world = this.world;

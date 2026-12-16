@@ -4,11 +4,11 @@
   "order": 2,
   "title": "Crossing paths",
   "client": "Lumen & Daughters, event lighting",
-  "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nThe bride's nieces and nephews each picked a toy mascot, and the crew has harnessed one on top of every drone: the duck rides drone 1, the frog drone 2, the cat drone 3, and so on. The children drew the seating plan themselves, so every mascot has its own spot in the heart, and they will check.\n\nThe ground crew loaded the pad from both ends at once: 1 on the far left, 2 on the far right, 3 next to 1, and so on. Last season a rival contractor flew a file like this straight out and across. The groom still talks about it. The show file is final. Get every mascot to its own spot without anyone touching.",
+  "briefing": "The sunrise went down well. Lumen & Daughters now want a heart for a wedding: twelve drones over the marquee.\n\nThe bride's nieces and nephews each picked a toy mascot, and the crew has harnessed one on top of every drone: the duck rides drone 0, the frog drone 1, the cat drone 2, and so on. The children drew the seating plan themselves, so every mascot has its own spot in the heart, and they will check.\n\nThe ground crew loaded the pad from both ends at once: 0 on the far left, 1 on the far right, 2 next to 0, and so on. Last season a rival contractor flew a file like this straight out and across. The groom still talks about it. The show file is final. Get every mascot to its own spot without anyone touching.",
   "goal": "Every pixel of the heart is filled by its own drone (the mascot shown on the tile), held for 10 ticks. A drone on someone else's pixel doesn't count. Any collision or error ends the show.",
   "nudges": [
-    "You don't need the drones to talk to each other or swap places. The fix is simpler: launch them one at a time. Drone 1 goes first, drone 2 leaves `GAP` ticks later, and so on. The starter already counts ticks in `t`, and every drone's `t` reads the same.",
-    "Wait for your turn at the top of `step()`: `if t <= (id() - 1) * GAP then return end`. Run it. The drones now leave one by one, but some still crash. Click the crash to see where.",
+    "You don't need the drones to talk to each other or swap places. The fix is simpler: launch them one at a time. Drone 0 goes first, drone 1 leaves `GAP` ticks later, and so on. The starter already counts ticks in `t`, and every drone's `t` reads the same.",
+    "Wait for your turn at the top of `step()`, just after `t += 1;`: `if (t <= id() * GAP) return;`. Run it. The drones now leave one by one, but some still crash. Click the crash to see where.",
     "Late drones slide along their pixel's row, straight through pixels that are already filled. Slide somewhere empty instead: row y = 1 is free all the way across. Step up to y = 1, slide to your column, then fly forward into your pixel. The show file lists the far pixels first, so the climb is always clear."
   ],
   "hints": [
@@ -17,7 +17,7 @@
     "Every drone starts on the same tick, so a tick counter of your own is a shared clock."
   ],
   "planIndex": "id",
-  "starter": "crossing_paths.lua",
+  "starter": "crossing_paths.js",
   "tests": [{"name": "Test 1"}],
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review. Binding assignment (mascots) per the designer review of 2026-12-15."},
   "config": {
@@ -38,18 +38,18 @@
       "predicate": {
         "type": "picture",
         "cells": [
-          {"x": 6, "y": 6, "drone": 1},
-          {"x": 7, "y": 6, "drone": 2},
-          {"x": 9, "y": 6, "drone": 3},
-          {"x": 10, "y": 6, "drone": 4},
-          {"x": 5, "y": 5, "drone": 5},
-          {"x": 8, "y": 5, "drone": 6},
-          {"x": 11, "y": 5, "drone": 7},
-          {"x": 6, "y": 4, "drone": 8},
-          {"x": 10, "y": 4, "drone": 9},
-          {"x": 7, "y": 3, "drone": 10},
-          {"x": 9, "y": 3, "drone": 11},
-          {"x": 8, "y": 2, "drone": 12}
+          {"x": 6, "y": 6, "drone": 0},
+          {"x": 7, "y": 6, "drone": 1},
+          {"x": 9, "y": 6, "drone": 2},
+          {"x": 10, "y": 6, "drone": 3},
+          {"x": 5, "y": 5, "drone": 4},
+          {"x": 8, "y": 5, "drone": 5},
+          {"x": 11, "y": 5, "drone": 6},
+          {"x": 6, "y": 4, "drone": 7},
+          {"x": 10, "y": 4, "drone": 8},
+          {"x": 7, "y": 3, "drone": 9},
+          {"x": 9, "y": 3, "drone": 10},
+          {"x": 8, "y": 2, "drone": 11}
         ]
       },
       "holdTicks": 10

@@ -1,5 +1,6 @@
 // The simulation world. Pure TypeScript: no DOM, no worker globals, no clocks,
-// no Math.random. Drone index i has id i + 1 and is always processed in index order.
+// no Math.random. Drone index i has id i (ids are 0-based: 0..n-1) and is always
+// processed in index order.
 
 import { HostError } from "../vm/types";
 import type { DroneVM, HostBridge, LuaRuntime, LuaValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "../vm/types";
@@ -213,7 +214,7 @@ export class World implements HostBridge {
     for (let i = 0; i < n; i++) {
       const vm = opts.runtime.createDroneVM({ drone: i, seed: seeds[i]!, limits: config.vm, host: this });
       this.drones.push({
-        id: i + 1,
+        id: i,
         vm,
         state: "idle",
         ix: 0,
@@ -315,7 +316,7 @@ export class World implements HostBridge {
     const from: Cell[] = new Array(n);
     const to: Cell[] = new Array(n);
     for (let i = 0; i < n; i++) {
-      ids[i] = i + 1;
+      ids[i] = i;
       from[i] = { x: this.xs[i]!, y: this.ys[i]! };
       to[i] = { x: toX[i]!, y: toY[i]! };
     }
@@ -422,7 +423,7 @@ export class World implements HostBridge {
     const p = this.pausedAt;
     if (p) this.setStepping(p.index, mode, false);
     else if (mode !== "none") {
-      let i = droneId !== undefined ? droneId - 1 : -1;
+      let i = droneId !== undefined ? droneId : -1;
       if (!this.drones[i] || !this.alive(i)) i = this.drones.findIndex((_, k) => this.alive(k));
       this.follow = i >= 0 ? i : null;
     }
@@ -595,7 +596,7 @@ export class World implements HostBridge {
 
   /** A death caused by the player's code: the run ends at the end of this tick (as a crash). */
   private endRun(d: Drone, reason: "error" | "memory", message: string, line: number | null): void {
-    const i = d.id - 1;
+    const i = d.id;
     this.codeDeaths.push({ tick: this.cur, drones: [d.id], cells: [{ x: this.xs[i]!, y: this.ys[i]! }], reason, message, line });
   }
 
@@ -755,6 +756,11 @@ export class World implements HostBridge {
 
   light(drone: number, r: number, g: number, b: number): void {
     const d = this.drone(drone);
+    // Out-of-range numbers are clamped; anything else (a missing colour, e.g. a
+    // plan row without r, g, b, reads undefined in JS) is an error at the call.
+    for (const [name, v] of [["r", r], ["g", g], ["b", b]] as const) {
+      if (typeof v !== "number" || !Number.isFinite(v)) throw new HostError(`light(r, g, b) expects three numbers from 0 to 255, but ${name} is ${typeof v === "number" && !Number.isNaN(v) ? String(v) : "not a number"}`);
+    }
     d.led = [clampByte(r), clampByte(g), clampByte(b)];
   }
 
@@ -827,7 +833,7 @@ export class World implements HostBridge {
           truncated = true;
           break outer;
         }
-        links.push(i + 1, j + 1);
+        links.push(i, j);
       }
     }
     const { grid } = this.level;
@@ -848,7 +854,7 @@ export class World implements HostBridge {
   }
 
   inspect(id: number): DroneInspect | null {
-    const i = id - 1;
+    const i = id;
     const d = this.drones[i];
     if (!d) return null;
     let globals: { [name: string]: LuaValue } = {};

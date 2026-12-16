@@ -108,7 +108,7 @@ describe("GridRenderer hit-testing", () => {
     r.draw(0);
     const l = r.layout();
     const centre = (c: Cell) => [l.ox + (c.x + 0.5) * l.cell, rowTop(c.y, l) + 0.5 * l.cell] as const;
-    for (const [i, c] of cells.entries()) expect(r.droneAt(...centre(c))).toBe(i + 1);
+    for (const [i, c] of cells.entries()) expect(r.droneAt(...centre(c))).toBe(i); // ids are 0-based
     // the pad drones sit below the forward one on screen
     expect(centre(cells[0]!)[1]).toBeGreaterThan(centre(cells[2]!)[1]);
     // row 0 is the bottom row of the board
@@ -136,10 +136,10 @@ describe("GridRenderer hit-testing", () => {
     r.push(world.snapshot(), 0, 1);
     r.draw(10);
     expect(r.drawnCommRange).toBeNull();
-    r.selected = 1;
+    r.selected = 0;
     r.draw(20);
     expect(r.drawnCommRange).toEqual({ x0: 0, y0: 0, x1: 3, y1: 2 });
-    r.selected = 2;
+    r.selected = 1;
     r.draw(30);
     expect(r.drawnCommRange).toEqual({ x0: 3, y0: 2, x1: 7, y1: 5 });
     r.selected = null;

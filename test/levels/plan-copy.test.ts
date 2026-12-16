@@ -2,6 +2,9 @@
 // loads as a table equal to what plan() returns, for every level and for
 // awkward shapes. Checked inside the real Lua VM: the copy is pasted into a
 // drone's program and compared field by field with plan().
+//
+// Still on the Lua VM: this checks the UI's planToLua (src/ui/planView.ts),
+// which the UI work replaces with a JS copy. Port this test along with it.
 
 import { describe, expect, it } from "vitest";
 import type { LevelConfig } from "../../src/engine/types";
@@ -56,7 +59,7 @@ async function roundTrip(plan: LuaValue, copy = planToLua(plan)): Promise<string
     const errs = w.loadErrors();
     if (errs.length) return `load error: ${errs[0]!.message}`;
     w.step();
-    const d = w.inspect(1)!;
+    const d = w.inspect(0)!;
     return d.lastError ? `error: ${d.lastError.message}` : (d.log[0]?.text ?? "(no log)");
   } finally {
     w.dispose();

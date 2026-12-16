@@ -1,10 +1,10 @@
-// Level registry: every JSON file under src/levels/act*/ with its starter code,
-// sorted by act and order. Bundled by Vite (import.meta.glob), also in Vitest.
+// Level registry: every JSON file under src/levels/act*/ with its starter code
+// (JavaScript, src/levels/starter/*.js), sorted by act and order. Bundled by Vite (import.meta.glob), also in Vitest.
 
 import { type Level, resolveLevel } from "./schema";
 
 const files = import.meta.glob<unknown>("./act*/*.json", { eager: true, import: "default" });
-const starterFiles = import.meta.glob<string>("./starter/*.lua", { eager: true, query: "?raw", import: "default" });
+const starterFiles = import.meta.glob<string>("./starter/*.js", { eager: true, query: "?raw", import: "default" });
 
 const starters: Record<string, string> = {};
 for (const [path, src] of Object.entries(starterFiles)) starters[path.slice(path.lastIndexOf("/") + 1)] = src;

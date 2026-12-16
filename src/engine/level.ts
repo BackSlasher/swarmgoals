@@ -95,8 +95,8 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
     for (const k of keyframesOf(config.goal)) {
       if (k.predicate.type !== "picture") continue;
       for (const c of k.predicate.cells) {
-        if (c.drone !== undefined && c.drone > config.droneCount) {
-          throw new LevelError(`goal: picture cell (${c.x}, ${c.y}) is assigned to drone ${c.drone}, but there are only ${config.droneCount} drones`);
+        if (c.drone !== undefined && c.drone >= config.droneCount) {
+          throw new LevelError(`goal: picture cell (${c.x}, ${c.y}) is assigned to drone ${c.drone}, but there are only ${config.droneCount} drones (ids 0-${config.droneCount - 1})`);
         }
       }
     }

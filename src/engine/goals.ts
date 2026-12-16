@@ -25,7 +25,7 @@ export const DEFAULT_COLOR_TOLERANCE = 40;
 /** An LED whose every channel is <= this counts as "dark". */
 export const DEFAULT_DARK_MAX = 16;
 
-/** What goal evaluation needs from the world. Index i is drone id i + 1. */
+/** What goal evaluation needs from the world. Index i is drone id i (ids are 0-based). */
 export interface GoalView {
   readonly n: number;
   readonly width: number;
@@ -80,7 +80,7 @@ function validatePredicate(p: GoalPredicate, width: number, height: number, wher
         seen.add(k);
         if (c.color !== undefined) checkColor(c.color, `${where} cell (${c.x}, ${c.y})`);
         if (c.drone !== undefined) {
-          if (!isInt(c.drone) || c.drone < 1) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}): drone must be a drone id (a positive integer)`);
+          if (!isInt(c.drone) || c.drone < 0) throw new GoalError(`${where}: picture cell (${c.x}, ${c.y}): drone must be a drone id (an integer from 0)`);
           if (assigned.has(c.drone)) throw new GoalError(`${where}: drone ${c.drone} is assigned to two picture cells`);
           assigned.add(c.drone);
         }
@@ -169,8 +169,8 @@ export function pictureProgress(p: Extract<GoalPredicate, { type: "picture" }>, 
   for (const c of p.cells) {
     const i = occupant.get(c.y * v.width + c.x);
     if (i === undefined) continue;
-    if (c.drone !== undefined && i + 1 !== c.drone) {
-      if (wrongDrone.length < MAX_WRONG_REPORTED) wrongDrone.push({ x: c.x, y: c.y, want: c.drone, have: i + 1 });
+    if (c.drone !== undefined && i !== c.drone) {
+      if (wrongDrone.length < MAX_WRONG_REPORTED) wrongDrone.push({ x: c.x, y: c.y, want: c.drone, have: i });
       continue;
     }
     if (c.color !== undefined && !colorMatches(v.led(i), c.color, tol)) continue;

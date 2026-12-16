@@ -49,11 +49,12 @@ export interface LevelFile {
   theme?: string;
   /**
    * How drones find their row of `config.plan`: "id" when plan()[id()] is each
-   * drone's own row (the Briefing's plan table then links rows to drones and
-   * shows their animals). Omitted when rows aren't tied to drone ids.
+   * drone's own row, i.e. row i belongs to drone i (both count from 0; the
+   * Briefing's plan table then links rows to drones and shows their animals).
+   * Omitted when rows aren't tied to drone ids.
    */
   planIndex?: "id";
-  /** File name of the starter code in src/levels/starter/. */
+  /** File name of the starter code (JavaScript) in src/levels/starter/. */
   starter: string;
   /** The fixed, named test cases; a solution must win every one. */
   tests: TestCase[];
@@ -93,7 +94,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   if (o.nudges !== undefined && (!Array.isArray(o.nudges) || o.nudges.length === 0 || !o.nudges.every((h) => typeof h === "string" && h.trim() !== ""))) fail(file, "nudges must be a non-empty array of non-empty strings");
   if (o.theme !== undefined && (typeof o.theme !== "string" || !ID_RE.test(o.theme))) fail(file, "theme must be a theme id such as \"neon-night\"");
   const starter = str(o.starter, file, "starter");
-  if (!/^[a-z0-9_]+\.lua$/.test(starter)) fail(file, "starter must be a .lua file name in src/levels/starter/");
+  if (!/^[a-z0-9_]+\.js$/.test(starter)) fail(file, "starter must be a .js file name in src/levels/starter/");
   const tests = o.tests;
   if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?}");
   const names = new Set<string>();

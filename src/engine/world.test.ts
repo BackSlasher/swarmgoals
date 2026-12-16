@@ -110,35 +110,35 @@ describe("spawn placement", () => {
     const w = world([{ x: 5, y: 5 }, { x: 1, y: 2 }], () => {});
     expect(w.pos(0)).toEqual([5, 5]);
     expect(w.pos(1)).toEqual([1, 2]);
-    expect(w.id(0)).toBe(1);
+    expect(w.id(0)).toBe(0); // ids are 0-based: drone index i has id i
   });
 });
 
 describe("neighbours", () => {
   it("returns drones within Chebyshev range, excluding self, sorted by id, with offsets", () => {
     const cells = [
-      { x: 5, y: 5 }, // 1: asker
-      { x: 7, y: 3 }, // 2: dist 2 (corner)
-      { x: 8, y: 5 }, // 3: dist 3, out
-      { x: 4, y: 5 }, // 4: dist 1
-      { x: 5, y: 7 }, // 5: dist 2
-      { x: 3, y: 2 }, // 6: dy -3, out
+      { x: 5, y: 5 }, // 0: asker
+      { x: 7, y: 3 }, // 1: dist 2 (corner)
+      { x: 8, y: 5 }, // 2: dist 3, out
+      { x: 4, y: 5 }, // 3: dist 1
+      { x: 5, y: 7 }, // 4: dist 2
+      { x: 3, y: 2 }, // 5: dy -3, out
     ];
     const w = world(cells, () => {});
     const nb = w.neighbors(0);
-    expect(nb.map((o) => o.id)).toEqual([2, 4, 5]);
-    expect(nb[0]).toEqual({ id: 2, dx: 2, dy: -2, dist: 2, data: {} });
-    expect(nb[1]).toMatchObject({ id: 4, dx: -1, dy: 0, dist: 1 });
-    expect(nb[2]).toMatchObject({ id: 5, dx: 0, dy: 2, dist: 2 });
+    expect(nb.map((o) => o.id)).toEqual([1, 3, 4]);
+    expect(nb[0]).toEqual({ id: 1, dx: 2, dy: -2, dist: 2, data: {} });
+    expect(nb[1]).toMatchObject({ id: 3, dx: -1, dy: 0, dist: 1 });
+    expect(nb[2]).toMatchObject({ id: 4, dx: 0, dy: 2, dist: 2 });
   });
   it("uses comm range from the level and tracks moves (spatial hash rebuilt)", () => {
     const w = world([{ x: 0, y: 0 }, { x: 4, y: 0 }], (api) => {
-      if (api.id() === 2) api.move(-1, 0);
+      if (api.id() === 1) api.move(-1, 0);
     }, { comm: { range: 3, latency: 1 } });
     expect(w.neighbors(0)).toEqual([]);
     w.step();
-    expect(w.neighbors(0).map((o) => o.id)).toEqual([2]);
-    expect(w.neighbors(1).map((o) => [o.id, o.dx, o.dy, o.dist])).toEqual([[1, -3, 0, 3]]);
+    expect(w.neighbors(0).map((o) => o.id)).toEqual([1]);
+    expect(w.neighbors(1).map((o) => [o.id, o.dx, o.dy, o.dist])).toEqual([[0, -3, 0, 3]]);
   });
   it("sorting holds with many drones across buckets", () => {
     const cells: Cell[] = [];
@@ -149,7 +149,7 @@ describe("neighbours", () => {
       const nb = w.neighbors(i);
       const ids = nb.map((o) => o.id);
       expect(ids).toEqual([...ids].sort((a, b) => a - b));
-      const expected = cells.flatMap((c, j) => (j !== i && Math.max(Math.abs(c.x - cells[i]!.x), Math.abs(c.y - cells[i]!.y)) <= 3 ? [j + 1] : []));
+      const expected = cells.flatMap((c, j) => (j !== i && Math.max(Math.abs(c.x - cells[i]!.x), Math.abs(c.y - cells[i]!.y)) <= 3 ? [j] : []));
       expect(ids).toEqual(expected);
     }
   });
@@ -160,7 +160,7 @@ describe("broadcast", () => {
     const seen: { tick: number; data: unknown }[] = [];
     let t = 0;
     const w = world([{ x: 0, y: 0 }, { x: 1, y: 0 }], (api) => {
-      if (api.id() === 1) {
+      if (api.id() === 0) {
         t++;
         if (t === 1) {
           api.broadcast("k", 1);
@@ -174,7 +174,7 @@ describe("broadcast", () => {
     w.step();
     w.step();
     w.step();
-    // drone 1 runs before drone 2 within a tick, yet 2 must not see tick-1 data in tick 1.
+    // drone 0 runs before drone 1 within a tick, yet 1 must not see tick-1 data in tick 1.
     expect(seen[0]).toEqual({ tick: 1, data: {} });
     expect(seen[1]).toEqual({ tick: 2, data: { k: 2, z: { a: [1, "x"] } } });
     expect(seen[2]).toEqual({ tick: 3, data: {} });
@@ -183,7 +183,7 @@ describe("broadcast", () => {
     const obj = { a: 1 };
     let got: Record<string, unknown> | null = null;
     const w = world([{ x: 0, y: 0 }, { x: 1, y: 0 }], (api) => {
-      if (api.id() === 1) api.broadcast("o", obj);
+      if (api.id() === 0) api.broadcast("o", obj);
       else got = api.neighbors()[0]!.data;
     });
     w.step();
@@ -221,7 +221,7 @@ describe("broadcast", () => {
       for (let k = 0; k < 17; k++) api.broadcast(`k${k}`, k);
     });
     w.step();
-    expect(w.inspect(1)!.lastError?.message).toMatch(/too many broadcast keys/);
+    expect(w.inspect(0)!.lastError?.message).toMatch(/too many broadcast keys/);
   });
 });
 
@@ -256,7 +256,7 @@ describe("movement API", () => {
     const w = world([{ x: 5, y: 5 }], (api) => api.move(1, 1));
     w.step();
     expect(w.pos(0)).toEqual([5, 5]);
-    const ins = w.inspect(1)!;
+    const ins = w.inspect(0)!;
     expect(ins.lastError).toMatchObject({ tick: 1, kind: "error" });
     expect(ins.lastError!.message).toMatch(/diagonal/);
     expect(ins.alive).toBe(true);
@@ -268,7 +268,7 @@ describe("movement API", () => {
       api.log("hello", 3);
     });
     w.step();
-    const ins = w.inspect(1)!;
+    const ins = w.inspect(0)!;
     expect(ins.led).toEqual([255, 0, 12]);
     expect(ins.status).toBe("searching");
     expect(ins.log).toEqual([{ tick: 1, text: "hello\t3" }]);
@@ -277,28 +277,28 @@ describe("movement API", () => {
     const runtime = new MockLuaRuntime({ t: { step: (api) => api.log("x") } });
     const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime, source: "mock:t", logLines: 5 });
     w.run(12);
-    expect(w.inspect(1)!.log.map((l) => l.tick)).toEqual([8, 9, 10, 11, 12]);
+    expect(w.inspect(0)!.log.map((l) => l.tick)).toEqual([8, 9, 10, 11, 12]);
   });
 });
 
 describe("crashes end the run", () => {
   it("two drones heading into the same cell crash with a report", () => {
-    const w = world([{ x: 1, y: 1 }, { x: 3, y: 1 }], (api) => api.move(api.id() === 1 ? 1 : -1, 0));
+    const w = world([{ x: 1, y: 1 }, { x: 3, y: 1 }], (api) => api.move(api.id() === 0 ? 1 : -1, 0));
     const out = w.step();
-    expect(out).toEqual({ kind: "crash", tick: 1, crashes: [{ tick: 1, drones: [1, 2], cells: [{ x: 2, y: 1 }], reason: "contest" }] });
+    expect(out).toEqual({ kind: "crash", tick: 1, crashes: [{ tick: 1, drones: [0, 1], cells: [{ x: 2, y: 1 }], reason: "contest" }] });
     expect(w.snapshot().crash).toHaveLength(1);
     expect(w.step()).toBe(out); // no further ticks
     expect(w.tick).toBe(1);
   });
   it("fried drones are obstacles", () => {
     const w = world([{ x: 1, y: 1 }, { x: 2, y: 1 }], (api) => {
-      if (api.id() === 2) throw new Error("boom");
+      if (api.id() === 1) throw new Error("boom");
       api.move(1, 0);
     }, { onError: "fry" });
     const out = w.step();
     expect(out?.kind).toBe("crash");
     expect(w.snapshot().drones[1]!.alive).toBe(false);
-    expect(w.snapshot().crash![0]).toMatchObject({ drones: [1, 2], reason: "blocked" });
+    expect(w.snapshot().crash![0]).toMatchObject({ drones: [0, 1], reason: "blocked" });
   });
 });
 
@@ -307,7 +307,7 @@ describe("VM results", () => {
     const w = new World({ level: level([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }]), seed: 1, runtime: new MockLuaRuntime(MOCK_PROGRAMS), source: "mock:hog" });
     w.run(12);
     const snap = w.snapshot();
-    expect(snap.stats.memoryDeaths).toBe(2); // ids 1 (tick 5) and 2 (tick 10)
+    expect(snap.stats.memoryDeaths).toBe(2); // ids 0 (tick 5) and 1 (tick 10)
     expect(snap.drones.map((d) => d.alive)).toEqual([false, false, true]);
     expect(snap.drones[0]!.lastError).toMatchObject({ tick: 5, kind: "memory" });
   });
@@ -324,7 +324,7 @@ describe("VM results", () => {
     const w = new World({ level: level([{ x: 0, y: 0 }], { vm: { ...DEFAULT_VM_LIMITS, budgetMode: "yield" } }), seed: 1, runtime, source: "mock:p" });
     w.step();
     expect(w.pos(0)).toEqual([0, 0]);
-    expect(w.inspect(1)!.vmState).toBe("suspended");
+    expect(w.inspect(0)!.vmState).toBe("suspended");
     w.step(); // mock "resumes" (re-runs) and returns ok: the intent from tick 1 applies now
     expect(w.pos(0)).toEqual([1, 0]);
     expect(w.snapshot().stats.budgetEvents).toBe(1);
@@ -333,13 +333,13 @@ describe("VM results", () => {
     const runtime = new MockLuaRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], { onError: "fry" }), seed: 1, runtime, source: "mock:p" });
     w.step();
-    expect(w.inspect(1)).toMatchObject({ vmState: "fried", alive: false, lastError: { kind: "budget" } });
+    expect(w.inspect(0)).toMatchObject({ vmState: "fried", alive: false, lastError: { kind: "budget" } });
   });
   it("memory death is recognised via MockOutOfMemory", () => {
     const runtime = new MockLuaRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime, source: "mock:p" });
     w.step();
-    expect(w.inspect(1)!.vmState).toBe("dead");
+    expect(w.inspect(0)!.vmState).toBe("dead");
   });
   it("load errors fry the drone and are reported", () => {
     const w = new World({ level: level([{ x: 0, y: 0 }]), seed: 1, runtime: new MockLuaRuntime({}), source: "mock:nope" });
@@ -412,7 +412,7 @@ describe("demo programs", () => {
   });
   it("snapshot links are deduped pairs in range", () => {
     const w = world([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }, { x: 9, y: 9 }], () => {});
-    expect(w.snapshot().links).toEqual([1, 2, 2, 3]);
+    expect(w.snapshot().links).toEqual([0, 1, 1, 2]);
   });
   it("snapshot carries the level's comm range", () => {
     const w = world([{ x: 0, y: 0 }], () => {});
@@ -461,10 +461,10 @@ describe("errors end the run (onError: end, the default)", () => {
   it("a runtime error ends the run as a crash naming the drone, its cell and the error; its move is dropped", () => {
     const w = world([{ x: 1, y: 1 }, { x: 5, y: 5 }], (api) => {
       api.move(1, 0);
-      if (api.id() === 2) throw new Error("boom");
+      if (api.id() === 1) throw new Error("boom");
     }, end);
     const out = w.step();
-    expect(out).toMatchObject({ kind: "crash", tick: 1, crashes: [{ tick: 1, drones: [2], cells: [{ x: 5, y: 5 }], reason: "error" }] });
+    expect(out).toMatchObject({ kind: "crash", tick: 1, crashes: [{ tick: 1, drones: [1], cells: [{ x: 5, y: 5 }], reason: "error" }] });
     if (out?.kind !== "crash") return;
     expect(out.crashes[0]!.message).toMatch(/boom/);
     expect(w.pos(1)).toEqual([5, 5]); // the errored drone stayed put
@@ -475,8 +475,8 @@ describe("errors end the run (onError: end, the default)", () => {
   });
   it("errors are listed before collisions in the same tick", () => {
     const w = world([{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 8, y: 8 }], (api) => {
-      if (api.id() === 3) throw new Error("bad");
-      api.move(api.id() === 1 ? 1 : -1, 0);
+      if (api.id() === 2) throw new Error("bad");
+      api.move(api.id() === 0 ? 1 : -1, 0);
     }, end);
     const out = w.step();
     expect(out?.kind === "crash" && out.crashes.map((c) => c.reason)).toEqual(["error", "contest"]);
@@ -484,14 +484,14 @@ describe("errors end the run (onError: end, the default)", () => {
   it("a memory death ends the run", () => {
     const runtime = new MockLuaRuntime({ p: { step() { throw new MockOutOfMemory(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], end), seed: 1, runtime, source: "mock:p" });
-    expect(w.step()).toMatchObject({ kind: "crash", crashes: [{ reason: "memory", drones: [1] }] });
-    expect(w.inspect(1)!.vmState).toBe("dead");
+    expect(w.step()).toMatchObject({ kind: "crash", crashes: [{ reason: "memory", drones: [0] }] });
+    expect(w.inspect(0)!.vmState).toBe("dead");
   });
   it("going over the CPU budget is not a death: the run goes on", () => {
     const runtime = new MockLuaRuntime({ p: { step() { throw new MockBudgetExceeded(); } } });
     const w = new World({ level: level([{ x: 0, y: 0 }], { ...end, maxTicks: 5 }), seed: 1, runtime, source: "mock:p" });
     expect(w.run(5)).toMatchObject({ kind: "timeout", tick: 5 });
-    expect(w.inspect(1)!.alive).toBe(true);
+    expect(w.inspect(0)!.alive).toBe(true);
   });
   it("legacy skip keeps running after an error", () => {
     const w = world([{ x: 1, y: 1 }], () => {

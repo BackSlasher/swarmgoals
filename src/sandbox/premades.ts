@@ -1,12 +1,13 @@
 // Premade sandbox worlds (the M1 demos): a world plus starter code. Ids are
 // stable: they appear in URLs (#/sandbox/<id>) and as a user sandbox's
 // baseWorld. `codeKey` is the CodeStore key the demo's edits are saved under
-// (shared by the sizes of one demo, as before).
+// (shared by the sizes of one demo, as before). Keys end in ":js": code saved
+// when drone code was Lua stays under the old keys, unused.
 
-import fireflyLua from "../../scripts/firefly.lua?raw";
-import gatherLua from "../../scripts/gather.lua?raw";
-import infiniteLua from "../../scripts/infinite_loop.lua?raw";
-import memoryLua from "../../scripts/memory_hog.lua?raw";
+import fireflyJs from "../../scripts/firefly.js?raw";
+import gatherJs from "../../scripts/gather.js?raw";
+import infiniteJs from "../../scripts/infinite_loop.js?raw";
+import memoryJs from "../../scripts/memory_hog.js?raw";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "../engine/levels";
 import type { LevelConfig } from "../engine/types";
 
@@ -22,25 +23,26 @@ export interface Premade {
   script: string;
 }
 
-export const EXAMPLE_SCRIPTS: Record<string, string> = { gather: gatherLua, firefly: fireflyLua, infinite_loop: infiniteLua, memory_hog: memoryLua };
+/** Example drone scripts (JavaScript), by name. */
+export const EXAMPLE_SCRIPTS: Record<string, string> = { gather: gatherJs, firefly: fireflyJs, infinite_loop: infiniteJs, memory_hog: memoryJs };
 
 export const MOCK_PROGRAM_NAMES = ["gather", "firefly", "chaos", "diagonal", "busy", "hog", "noop"];
 
 export const PREMADES: readonly Premade[] = [
-  { id: "gather-20", label: "Gather (20)", description: "Scattered drones gather into a cluster.", codeKey: "gather", make: () => gatherLevel(20), program: "gather", script: "gather" },
-  { id: "gather-100", label: "Gather (100)", description: "The same, 100 drones.", codeKey: "gather", make: () => gatherLevel(100, { width: 60, height: 50 }), program: "gather", script: "gather" },
-  { id: "gather-500", label: "Gather (500)", description: "The same, 500 drones.", codeKey: "gather", make: () => gatherLevel(500, { width: 120, height: 90 }), program: "gather", script: "gather" },
-  { id: "firefly-20", label: "Firefly (20)", description: "Drones blink in sync.", codeKey: "firefly", make: () => fireflyLevel(20), program: "firefly", script: "firefly" },
+  { id: "gather-20", label: "Gather (20)", description: "Scattered drones gather into a cluster.", codeKey: "gather:js", make: () => gatherLevel(20), program: "gather", script: "gather" },
+  { id: "gather-100", label: "Gather (100)", description: "The same, 100 drones.", codeKey: "gather:js", make: () => gatherLevel(100, { width: 60, height: 50 }), program: "gather", script: "gather" },
+  { id: "gather-500", label: "Gather (500)", description: "The same, 500 drones.", codeKey: "gather:js", make: () => gatherLevel(500, { width: 120, height: 90 }), program: "gather", script: "gather" },
+  { id: "firefly-20", label: "Firefly (20)", description: "Drones blink in sync.", codeKey: "firefly:js", make: () => fireflyLevel(20), program: "firefly", script: "firefly" },
   {
     id: "firefly-60",
     label: "Firefly (60)",
     description: "Firefly on a bigger field.",
-    codeKey: "firefly",
+    codeKey: "firefly:js",
     make: () => ({ ...fireflyLevel(60), width: 40, height: 28, spawn: { mode: "random_in_zone", zones: [{ x: 4, y: 4, w: 32, h: 20 }] } }),
     program: "firefly",
     script: "firefly",
   },
-  { id: "walls", label: "Walls (20)", description: "20 drones and some walls.", codeKey: "sandbox", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
+  { id: "walls", label: "Walls (20)", description: "20 drones and some walls.", codeKey: "sandbox:js", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
 ];
 
 export function premadeById(id: string | null | undefined): Premade | undefined {

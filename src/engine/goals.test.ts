@@ -141,12 +141,12 @@ describe("assigned picture cells (binding assignment)", () => {
   const assigned: GoalPredicate = {
     type: "picture",
     cells: [
-      { x: 1, y: 1, color: RED, drone: 1 },
-      { x: 2, y: 1, color: BLUE, drone: 2 },
+      { x: 1, y: 1, color: RED, drone: 0 },
+      { x: 2, y: 1, color: BLUE, drone: 1 },
     ],
   };
   const right = [{ x: 1, y: 1, led: RED }, { x: 2, y: 1, led: BLUE }];
-  const swapped = [{ x: 2, y: 1, led: BLUE }, { x: 1, y: 1, led: RED }]; // drone 1 on drone 2's cell
+  const swapped = [{ x: 2, y: 1, led: BLUE }, { x: 1, y: 1, led: RED }]; // drone 0 on drone 1's cell
 
   it("counts a cell only when its own drone fills it", () => {
     expect(evalPredicate(assigned, view(right))).toBe(true);
@@ -155,7 +155,7 @@ describe("assigned picture cells (binding assignment)", () => {
   });
 
   it("mixes assigned and free cells", () => {
-    const mixed: GoalPredicate = { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 2 }, { x: 2, y: 1, color: BLUE }] };
+    const mixed: GoalPredicate = { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 1 }, { x: 2, y: 1, color: BLUE }] };
     expect(evalPredicate(mixed, view([{ x: 2, y: 1, led: BLUE }, { x: 1, y: 1, led: RED }]))).toBe(true);
     expect(evalPredicate(mixed, view(right))).toBe(false);
   });
@@ -163,7 +163,7 @@ describe("assigned picture cells (binding assignment)", () => {
   it("reports progress: cells filled correctly and wrong drones", () => {
     const t = new GoalTracker({ predicate: assigned, holdTicks: 1 });
     t.update(view(swapped), 1);
-    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 1, have: 2 }, { x: 2, y: 1, want: 2, have: 1 }] });
+    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 0, have: 1 }, { x: 2, y: 1, want: 1, have: 0 }] });
     const t2 = new GoalTracker({ predicate: assigned, holdTicks: 5 });
     t2.update(view([{ x: 1, y: 1, led: RED }, { x: 4, y: 4, led: OFF }]), 1);
     expect(t2.state()).toMatchObject({ filled: 1, wrongDrone: [] });
@@ -171,11 +171,12 @@ describe("assigned picture cells (binding assignment)", () => {
 
   it("validates drone ids", () => {
     const bad = (cells: unknown) => validateGoal({ predicate: { type: "picture", cells } as GoalPredicate, holdTicks: 1 }, 10, 10);
-    expect(() => bad([{ x: 1, y: 1, color: RED, drone: 0 }])).toThrow(/drone id/);
+    expect(() => bad([{ x: 1, y: 1, color: RED, drone: -1 }])).toThrow(/drone id/);
+    expect(() => bad([{ x: 1, y: 1, color: RED, drone: 0 }])).not.toThrow(); // ids count from 0
     expect(() => bad([{ x: 1, y: 1, color: RED, drone: 1.5 }])).toThrow(/drone id/);
     expect(() => bad([{ x: 1, y: 1, color: RED, drone: 1 }, { x: 2, y: 1, color: RED, drone: 1 }])).toThrow(/drone 1 is assigned to two/);
-    const lvl = { ...gatherLevel(2), goal: { predicate: { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 3 }] } as GoalPredicate, holdTicks: 1 } };
-    expect(() => normalizeLevel(lvl)).toThrow(/assigned to drone 3, but there are only 2 drones/);
+    const lvl = { ...gatherLevel(2), goal: { predicate: { type: "picture", cells: [{ x: 1, y: 1, color: RED, drone: 2 }] } as GoalPredicate, holdTicks: 1 } };
+    expect(() => normalizeLevel(lvl)).toThrow(/assigned to drone 2, but there are only 2 drones \(ids 0-1\)/);
   });
 });
 
@@ -183,8 +184,8 @@ describe("colourless picture cells (no color)", () => {
   const colourless: GoalPredicate = {
     type: "picture",
     cells: [
-      { x: 1, y: 1, drone: 1 },
-      { x: 2, y: 1, drone: 2 },
+      { x: 1, y: 1, drone: 0 },
+      { x: 2, y: 1, drone: 1 },
     ],
   };
 
@@ -207,7 +208,7 @@ describe("colourless picture cells (no color)", () => {
     expect(evalPredicate(colourless, view(swapped))).toBe(false);
     const t = new GoalTracker({ predicate: colourless, holdTicks: 1 });
     t.update(view(swapped), 1);
-    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 1, have: 2 }, { x: 2, y: 1, want: 2, have: 1 }] });
+    expect(t.state()).toMatchObject({ met: false, filled: 0, wrongDrone: [{ x: 1, y: 1, want: 0, have: 1 }, { x: 2, y: 1, want: 1, have: 0 }] });
   });
 
   it("mix with coloured cells, which still check the LED", () => {

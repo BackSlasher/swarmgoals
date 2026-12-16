@@ -8,15 +8,15 @@
   "goal": "Show the three frames in order. Each frame's lit pixels are filled with the right colours (drones in dark slots keep their LED off) and held for 10 ticks before the next frame counts.",
   "nudges": [
     "Each drone takes the slot in its own pad column, so it only flies forward and back and never meets another drone. What's left is timing: when to move on to the next frame. Every drone starts on the same tick, so the shared clock from Crossing paths works here too.",
-    "Count ticks in `t`. A frame counts once every drone is in place and has held it for `plan().hold` (10) ticks. No drone flies more than 7 cells, so 20 ticks per frame is enough: move on when `t > 20 * frame`.",
-    "In code, at the top of `step()`: `t = t + 1` and then `if t > 20 * frame and frame < #plan().frames then frame = frame + 1 end` (declare `local t = 0` above `step()`). For a faster show, work out how long each frame really needs instead of 20."
+    "Count ticks in `t`. A frame counts once every drone is in place and has held it for `plan().hold` (10) ticks. No drone flies more than 7 cells, so 20 ticks per frame is enough: move on when `t > 20`, and start counting again from 0.",
+    "In code, at the top of `step()`: `t += 1;` and then `if (t > 20 && frame < plan().frames.length - 1) { frame += 1; t = 0; }` (declare `let t = 0;` above `step()`). For a faster show, work out how long each frame really needs instead of 20."
   ],
   "hints": [
-    "plan().frames[k] lists frame k's slots, one per pad column, left to right: {x=, y=, r=, g=, b=}. A slot with r = g = b = 0 is dark.",
+    "plan().frames[k] lists frame k's slots (frames count from 0), one per pad column, left to right: {x, y, r, g, b}. A slot with r = g = b = 0 is dark.",
     "The pad order changes between tests, so pos() is more useful than id() here.",
     "broadcast(key, value) reaches your neighbours next tick, in neighbors()[i].data[key]."
   ],
-  "starter": "on_the_beat.lua",
+  "starter": "on_the_beat.js",
   "tests": [
     {"name": "Test 1", "label": "in id order"},
     {

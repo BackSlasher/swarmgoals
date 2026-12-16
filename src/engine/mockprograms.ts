@@ -206,7 +206,7 @@ export const diagonal: MockProgram = {
   },
 };
 
-/** Simulated runaway loop on even ids every third tick (budget events). */
+/** Simulated runaway loop on every other drone (ids 1, 3, 5, ...) every third tick (budget events). */
 export const busy: MockProgram = {
   init(_api, g) {
     g.t = 0;
@@ -214,11 +214,11 @@ export const busy: MockProgram = {
   step(api, g: MockGlobals) {
     g.t = num(g.t) + 1;
     api.light(200, 120, 40);
-    if (api.id() % 2 === 0 && num(g.t) % 3 === 0) throw new MockBudgetExceeded();
+    if (api.id() % 2 === 1 && num(g.t) % 3 === 0) throw new MockBudgetExceeded();
   },
 };
 
-/** Simulated memory hog: each drone dies at tick 5 * id. */
+/** Simulated memory hog: drone id k dies at tick 5 * (k + 1). */
 export const hog: MockProgram = {
   init(_api, g) {
     g.t = 0;
@@ -226,7 +226,7 @@ export const hog: MockProgram = {
   step(api, g) {
     g.t = num(g.t) + 1;
     api.light(200, 40, 200);
-    if (num(g.t) >= 5 * api.id()) throw new MockOutOfMemory();
+    if (num(g.t) >= 5 * (api.id() + 1)) throw new MockOutOfMemory();
   },
 };
 

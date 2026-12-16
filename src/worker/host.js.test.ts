@@ -1,15 +1,14 @@
-// The drone JS subset through the worker protocol (spike, docs/jsvm-spike.md):
-// load 1-1 with JS code in a SimHost, run to a breakpoint, step, read the call
+// Drone JS through the worker protocol: load 1-1 in a SimHost, run to a breakpoint, step, read the call
 // stack and locals, continue to the goal; and verify over the protocol.
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { levelById } from "../levels/index";
-import { loadJsRuntime } from "../jsvm/vm";
+import { createJsRuntime } from "./jsRuntime";
 import { SimHost } from "./host";
 import { type FromWorker, toWorker } from "./protocol";
 
-const solution = readFileSync(new URL("../levels/js/solutions/first_light.js", import.meta.url), "utf8");
+const solution = readFileSync(new URL("../levels/solutions/first_light.js", import.meta.url), "utf8");
 
 function env() {
   let t = 0;
@@ -28,7 +27,7 @@ function env() {
       const i = timers.findIndex((x) => x.id === h);
       if (i >= 0) timers.splice(i, 1);
     },
-    createRuntime: () => loadJsRuntime(),
+    createRuntime: async () => createJsRuntime(),
   };
   const advance = (ms: number) => {
     const end = t + ms;

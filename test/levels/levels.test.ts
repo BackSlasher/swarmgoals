@@ -1,27 +1,22 @@
-// Act 1 levels with the real Lua VM: reference solutions pass on every test
+// Act 1 levels on the JS runtime: reference solutions pass on every test
 // case, starters do not, naive solutions fail where intended, and verification
 // is deterministic.
 
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { keyframesOf } from "../../src/engine/goals";
 import { applyTestCase } from "../../src/engine/testcase";
 import type { GoalPredicate, PictureCell } from "../../src/engine/types";
 import { LEVELS, levelById, type Level } from "../../src/levels/index";
 import { validateLevelFile } from "../../src/levels/schema";
 import { verifySolution } from "../../src/verify/verify";
-import { loadLuaRuntime } from "../../src/vm/index";
-import type { LuaRuntime } from "../../src/vm/types";
+import { createJsRuntime } from "../../src/worker/jsRuntime";
 
-const solution = (name: string) => readFileSync(new URL(`../../src/levels/solutions/${name}.lua`, import.meta.url), "utf8");
-const solutionFor = (l: Level) => solution(l.starter.replace(/\.lua$/, ""));
+const read = (rel: string) => readFileSync(new URL(`../../src/levels/${rel}`, import.meta.url), "utf8");
+const solution = (name: string) => read(`solutions/${name}.js`);
+const solutionFor = (l: Level) => solution(l.starter.replace(/\.js$/, ""));
 
-let runtime: LuaRuntime;
-beforeAll(async () => {
-  runtime = await loadLuaRuntime();
-});
-
-const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime });
+const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime: createJsRuntime() });
 
 describe("level registry", () => {
   it("every level says how to proceed: at least two nudges, gentlest first", () => {
@@ -103,8 +98,8 @@ describe("level registry", () => {
     const l = levelById("crossing-paths")!;
     const cells = (l.config.goal!.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
     const plan = l.config.plan as unknown as { x: number; y: number }[];
-    expect(cells.map((c) => c.drone)).toEqual(plan.map((_, i) => i + 1));
-    cells.forEach((c) => expect({ x: c.x, y: c.y }).toEqual({ x: plan[c.drone! - 1]!.x, y: plan[c.drone! - 1]!.y }));
+    expect(cells.map((c) => c.drone)).toEqual(plan.map((_, i) => i)); // ids and plan rows both count from 0
+    cells.forEach((c) => expect({ x: c.x, y: c.y }).toEqual({ x: plan[c.drone!]!.x, y: plan[c.drone!]!.y }));
     expect(l.hints!.join(" ")).not.toMatch(/any drone may fill/i);
   });
 
@@ -142,7 +137,7 @@ describe("level registry", () => {
   });
 });
 
-describe("Act 1 with real Lua", () => {
+describe("Act 1 on the JS runtime", () => {
   it("every reference solution passes on every test case", () => {
     for (const l of LEVELS) {
       const r = verify(l, solutionFor(l));
@@ -155,12 +150,12 @@ describe("Act 1 with real Lua", () => {
   it("reference scores (update deliberately when a level changes)", () => {
     const scores = Object.fromEntries(LEVELS.map((l) => [l.id, verify(l, solutionFor(l)).scores]));
     expect(scores).toEqual({
-      "first-light": { codeSize: 79, ticks: 18, drones: 8, energy: 204 },
-      "crossing-paths": { codeSize: 113, ticks: 99, drones: 12, energy: 95 },
-      "out-of-the-van": { codeSize: 80, ticks: 18, drones: 10, energy: 234 },
-      "head-count": { codeSize: 111, ticks: 22, drones: 8, energy: 251 },
-      "count-off": { codeSize: 169, ticks: 33, drones: 12, energy: 353 },
-      "on-the-beat": { codeSize: 265, ticks: 67, drones: 10, energy: 626 },
+      "first-light": { codeSize: 92, ticks: 18, drones: 8, energy: 204 },
+      "crossing-paths": { codeSize: 125, ticks: 99, drones: 12, energy: 95 },
+      "out-of-the-van": { codeSize: 102, ticks: 18, drones: 10, energy: 234 },
+      "head-count": { codeSize: 116, ticks: 22, drones: 8, energy: 251 },
+      "count-off": { codeSize: 205, ticks: 33, drones: 12, energy: 353 },
+      "on-the-beat": { codeSize: 292, ticks: 67, drones: 10, energy: 626 },
     });
   });
 
@@ -180,17 +175,17 @@ describe("Act 1 with real Lua", () => {
 
   it("Crossing paths: the climb-then-slide solution from level 1 crashes", () => {
     const l = levelById("crossing-paths")!;
-    // 1-2's plan is colourless (no r, g, b), so 1-1's code pasted as is fails on light(nil, ...) at once.
+    // 1-2's plan is colourless (no r, g, b), so 1-1's code pasted as is fails on light(undefined, ...) at once.
     const verbatim = verify(l, solution("first_light"));
     const o = verbatim.tests[0]!.outcome;
     expect(o).toMatchObject({ kind: "crash", tick: 1 });
-    expect(o?.kind === "crash" && o.crashes[0]).toMatchObject({ reason: "error", message: expect.stringMatching(/bad argument #1 to 'light'/) });
+    expect(o?.kind === "crash" && o.crashes[0]).toMatchObject({ reason: "error", message: expect.stringMatching(/light\(r, g, b\) expects three numbers .* r is not a number/) });
     // Without its light() call, it flies out and the two ends meet in the middle.
-    const r = verify(l, solution("first_light").replace(/^\s*light\(me\.r, me\.g, me\.b\)\n/m, ""));
+    const r = verify(l, solution("first_light").replace(/^\s*light\(me\.r, me\.g, me\.b\);\n/m, ""));
     for (const s of r.tests) {
       expect(s.outcome?.kind).toBe("crash");
-      expect(s.outcome).toMatchObject({ kind: "crash", tick: 4, crashes: [{ reason: "contest", drones: [10, 11], cells: [{ x: 8, y: 3 }] }] });
-      expect(s.reason).toBe("crash at tick 4: drones 10, 11 all moved into (8,3)");
+      expect(s.outcome).toMatchObject({ kind: "crash", tick: 4, crashes: [{ reason: "contest", drones: [9, 10], cells: [{ x: 8, y: 3 }] }] });
+      expect(s.reason).toBe("crash at tick 4: drones 9, 10 all moved into (8,3)");
     }
   });
 
@@ -201,7 +196,7 @@ describe("Act 1 with real Lua", () => {
     expect(r.tests.slice(1).map((s) => s.outcome?.kind)).toEqual(l.tests.slice(1).map(() => "crash"));
   });
 
-  it("Head count: Out of the van's plan()[x - 2] passes only the one-block test", () => {
+  it("Head count: Out of the van's plan()[x0 - 3] passes only the one-block test", () => {
     const l = levelById("head-count")!;
     const r = verify(l, solution("out_of_the_van"));
     expect(r.tests.map((s) => s.passed)).toEqual(l.tests.map((t) => t.label === "one block"));
@@ -227,18 +222,7 @@ describe("Act 1 with real Lua", () => {
 
   it("On the beat: hard-coding slots by id fails on the shuffled tests", () => {
     const l = levelById("on-the-beat")!;
-    const byId = `
-frame = 1
-t = 0
-function step()
-  t = t + 1
-  local s = plan().frames[frame][id()]
-  local x, y = pos()
-  if y < s.y then move(0, 1) elseif x < s.x then move(1, 0) elseif x > s.x then move(-1, 0)
-  else light(s.r, s.g, s.b) end
-  if t % 40 == 0 and frame < 3 then frame = frame + 1 end
-end`;
-    const r = verify(l, byId);
+    const r = verify(l, read("decoys/on-the-beat/slots-by-id.js"));
     expect(r.passed).toBe(false);
     expect(r.tests.slice(1).every((s) => !s.passed)).toBe(true);
     expect(r.tests.slice(1).some((s) => s.outcome?.kind === "crash")).toBe(true);

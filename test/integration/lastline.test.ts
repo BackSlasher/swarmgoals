@@ -4,21 +4,21 @@
 import { describe, expect, it } from "vitest";
 import type { LevelConfig } from "../../src/engine/types";
 import { World } from "../../src/engine/world";
-import { loadLuaRuntime } from "../../src/vm/index";
+import { createJsRuntime } from "../../src/worker/jsRuntime";
 
-const SRC = `function helper()
-  pcall(stop)
-end
-function step()
-  local x, y = pos()
-  if id() == 1 then
-    move(1, 0)
-  elseif id() == 2 then
-    error("boom")
-  elseif id() == 3 then
-    helper()
-  end
-end
+const SRC = `function helper() {
+  [0].forEach(() => stop());
+}
+function step() {
+  const [x, y] = pos();
+  if (id() === 0) {
+    move(1, 0);
+  } else if (id() === 1) {
+    const boom = undefined; return boom.x;
+  } else if (id() === 2) {
+    helper();
+  }
+}
 `;
 
 function level(): LevelConfig {
@@ -38,27 +38,27 @@ function level(): LevelConfig {
 
 describe("last host-call line", () => {
   it("records where each drone's step() ended its work", async () => {
-    const w = new World({ level: level(), seed: 1, runtime: await loadLuaRuntime(), source: SRC });
-    expect(w.inspect(1)!.lastEnd).toBeNull();
+    const w = new World({ level: level(), seed: 1, runtime: createJsRuntime(), source: SRC });
+    expect(w.inspect(0)!.lastEnd).toBeNull();
     w.step();
-    expect(w.inspect(1)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 7, fn: "move" });
-    expect(w.inspect(2)!.lastEnd).toEqual({ tick: 1, kind: "error", line: 9 });
-    // through pcall (a C frame): the player's line inside helper()
-    expect(w.inspect(3)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 2, fn: "stop" });
-    // drone 4: its last call was id() in the elseif on line 10
-    expect(w.inspect(4)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 10, fn: "id" });
+    expect(w.inspect(0)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 7, fn: "move" });
+    expect(w.inspect(1)!.lastEnd).toEqual({ tick: 1, kind: "error", line: 9 });
+    // through forEach (a prelude frame): the player's line inside helper()
+    expect(w.inspect(2)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 2, fn: "stop" });
+    // drone 3: its last call was id() in the else-if on line 10
+    expect(w.inspect(3)!.lastEnd).toEqual({ tick: 1, kind: "call", line: 10, fn: "id" });
     w.dispose();
   });
 
   it("survives a debugger pause mid-step and does not change the run", async () => {
-    const a = new World({ level: level(), seed: 1, runtime: await loadLuaRuntime(), source: SRC });
-    const b = new World({ level: level(), seed: 1, runtime: await loadLuaRuntime(), source: SRC });
+    const a = new World({ level: level(), seed: 1, runtime: createJsRuntime(), source: SRC });
+    const b = new World({ level: level(), seed: 1, runtime: createJsRuntime(), source: SRC });
     b.setBreakpoints([7]);
     let r = b.advance();
     expect(r.kind).toBe("paused");
     while (r.kind === "paused") r = b.resume("none");
     a.step();
-    expect(b.inspect(1)!.lastEnd).toEqual(a.inspect(1)!.lastEnd);
+    expect(b.inspect(0)!.lastEnd).toEqual(a.inspect(0)!.lastEnd);
     expect(b.hashState()).toBe(a.hashState());
     a.dispose();
     b.dispose();

@@ -1,0 +1,46 @@
+// Firefly sync: random blinking converges to synchronised blinking.
+// JS twin of the mock "firefly" program (src/engine/mockprograms.ts).
+//
+// A phase counter wraps every PERIOD ticks and the drone flashes when it wraps.
+// Seeing a neighbour's flash (sent last tick, so that neighbour's phase is now
+// 1) makes a drone that is at most half a period behind jump to that phase.
+// Drones that are ahead do nothing and get caught up with.
+
+const PERIOD = 24;
+let phase = 0;
+let lit = 0;
+
+function show() {
+  if (lit > 0) {
+    light(255, 220, 60);
+    status("flash");
+  } else {
+    light(20, 20, 50);
+    status("dark");
+  }
+}
+
+function init() {
+  phase = Math.floor(random() * PERIOD); // 0 to PERIOD - 1
+  show();
+}
+
+function step() {
+  const saw = neighbors().some((o) => o.data.flash === true);
+
+  let p = phase + 1;
+  if (saw) {
+    // how far behind a drone that flashed last tick we are
+    const f = (((1 - p) % PERIOD) + PERIOD) % PERIOD;
+    if (f > 0 && f <= PERIOD / 2) p += f;
+  }
+
+  lit = Math.max(0, lit - 1);
+  if (p >= PERIOD) {
+    p -= PERIOD;
+    lit = 2;
+    broadcast("flash", true);
+  }
+  phase = p;
+  show();
+}
