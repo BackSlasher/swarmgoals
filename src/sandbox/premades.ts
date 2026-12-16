@@ -8,6 +8,7 @@ import fireflyJs from "../../scripts/firefly.js?raw";
 import gatherJs from "../../scripts/gather.js?raw";
 import infiniteJs from "../../scripts/infinite_loop.js?raw";
 import memoryJs from "../../scripts/memory_hog.js?raw";
+import wallsJs from "../../scripts/walls.js?raw";
 import { fireflyLevel, gatherLevel, sandboxLevel } from "../engine/levels";
 import type { LevelConfig } from "../engine/types";
 
@@ -24,7 +25,7 @@ export interface Premade {
 }
 
 /** Example drone scripts (JavaScript), by name. */
-export const EXAMPLE_SCRIPTS: Record<string, string> = { gather: gatherJs, firefly: fireflyJs, infinite_loop: infiniteJs, memory_hog: memoryJs };
+export const EXAMPLE_SCRIPTS: Record<string, string> = { gather: gatherJs, firefly: fireflyJs, infinite_loop: infiniteJs, memory_hog: memoryJs, walls: wallsJs };
 
 export const MOCK_PROGRAM_NAMES = ["gather", "firefly", "chaos", "diagonal", "busy", "hog", "noop"];
 
@@ -42,8 +43,21 @@ export const PREMADES: readonly Premade[] = [
     program: "firefly",
     script: "firefly",
   },
-  { id: "walls", label: "Walls (20)", description: "20 drones and some walls.", codeKey: "sandbox:js", make: () => sandboxLevel(20), program: "chaos", script: "gather" },
+  {
+    id: "walls",
+    label: "Walls (20)",
+    description: "Two groups split by a wall meet through the gap.",
+    codeKey: "walls:js",
+    make: () => withMapPlan(sandboxLevel(20)),
+    program: "chaos",
+    script: "walls",
+  },
 ];
+
+/** The level with plan() set to its map (width, height and walls), so drones know where the walls are. */
+function withMapPlan(level: LevelConfig): LevelConfig {
+  return { ...level, plan: { width: level.width, height: level.height, walls: (level.walls ?? []).map((r) => ({ ...r })) } };
+}
 
 export function premadeById(id: string | null | undefined): Premade | undefined {
   return PREMADES.find((p) => p.id === id);
