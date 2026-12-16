@@ -92,3 +92,18 @@ test("the live check underlines a declaration that shadows another", async ({ pa
   await under.hover();
   await expect(page.locator(".cm-tooltip-lint")).toContainText("`rank` is already declared on line 1, in an enclosing scope. Give this one a different name.");
 });
+
+test("the live check underlines an array passed to Math.max, and a comparison with a literal, whole", async ({ page, openApp }) => {
+  await openApp("count-off");
+  await page.evaluate(() =>
+    window.swarm.editor.setCode(
+      "const left_ranks = neighbors().filter(n => n.dx < 0).map(n => n.data.rank ?? null);\nfunction step() {\n  log(Math.max(left_ranks) + 1);\n}\n",
+    ),
+  );
+  const under = page.locator("#editor .cm-lintRange-error");
+  await expect(under).toHaveText("left_ranks");
+  await under.hover();
+  await expect(page.locator(".cm-tooltip-lint")).toContainText("Math.max takes numbers, not an array (`left_ranks`): did you mean `Math.max(...left_ranks)`?");
+  await page.evaluate(() => window.swarm.editor.setCode("function step() {\n  const n = neighbors()[0];\n  if ([n.dx, n.dy] === [1, -1]) stop();\n}\n"));
+  await expect(under).toHaveText("[n.dx, n.dy] === [1, -1]");
+});
