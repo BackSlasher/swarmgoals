@@ -603,6 +603,7 @@ Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` co
 - **New:** `sense()` (walls, shelves, pallets, map edge within sensor range 2); the ground chassis. Randomness step 3: pallets are left in different places in each test.
 - **Goal:** four robots drive from the dock to their charging bays, each along its own aisle.
 - **Core puzzle:** each aisle is two cells wide with pallets left in it. The robot has to go around what it finds. Robots never share an aisle, so the only new thing is sensing. The aha is that `neighbors()` never showed walls.
+- **Sandbox follow-up:** when `sense()` ships, switch the Walls sandbox scene (`scripts/walls.js`) from reading the walls out of `plan()` to finding the gap by sensing. It reads the map today only because Act 1 has no sensing. (Decided 2026-12-16.)
 ```
 # # # # # # # # # # # # #
 # C . . # C . . # C . . #
