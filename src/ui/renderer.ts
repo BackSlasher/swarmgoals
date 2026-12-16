@@ -141,7 +141,7 @@ export class GridRenderer implements Renderer {
     const { cell, ox, ctx } = this;
     if (cell < 14) return;
     const assigned = (s.goal.targets ?? []).filter((t) => t.drone !== undefined);
-    if (!showAnimals(s.drones.length, assigned.length > 0, this.animals)) return;
+    if (!showAnimals(assigned.length > 0, this.animals)) return;
     const at = new Map<number, DroneSnapshot>();
     for (const d of s.drones) if (d.alive) at.set(d.y * s.width + d.x, d);
     if (phase === "tiles") {

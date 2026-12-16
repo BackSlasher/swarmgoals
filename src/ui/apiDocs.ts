@@ -27,7 +27,7 @@ export const API_DOCS: readonly ApiDoc[] = [
     returns: "integer, 1 .. number of drones (ids start at 1)",
     notes: [
       "Ids never change during a run.",
-      "Each id has a fixed toy animal, shown on the drone: 1 is the duck, 2 the frog, 3 the cat, and so on. It is only decoration; in levels with assigned pixels the tile shows whose pixel it is.",
+      "In levels that assign pixels to drones, each id has a fixed toy animal (1 is the duck, 2 the frog, 3 the cat, and so on), shown on the drone and on the tile it should end up on.",
     ],
     apply: "id()",
   },

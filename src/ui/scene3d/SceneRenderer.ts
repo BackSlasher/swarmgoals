@@ -715,7 +715,7 @@ export class SceneRenderer implements Renderer {
   /** Animals are drawn when the level assigns cells or has few drones, and cells are big enough to read them. */
   private animalsOn(s: WorldSnapshot): boolean {
     if (this.frustum.k < 14 && this.animals !== "on") return false;
-    return showAnimals(s.drones.length, !!s.goal.targets?.some((c) => c.drone !== undefined), this.animals);
+    return showAnimals(!!s.goal.targets?.some((c) => c.drone !== undefined), this.animals);
   }
 
   /** Toppers on drones, place cards (and a crash-coloured ring when the wrong drone is there) on occupied assigned tiles. */

@@ -1,8 +1,9 @@
 // Toy animal mascots: every drone id has a fixed animal, purely cosmetic
 // (docs/levels-plan.md, designer review). Drone 1 is the duck, 2 the frog,
-// 3 the cat, and so on, cycling through ANIMALS. In levels whose picture goal
-// assigns cells to drones, the renderers also show each cell's animal on its
-// tile, so a drone on the wrong cell is visible at a glance.
+// 3 the cat, and so on, cycling through ANIMALS. They appear only in levels
+// whose picture goal assigns cells to drones: there the renderers show each
+// cell's animal on its tile, so a drone on the wrong cell is visible at a
+// glance. Elsewhere they would be decoration that looks like it matters.
 //
 // The art is drawn with canvas paths (no emoji, no image files), once, into an
 // atlas that both renderers sample: the 2D view with drawImage, the 3D view as
@@ -44,13 +45,10 @@ export function mascotLabel(id: number): string {
   return `the ${animalOf(id).name} (drone ${id})`;
 }
 
-/** Drones above this count show no animals unless the level assigns cells (cost and clutter). */
-export const ANIMALS_MAX_DRONES = 64;
-
-/** Whether the renderers draw animals on drones for this snapshot. */
-export function showAnimals(droneCount: number, assignedCells: boolean, force: "auto" | "on" | "off" = "auto"): boolean {
+/** Whether the renderers draw animals: only when the level assigns cells to drones. */
+export function showAnimals(assignedCells: boolean, force: "auto" | "on" | "off" = "auto"): boolean {
   if (force !== "auto") return force === "on";
-  return assignedCells || droneCount <= ANIMALS_MAX_DRONES;
+  return assignedCells;
 }
 
 /** ?animals=on|off overrides the automatic choice (for performance checks). */

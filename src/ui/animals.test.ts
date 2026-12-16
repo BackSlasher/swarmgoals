@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANIMALS, animalIndex, animalOf, ANIMALS_MAX_DRONES, atlasSlot, ATLAS_COLS, ATLAS_ROWS, mascotLabel, showAnimals } from "./animals";
+import { ANIMALS, animalIndex, animalOf, atlasSlot, ATLAS_COLS, ATLAS_ROWS, mascotLabel, showAnimals } from "./animals";
 
 describe("toy animals", () => {
   it("are a fixed mapping by id: 1 duck, 2 frog, 3 cat, cycling", () => {
@@ -14,12 +14,11 @@ describe("toy animals", () => {
   it("words a mascot", () => {
     expect(mascotLabel(3)).toBe("the cat (drone 3)");
   });
-  it("are shown with assigned cells, or up to a drone count", () => {
-    expect(showAnimals(500, true)).toBe(true);
-    expect(showAnimals(ANIMALS_MAX_DRONES, false)).toBe(true);
-    expect(showAnimals(ANIMALS_MAX_DRONES + 1, false)).toBe(false);
-    expect(showAnimals(500, false, "on")).toBe(true);
-    expect(showAnimals(5, true, "off")).toBe(false);
+  it("are shown only with assigned cells, unless forced", () => {
+    expect(showAnimals(true)).toBe(true);
+    expect(showAnimals(false)).toBe(false);
+    expect(showAnimals(false, "on")).toBe(true);
+    expect(showAnimals(true, "off")).toBe(false);
   });
   it("atlas slots are laid out left to right, top to bottom", () => {
     expect(atlasSlot(0)).toEqual({ x: 0, y: 0 });

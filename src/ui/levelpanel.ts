@@ -190,7 +190,7 @@ export class LevelPanel {
     this.plan.show({
       plan: l.config.plan,
       idIndexed: l.planIndex === "id",
-      animals: showAnimals(l.config.droneCount, assignsCells(l.config.goal?.predicate), animalsOverride()),
+      animals: showAnimals(assignsCells(l.config.goal?.predicate), animalsOverride()),
     });
     if (l.hints?.length) parts.push(el("div", { className: "sub-head lp-notes-head", textContent: "Notes" }), el("ul", {}, ...l.hints.map((h) => el("li", {}, ...withCode(h)))));
     parts.push(

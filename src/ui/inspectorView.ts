@@ -8,12 +8,13 @@ import type { LuaValue } from "../vm/types";
 import { animalOf, mascotLabel } from "./animals";
 import { orderFields } from "./planView";
 
-/** Drone `id`'s mascot and, when the goal assigns picture cells, its own cell and
- *  whether it is there: "the duck · its spot (6, 6): in place", "... on (7, 5), which wants the cat (drone 3)". */
-export function describeMascot(id: number, x: number, y: number, snap: WorldSnapshot | null): string {
+/** When the goal assigns picture cells: drone `id`'s mascot, its own cell and whether it is
+ *  there: "the duck · its spot (6, 6): in place", "... on (7, 5), which wants the cat (drone 3)".
+ *  Null in other levels, which show no animals. */
+export function describeMascot(id: number, x: number, y: number, snap: WorldSnapshot | null): string | null {
   const name = `the ${animalOf(id).name}`;
   const targets = snap?.goal.targets ?? [];
-  if (!targets.some((c) => c.drone !== undefined)) return name;
+  if (!targets.some((c) => c.drone !== undefined)) return null;
   const mine = targets.find((c) => c.drone === id);
   const here = targets.find((c) => c.x === x && c.y === y);
   const spot = mine ? `its spot (${mine.x}, ${mine.y})` : "no spot in this picture";
@@ -159,6 +160,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     return;
   }
   const [r, g, b] = d.led;
+  const mascot = describeMascot(d.id, d.x, d.y, ctx.snapshot);
   const state = d.alive ? (d.paused ? "PAUSED" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
   el.append(
     h(
@@ -169,7 +171,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       h("span", { class: "muted" }, `at (${d.x}, ${d.y})`),
       h("span", { class: `pill pill-${state.toLowerCase()}` }, state),
     ),
-    h("div", { class: "insp-mascot muted" }, describeMascot(d.id, d.x, d.y, ctx.snapshot)),
+    ...(mascot !== null ? [h("div", { class: "insp-mascot muted" }, mascot)] : []),
   );
 
   const thisTick = section(

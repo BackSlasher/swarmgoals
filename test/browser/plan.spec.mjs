@@ -28,7 +28,7 @@ async function open(page, openApp, route, mode) {
 const field = (page) => page.locator("#view").screenshot({ animations: "disabled" });
 
 test.describe("plan panel", () => {
-  test("First light: the plan as a table, with animals, intro and swatches", async ({ page, openApp, shot }) => {
+  test("First light: the plan as a table, with intro and swatches, no animals", async ({ page, openApp, shot }) => {
     const plan = await open(page, openApp, "first-light", "3d");
     await expect(plan).toBeVisible();
     await expect(plan).toHaveAttribute("open", "");
@@ -39,8 +39,8 @@ test.describe("plan panel", () => {
     await expect(plan.locator(".lp-plan-count")).toHaveText("8\u00a0rows");
     await expect(rows.nth(0).locator("td")).toHaveText(["1", "2", "4", "255", "70", "40", ""]);
     await expect(rows.nth(0).locator(".lp-plan-swatch")).toHaveCSS("background-color", "rgb(255, 70, 40)");
-    // 8 drones: the field shows animals, so the rows do too
-    await expect(plan.locator(".lp-plan-animal")).toHaveCount(8);
+    // no assigned cells: no animals on the field, so none in the rows
+    await expect(plan.locator(".lp-plan-animal")).toHaveCount(0);
     // the table fits the narrow column: no horizontal scrolling
     const fits = await plan.locator(".lp-plan-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth);
     expect(fits).toBe(true);
