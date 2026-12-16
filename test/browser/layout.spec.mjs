@@ -28,10 +28,10 @@ for (const size of SIZES) {
       await openLevel(page, openApp, "crossing-paths");
       await settle(page);
       await shot(name("editing"));
-      // breakpoint on `local x, y = pos()`, run, then step over once
+      // breakpoint on `const [x, y] = pos();`, run, then step over once
       await page.evaluate(() => {
         const ed = window.swarm.editor;
-        const line = ed.code.split("\n").findIndex((l) => /local x, y = pos\(\)/.test(l)) + 1;
+        const line = ed.code.split("\n").findIndex((l) => /const \[x, y\] = pos\(\)/.test(l)) + 1;
         ed.setCode(ed.code, [line]);
         window.swarm.load();
       });
@@ -54,7 +54,7 @@ for (const size of SIZES) {
       await settle(page, 1600); // past the burst
       await shot(name("crash"));
 
-      const solution = await readFile("/harness/solutions/count_off.lua", "utf8");
+      const solution = await readFile("/harness/solutions/count_off.js", "utf8");
       await page.evaluate((c) => {
         window.swarm.editor.setCode(c);
         window.swarm.load();

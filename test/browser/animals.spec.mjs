@@ -1,29 +1,35 @@
 // Assigned picture cells, toy animals and errors ending the run:
 // - Crossing paths in 3D and 2D shows an animal on every drone and on every assigned tile;
 // - a drone on someone else's pixel doesn't count (goal progress and status say so);
-// - a Lua runtime error ends the run with the crash toast, and Inspect points at the drone and line;
+// - a runtime error ends the run with the crash toast, and Inspect points at the drone and line;
 // - frame times at 500 drones with the animals forced on.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures.mjs";
 
-// The loophole Crossing paths had before pixels were assigned (src/levels/decoys/crossing-paths/reassign-by-pad-order.lua).
+// The loophole Crossing paths had before pixels were assigned (src/levels/decoys/crossing-paths/reassign-by-pad-order.js).
 const REASSIGN = `
-local target
-function step()
-  local x, y = pos()
-  if not target then
-    local pixels = {}
-    for i = 1, #plan() do pixels[i] = plan()[i] end
-    table.sort(pixels, function(a, b)
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
-    target = pixels[x - 1]
-  end
-  if y < target.y then move(0, 1)
-  elseif x < target.x then move(1, 0)
-  elseif x > target.x then move(-1, 0) end
-end
+let target = null;
+
+function before(a, b) {
+  return a.x < b.x || (a.x === b.x && a.y < b.y);
+}
+
+function step() {
+  const [x, y] = pos();
+  if (target === null) {
+    const k = x - 2;
+    for (const p of plan()) {
+      if (plan().filter((q) => before(q, p)).length === k) target = p;
+    }
+  }
+  if (y < target.y) {
+    move(0, 1);
+  } else if (x < target.x) {
+    move(1, 0);
+  } else if (x > target.x) {
+    move(-1, 0);
+  }
+}
 `;
 
 async function open(page, openApp, route, mode = "3d") {
@@ -67,7 +73,7 @@ test.describe("animals and assigned cells", () => {
     expect(g.targets.every((c) => typeof c.drone === "number")).toBe(true);
     expect(g.filled).toBe(0);
     await shot("animals-3d-crossing-start");
-    const solution = await readFile("/harness/solutions/crossing_paths.lua", "utf8");
+    const solution = await readFile("/harness/solutions/crossing_paths.js", "utf8");
     await setCode(page, solution);
     // Slower than fast(): the solution finishes at tick 99, and at full speed it can get there before Pause is clicked.
     await fast(page, "50");
@@ -114,31 +120,31 @@ test.describe("animals and assigned cells", () => {
     await shot("animals-2d-wrong-drone");
   });
 
-  test("a Lua runtime error ends the run with the crash toast", async ({ page, openApp, shot }) => {
+  test("a runtime error ends the run with the crash toast", async ({ page, openApp, shot }) => {
     await open(page, openApp, "first-light", "3d");
-    await setCode(page, `-- plan is a function: indexing it is a runtime error
-function step()
-  local x, y = pos()
-  if y >= 2 then
-    local me = plan[id()]
-    light(me.r, me.g, me.b)
-  end
-  move(0, 1)
-end
+    await setCode(page, `// plan is a function: plan[id()] is undefined, so me.r is a runtime error
+function step() {
+  const [x, y] = pos();
+  if (y >= 2) {
+    const me = plan[id()];
+    light(me.r, me.g, me.b);
+  }
+  move(0, 1);
+}
 `);
     await page.locator("#run").click();
     const toast = page.locator('[data-toast="crash"]');
     await expect(toast).toBeVisible();
-    await expect(toast.locator(".toast-title")).toHaveText(/^Crash at tick 3: drone 1's code failed at line 5: .*index.*\(and 7 more crashes\)$/);
+    await expect(toast.locator(".toast-title")).toHaveText(/^Crash at tick 3: drone 0's code failed at line 6: .*cannot read.*\(and 7 more crashes\)$/);
     const o = await page.evaluate(() => window.swarm.state.snap.outcome);
     expect(o.kind).toBe("crash");
-    expect(o.crashes.every((c) => c.reason === "error" && c.line === 5)).toBe(true);
+    expect(o.crashes.every((c) => c.reason === "error" && c.line === 6)).toBe(true);
     expect(await page.evaluate(() => window.swarm.state.runState)).toBe("ended");
     await page.waitForTimeout(1600); // past the burst
     await shot("error-crash-toast");
     await toast.getByRole("button", { name: "Inspect" }).click();
-    await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(1);
-    await expect(page.locator("#inspector")).toContainText("line 5");
+    await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(0);
+    await expect(page.locator("#inspector")).toContainText("line 6");
     await page.waitForTimeout(300);
     await shot("error-crash-inspect");
   });

@@ -2,16 +2,16 @@
 // the editor flags the forward move() that a later move(0, 0) replaced.
 import { test, expect } from "./fixtures.mjs";
 
-const STUCK = `function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  light(me.r, me.g, me.b)
-  if y < me.y then
-    move(0, 1) -- fly one cell forward
-  end
+const STUCK = `function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  light(me.r, me.g, me.b);
+  if (y < me.y) {
+    move(0, 1); // fly one cell forward
+  }
 
-  move (me.x-x,0)
-end
+  move (me.x-x,0);
+}
 `;
 
 test("a forward move replaced by move(0, 0) is flagged in the editor and inspector", async ({ page, openApp, shot }) => {

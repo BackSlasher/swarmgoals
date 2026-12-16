@@ -1,6 +1,6 @@
 // The plan panel (Briefing > Plan, src/ui/planPanel.ts):
 // - First light and Crossing paths (with animals) show plan() as a table in the narrow right column;
-// - On the beat's nested plan renders as tables under their Lua paths;
+// - On the beat's nested plan renders as tables under their paths (indices from 0);
 // - hovering a row highlights its cell and drone on the field, in 3D and in 2D;
 // - hovering a drone or a tile on the field marks the matching row;
 // - Copy as Lua puts a Lua table literal on the clipboard (its validity in Lua is a unit test:
@@ -37,7 +37,7 @@ test.describe("plan panel", () => {
     const rows = plan.locator("tbody tr");
     await expect(rows).toHaveCount(8);
     await expect(plan.locator(".lp-plan-count")).toHaveText("8\u00a0rows");
-    await expect(rows.nth(0).locator("td")).toHaveText(["1", "2", "4", "255", "70", "40", ""]);
+    await expect(rows.nth(0).locator("td")).toHaveText(["0", "2", "4", "255", "70", "40", ""]);
     await expect(rows.nth(0).locator(".lp-plan-swatch")).toHaveCSS("background-color", "rgb(255, 70, 40)");
     // no assigned cells: no animals on the field, so none in the rows
     await expect(plan.locator(".lp-plan-animal")).toHaveCount(0);
@@ -52,14 +52,14 @@ test.describe("plan panel", () => {
     await expect(plan.locator("tbody tr")).toHaveCount(12);
     const bg = await plan.locator("tbody tr").nth(0).locator(".lp-plan-animal").evaluate((e) => getComputedStyle(e).backgroundImage);
     expect(bg).toMatch(/^url\("data:image\/png/);
-    await expect(plan.locator("tbody tr").nth(0)).toHaveAttribute("title", "plan()[1]: drone 1's row");
+    await expect(plan.locator("tbody tr").nth(0)).toHaveAttribute("title", "plan()[0]: drone 0's row");
     await shot("plan-panel-1-2", { locator: page.locator("#side") });
   });
 
-  test("On the beat: a nested plan renders under its Lua paths; no animals or drones (rows aren't ids)", async ({ page, openApp, shot }) => {
+  test("On the beat: a nested plan renders under its paths; no animals or drones (rows aren't ids)", async ({ page, openApp, shot }) => {
     const plan = await open(page, openApp, "on-the-beat", "2d");
     await expect(plan.locator(".lp-plan-intro")).toHaveText("Every drone gets this same data from plan().");
-    await expect(plan.locator(".lp-plan-key")).toHaveText(["plan().frames", "plan().frames[1]", "plan().frames[2]", "plan().frames[3]"]);
+    await expect(plan.locator(".lp-plan-key")).toHaveText(["plan().frames", "plan().frames[0]", "plan().frames[1]", "plan().frames[2]"]);
     await expect(plan.locator(".lp-plan-kv th")).toHaveText(["hold"]);
     await expect(plan.locator(".lp-plan-animal")).toHaveCount(0);
     await shot("plan-panel-1-4-nested", { locator: page.locator("#side") });
@@ -70,9 +70,9 @@ test.describe("plan panel", () => {
       const plan = await open(page, openApp, "first-light", mode);
       const before = await field(page);
       await plan.locator("tbody tr").nth(2).hover();
-      await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toEqual({ cells: [{ x: 6, y: 8 }], drones: [3] });
+      await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toEqual({ cells: [{ x: 6, y: 8 }], drones: [2] });
       const active = await page.evaluate(() => JSON.stringify(window.swarm.renderer.active.highlight));
-      expect(JSON.parse(active)).toEqual({ cells: [{ x: 6, y: 8 }], drones: [3] });
+      expect(JSON.parse(active)).toEqual({ cells: [{ x: 6, y: 8 }], drones: [2] });
       await page.waitForTimeout(300);
       const after = await field(page);
       expect(Buffer.compare(before, after), "the field changes while a row is hovered").not.toBe(0);
@@ -90,18 +90,18 @@ test.describe("plan panel", () => {
         const l = window.swarm.renderer.layout();
         return { px: l.ox + (x + 0.5) * l.cell, py: l.oy + (l.height - 1 - y + 0.5) * l.cell };
       }, [x, y]);
-    // drone 2 waits on the pad at (5, 0): its own row is plan()[2]
+    // drone 1 waits on the pad at (5, 0): its own row is plan()[1]
     let p = await cellCentre(5, 0);
     await page.mouse.move(view.x + p.px, view.y + p.py);
     await expect(plan.locator("tbody tr.hl")).toHaveCount(1);
-    await expect(plan.locator("tbody tr.hl td").first()).toHaveText("2");
+    await expect(plan.locator("tbody tr.hl td").first()).toHaveText("1");
     // and its target tile lights up on the field
-    await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toEqual({ cells: [{ x: 4, y: 6 }], drones: [2] });
+    await expect.poll(() => page.evaluate(() => window.swarm.renderer.highlight)).toEqual({ cells: [{ x: 4, y: 6 }], drones: [1] });
     await shot("plan-hover-field-drone-2d", { locator: page.locator("#side") });
-    // the tile at (13, 4) is plan()[8]
+    // the tile at (13, 4) is plan()[7]
     p = await cellCentre(13, 4);
     await page.mouse.move(view.x + p.px, view.y + p.py);
-    await expect(plan.locator("tbody tr.hl td").first()).toHaveText("8");
+    await expect(plan.locator("tbody tr.hl td").first()).toHaveText("7");
     // an empty cell marks nothing
     p = await cellCentre(0, 11);
     await page.mouse.move(view.x + p.px, view.y + p.py);

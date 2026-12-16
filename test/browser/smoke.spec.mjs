@@ -12,24 +12,24 @@ test("app loads the campaign without errors", async ({ page, openApp, shot }) =>
   await shot("home");
 });
 
-// The designer's original 1-2 code: `me` is a local of step(), so the inspector lists it.
-const FLY_OUT_THEN_SLIDE = `-- Crossing paths
--- fly out, then slide across
---
---
---
+// The designer's original 1-2 code (ported to JS): `me` is a local of step(), so the inspector lists it.
+const FLY_OUT_THEN_SLIDE = `// Crossing paths
+// fly out, then slide across
+//
+//
+//
 
-function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  if y < me.y then
-    move(0, 1)
-  elseif x < me.x then
-    move(1, 0)
-  elseif x > me.x then
-    move(-1, 0)
-  end
-end
+function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  if (y < me.y) {
+    move(0, 1);
+  } else if (x < me.x) {
+    move(1, 0);
+  } else if (x > me.x) {
+    move(-1, 0);
+  }
+}
 `;
 
 test.describe("crossing-paths debugger (wpsskrmo)", () => {
@@ -40,8 +40,8 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
     await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("crossing-paths");
     await page.evaluate((c) => { window.swarm.editor.setCode(c); window.swarm.load(); }, FLY_OUT_THEN_SLIDE);
     const line9 = page.locator("#editor .cm-line").nth(8);
-    await expect(line9).toHaveText("  local x, y = pos()");
-    await expect(page.locator("#editor .cm-line").nth(7)).toHaveText("  local me = plan()[id()]");
+    await expect(line9).toHaveText("  const [x, y] = pos();");
+    await expect(page.locator("#editor .cm-line").nth(7)).toHaveText("  const me = plan()[id()];");
 
     // Breakpoint on line 9 with a real gutter click...
     const box = await line9.boundingBox();
@@ -69,17 +69,17 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
       const meText = await meCell.textContent();
       test.info().annotations.push({ type: `me (${label})`, description: meText });
       expect(meText).not.toBe("{}");
-      for (const k of ["x", "y"]) expect(meText).toMatch(new RegExp(`\\b${k} = -?\\d+`));
+      for (const k of ["x", "y"]) expect(meText).toMatch(new RegExp(`\\b${k}\\s*[:=]\\s*-?\\d+`)); // Lua-style `x = 7` or JS-style `x: 7`
       // The structured locals agree.
       const me = await page.evaluate(() => window.swarm.state.inspect?.locals?.find((v) => v.name === "me")?.value);
       for (const k of ["x", "y"]) expect(typeof me?.[k], `me.${k}`).toBe("number");
     };
     await checkMe(`drone ${pause.droneId}, tick ${pause.tick}`);
 
-    // The designer's exact case: continue (F5) until drone 10 pauses at tick 4.
+    // The designer's exact case: continue (F5) until drone 9 (drone 10 when ids counted from 1) pauses at tick 4.
     for (let i = 0; i < 80; i++) {
       const p = await page.evaluate(() => window.swarm.state.pause);
-      if (p?.droneId === 10 && p.tick === 4) break;
+      if (p?.droneId === 9 && p.tick === 4) break;
       await page.keyboard.press("F5");
       await page.waitForFunction((prev) => {
         const q = window.swarm.state.pause;
@@ -87,9 +87,9 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
       }, p);
     }
     const pause4 = await page.evaluate(() => window.swarm.state.pause);
-    expect(pause4).toMatchObject({ droneId: 10, tick: 4, line: 9 });
-    await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(10);
-    await checkMe("drone 10, tick 4");
+    expect(pause4).toMatchObject({ droneId: 9, tick: 4, line: 9 });
+    await expect.poll(() => page.evaluate(() => window.swarm.state.inspect?.id)).toBe(9);
+    await checkMe("drone 9, tick 4");
     await shot("paused-inspector");
     await shot("paused-inspector-panel", { locator: inspector });
 
@@ -107,9 +107,9 @@ test.describe("crossing-paths debugger (wpsskrmo)", () => {
     const report = JSON.parse(clip);
     expect(report.kind).toBe("swarmgoals-debug-report");
     expect(report.context.id).toBe("crossing-paths");
-    expect(report.code).toContain("local me = plan()[id()]");
+    expect(report.code).toContain("const me = plan()[id()];");
     expect(report.runState).toBe("break");
-    expect(report.pause).toMatchObject({ line: 9, droneId: 10, tick: 4 });
+    expect(report.pause).toMatchObject({ line: 9, droneId: 9, tick: 4 });
     expect(report.breakpoints).toEqual([9]);
 
     const [download] = await Promise.all([page.waitForEvent("download"), toast.getByRole("button", { name: "Download" }).click()]);

@@ -89,13 +89,13 @@ test("look: workbench on level 1 mid-run", async ({ page, openApp, shot }) => {
 
 test("look: crash toast", async ({ page, openApp, shot }) => {
   await openLevel(page, openApp, "first-light");
-  await setCode(page, `-- drone 1 flies into drone 2, which stays put
-function step()
-  light(255, 120, 60)
-  if id() == 1 then
-    move(1, 0)
-  end
-end
+  await setCode(page, `// drone 1 flies into drone 2, which stays put
+function step() {
+  light(255, 120, 60);
+  if (id() === 1) {
+    move(1, 0);
+  }
+}
 `);
   await page.locator("#run").click();
   const toast = page.locator('[data-toast="crash"]');
@@ -107,7 +107,7 @@ end
 });
 
 test("look: solved toast", async ({ page, openApp, shot }) => {
-  const solution = await readFile("/harness/solutions/first_light.lua", "utf8");
+  const solution = await readFile("/harness/solutions/first_light.js", "utf8");
   await openLevel(page, openApp, "first-light");
   await setCode(page, solution);
   await page.evaluate(() => {
@@ -138,16 +138,16 @@ test("look: sandbox mode", async ({ page, openApp, shot }) => {
 
 test("look: editor hover tooltip and autocomplete", async ({ page, openApp, shot }) => {
   await openLevel(page, openApp, "first-light");
-  await setCode(page, `-- First light
-function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  light(me.r, me.g, me.b)
-  if y < me.y then
-    move(0, 1)
-  end
+  await setCode(page, `// First light
+function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  light(me.r, me.g, me.b);
+  if (y < me.y) {
+    move(0, 1);
+  }
 
-end
+}
 `);
   // autocomplete: type on the empty line 9
   const line9 = page.locator("#editor .cm-line").nth(8);

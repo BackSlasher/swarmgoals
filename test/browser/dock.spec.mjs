@@ -40,7 +40,7 @@ test("auto-switch: selecting a drone and hitting a breakpoint bring the Drone ta
   await tab(page, /Brief/).click();
   await page.evaluate(() => {
     const ed = window.swarm.editor;
-    const line = ed.code.split("\n").findIndex((l) => /^\s*local x, y = pos\(\)/.test(l)) + 1;
+    const line = ed.code.split("\n").findIndex((l) => /^\s*const \[x, y\] = pos\(\)/.test(l)) + 1;
     ed.setCode(ed.code, [line]);
     window.swarm.load();
   });
@@ -123,7 +123,7 @@ test("auto-switch: a crash brings Results forward with the outcome card; the chi
 
 test("auto-switch: reaching the goal checks every test in Results; solved shows the verdict and scores", async ({ page, openApp }) => {
   const { readFile } = await import("node:fs/promises");
-  const solution = await readFile("/harness/solutions/first_light.lua", "utf8");
+  const solution = await readFile("/harness/solutions/first_light.js", "utf8");
   await openLevel(page, openApp, "first-light");
   await page.evaluate((c) => {
     window.swarm.editor.setCode(c);

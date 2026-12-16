@@ -4,18 +4,18 @@
 import { expect, test } from "./fixtures.mjs";
 
 const FIRST_LIGHT_SOLUTION = `
-function step()
-  local me = plan()[id()]
-  local x, y = pos()
-  light(me.r, me.g, me.b)
-  if y < me.y then
-    move(0, 1)
-  elseif x < me.x then
-    move(1, 0)
-  elseif x > me.x then
-    move(-1, 0)
-  end
-end
+function step() {
+  const me = plan()[id()];
+  const [x, y] = pos();
+  light(me.r, me.g, me.b);
+  if (y < me.y) {
+    move(0, 1);
+  } else if (x < me.x) {
+    move(1, 0);
+  } else if (x > me.x) {
+    move(-1, 0);
+  }
+}
 `;
 
 async function open3d(page, openApp, route) {
