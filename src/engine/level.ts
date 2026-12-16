@@ -109,6 +109,12 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
     }
   }
 
+  if (config.boot !== undefined) {
+    const b = config.boot;
+    if (!Array.isArray(b) || b.length !== config.droneCount) throw new LevelError(`boot must list one boot tick per drone (${config.droneCount})`);
+    for (const [i, t] of b.entries()) if (!isInt(t) || t < 1) throw new LevelError(`boot[${i}] must be an integer tick >= 1 (1: boots before tick 1, as usual)`);
+  }
+
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {
     if (!isInt(c.x) || !isInt(c.y) || !grid.inBounds(c.x, c.y)) throw new LevelError(`obstacle (${c.x}, ${c.y}) is off the map`);

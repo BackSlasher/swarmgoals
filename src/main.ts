@@ -960,7 +960,7 @@ function renderStatus(): void {
     else if (o?.kind === "timeout") parts.push(span("time limit", "warn", `Time limit reached at tick ${o.tick}`));
     else if (!(o?.kind === "goal" && goal?.done)) {
       const st = state.runState === "break" ? "paused" : state.runState;
-      parts.push(span(st, `state-${state.runState}`, state.runState === "break" && state.pause ? `Paused at line ${state.pause.line}, drone #${state.pause.droneId}${inSetup() ? ", in setup (the top-level code)" : ""}` : ""));
+      parts.push(span(st, `state-${state.runState}`, state.runState === "break" && state.pause ? `Paused at line ${state.pause.line}, drone #${state.pause.droneId}${inSetup() ? ", in setup (the top-level code)" : state.pause.booting ? ", booting (its top-level code)" : ""}` : ""));
     }
     if (goal) {
       const assigned = s.goal.targets?.some((c) => c.drone !== undefined);
@@ -998,10 +998,12 @@ function renderDebugUi(): void {
   bar.classList.toggle("debugging", !!p);
   if (p) {
     const setup = p.tick === 0;
-    debugLocation.innerHTML = `${PAUSE_ICON}${setup ? "setup · " : ""}<b>line ${p.line}</b> · drone #${p.droneId}`;
+    debugLocation.innerHTML = `${PAUSE_ICON}${setup ? "setup · " : p.booting ? "boot · " : ""}<b>line ${p.line}</b> · drone #${p.droneId}`;
     debugLocation.title = setup
       ? `Paused in setup (the top-level code, before tick 1), drone #${p.droneId}, at line ${p.line} (${p.reason})`
-      : `Paused in tick ${p.tick}, drone #${p.droneId}, at line ${p.line} (${p.reason})`;
+      : p.booting
+        ? `Paused in tick ${p.tick}, drone #${p.droneId} booting: its top-level code runs now, just before its first step(); at line ${p.line} (${p.reason})`
+        : `Paused in tick ${p.tick}, drone #${p.droneId}, at line ${p.line} (${p.reason})`;
   } else {
     const n = editor.breakpoints.length;
     debugLocation.textContent = n ? `${n} breakpoint${n === 1 ? "" : "s"} · F9 or gutter click toggles` : "F9 or gutter click: breakpoint";

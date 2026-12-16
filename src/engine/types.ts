@@ -129,6 +129,12 @@ export interface LevelConfig {
   goal?: GoalConfig;
   /** Read-only data every drone can read with plan() (a "show file"). Same for every drone. */
   plan?: DroneValue;
+  /** Staggered boot: `boot[i]` is the tick on which drone i (by id; with a fixed
+   *  spawn, the drone on `spawn.cells[i]`) boots: its top-level code runs then,
+   *  just before its first step(). Omitted, or 1: before tick 1, as usual. Until
+   *  it boots a drone sits in its cell, dark, runs no code and sends nothing; it
+   *  is listed in neighbors() with empty `data`. One entry per drone, integers >= 1. */
+  boot?: number[];
 }
 
 export type CrashReason =
@@ -237,6 +243,8 @@ export interface DroneSnapshot {
   led: [number, number, number];
   status: string;
   alive: boolean; // false once fried (or memory-dead)
+  /** Present (true) while the drone has not booted yet (LevelConfig.boot). */
+  booting?: true;
   lastError: DroneEvent | null;
   /** The drone's latest replaced move()/stop(), if any (see MoveOverride). */
   lastOverride?: MoveOverride | null;
@@ -281,6 +289,10 @@ export interface DroneInspect {
   intent: { dx: number; dy: number };
   /** "suspended" means step() is mid-execution (yield budget mode). */
   vmState: "idle" | "suspended" | "fried" | "dead";
+  /** Staggered boot: the tick the drone boots on (present when it is later than 1). */
+  bootTick?: number;
+  /** True while it has not booted yet: it runs no code until bootTick. */
+  booting?: boolean;
   lastError: DroneEvent | null;
   events: DroneEvent[];
   log: LogLine[];
@@ -323,6 +335,9 @@ export interface PauseInfo {
   reason: PauseReason;
   /** Instructions this drone has used so far this tick. */
   instructions: number;
+  /** Present (true) for a pause in the top-level code of a drone booting late
+   *  (LevelConfig.boot): its setup runs in its boot tick, just before its first step(). */
+  booting?: true;
 }
 
 export type { DroneErrorInfo };

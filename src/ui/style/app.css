@@ -464,6 +464,7 @@ legend { color: var(--muted); }
 .pill-alive { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
 .pill-paused { background: var(--warning); color: var(--on-accent); }
 .pill-fried, .pill-dead { background: var(--danger); color: var(--on-accent); }
+.pill-booting { background: var(--glass-hi); color: var(--muted); }
 .pill-thinking { background: color-mix(in srgb, var(--accent2) 18%, transparent); color: var(--accent2); }
 .insp-sec { margin-top: 10px; }
 /* one sub-heading style in every tab (Brief, Drone, Results): .sub-head and these */

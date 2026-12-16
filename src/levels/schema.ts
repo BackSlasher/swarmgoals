@@ -96,19 +96,20 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.js$/.test(starter)) fail(file, "starter must be a .js file name in src/levels/starter/");
   const tests = o.tests;
-  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?}");
+  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?}");
   const names = new Set<string>();
   for (const [i, t] of (tests as unknown[]).entries()) {
     const where = `tests[${i}]`;
     if (!t || typeof t !== "object" || Array.isArray(t)) fail(file, `${where} must be an object`);
     const tc = t as Record<string, unknown>;
-    for (const k of Object.keys(tc)) if (!["name", "label", "seed", "spawn"].includes(k)) fail(file, `${where}: unknown field "${k}"`);
+    for (const k of Object.keys(tc)) if (!["name", "label", "seed", "spawn", "boot"].includes(k)) fail(file, `${where}: unknown field "${k}"`);
     const name = str(tc.name, file, `${where}.name`);
     if (names.has(name)) fail(file, `test name "${name}" is used twice`);
     names.add(name);
     if (tc.label !== undefined) str(tc.label, file, `${where}.label`);
     if (tc.seed !== undefined && !(Number.isInteger(tc.seed) && (tc.seed as number) >= 0 && (tc.seed as number) <= 0xffffffff)) fail(file, `${where}.seed must be a uint32 integer`);
     if (tc.spawn !== undefined && (!tc.spawn || typeof tc.spawn !== "object")) fail(file, `${where}.spawn must be a spawn object`);
+    if (tc.boot !== undefined && !Array.isArray(tc.boot)) fail(file, `${where}.boot must be an array of boot ticks, one per drone`);
   }
   const meta = o.meta as LevelMeta | undefined;
   if (!meta || typeof meta !== "object" || typeof meta.draft !== "boolean") fail(file, "meta.draft must be a boolean");

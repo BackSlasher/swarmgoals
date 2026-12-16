@@ -870,13 +870,15 @@ export class SceneRenderer implements Renderer {
       const q = this.tl.pos(d, now);
       const { X, Z } = cellToWorld(q.x, q.y, s.width, s.height);
       const isCrashed = crashed?.has(d.id) ?? false;
-      const hover = d.alive ? DRONE_HOVER : 0.01;
+      // fried drones, and drones that haven't booted yet, rest on the field, powered down
+      const up = d.alive && !d.booting;
+      const hover = up ? DRONE_HOVER : 0.01;
       where.set(d.id, { X, Z, hover });
       picks.push({ id: d.id, X, Z, hover });
       const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
       let c: [number, number, number];
       if (isCrashed) c = mix(lit ? led01(d) : body, crash, 0.55 + 0.45 * pulse);
-      else if (!d.alive) c = dead;
+      else if (!up) c = dead;
       else c = lit ? led01(d) : body;
       const i = B.add();
       B.setTS(i, X, hover + DRONE_SIZE / 2, Z, 1, 1, 1);
@@ -885,11 +887,11 @@ export class SceneRenderer implements Renderer {
       if (showRotors) {
         const r = R.add();
         R.setTS(r, X, hover + DRONE_SIZE / 2, Z, 1, 1, 1);
-        R.set("aColor", r, ...(d.alive ? rotor : dead), d.alive ? 0.7 : 0.35);
+        R.set("aColor", r, ...(up ? rotor : dead), up ? 0.7 : 0.35);
       }
       const sh = S.add();
       S.setTS(sh, X, 0.006, Z, 0.95, 1, 0.95);
-      S.set("aColor", sh, ...shadow, d.alive ? 0.7 : 0.45);
+      S.set("aColor", sh, ...shadow, up ? 0.7 : 0.45);
       S.set("aRing", sh, 1, 0, 0, 1.3);
       if ((lit || isCrashed) && p.glow) {
         const glow = isCrashed ? crash : c;

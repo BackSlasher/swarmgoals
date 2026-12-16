@@ -88,8 +88,10 @@ export function describeAction(d: DroneInspect): string {
   if (!d.alive) return d.vmState === "dead" ? "dead (memory cap exceeded)" : "fried: no longer runs; stays as an obstacle";
   if (d.paused) {
     const sofar = d.tickIntent && (d.tickIntent.dx || d.tickIntent.dy) ? `; so far this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)}` : "";
-    return `paused at line ${d.paused.line} (${d.paused.reason})${d.paused.tick === 0 ? " in setup: the top-level code, before tick 1" : sofar}`;
+    const where = d.paused.tick === 0 ? " in setup: the top-level code, before tick 1" : d.paused.booting ? " while booting: the top-level code, before its first step()" : sofar;
+    return `paused at line ${d.paused.line} (${d.paused.reason})${where}`;
   }
+  if (d.booting) return `booting: sits dark on its cell and runs no code until tick ${d.bootTick}; neighbours see it with no data`;
   if (d.tickIntent !== undefined) {
     if (d.tickIntent === null) return `not run yet this tick (last tick: ${describeRequest(d.intent.dx, d.intent.dy)})`;
     return `this tick: ${describeMove(d.tickIntent.dx, d.tickIntent.dy, d.x, d.y)} (applied at the end of the tick)`;
@@ -170,7 +172,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   }
   const [r, g, b] = d.led;
   const mascot = describeMascot(d.id, d.x, d.y, ctx.snapshot);
-  const state = d.alive ? (d.paused ? "PAUSED" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
+  const state = d.alive ? (d.paused ? "PAUSED" : d.booting ? "booting" : d.vmState === "suspended" ? "thinking" : "alive") : d.vmState.toUpperCase();
   el.append(
     h(
       "div",
@@ -184,7 +186,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   );
 
   const thisTick = section(
-    d.paused?.tick === 0 ? "Setup (before tick 1)" : "This tick",
+    d.paused?.tick === 0 ? "Setup (before tick 1)" : d.paused?.booting ? `Booting (tick ${d.paused.tick}, before its first step())` : "This tick",
     kv([
       ["action", describeAction(d)],
       ["status()", d.status ? JSON.stringify(d.status) : "—"],

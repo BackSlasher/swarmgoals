@@ -1,7 +1,8 @@
 // Test cases: the fixed, named situations a level is verified on ("Test 1",
 // "Test 2: shuffled", ...). Players pick tests, never seeds. A test may
 // override the level's spawn (e.g. an explicit fixed cell list) and may carry
-// a seed, which only feeds math.random and any generated spawn.
+// a seed, which only feeds math.random and any generated spawn, and may give
+// every drone its own boot tick (staggered boot).
 
 import type { LevelConfig, SpawnConfig } from "./types";
 
@@ -14,14 +15,19 @@ export interface TestCase {
   seed?: number;
   /** Replaces the level's spawn for this test. */
   spawn?: SpawnConfig;
+  /** Replaces the level's boot ticks for this test (LevelConfig.boot: by drone id). */
+  boot?: number[];
 }
 
 export const DEFAULT_TEST_SEED = 1;
 
 /** The level config and seed a test case runs with. */
 export function applyTestCase(level: LevelConfig, test: TestCase): { level: LevelConfig; seed: number } {
+  let run = level;
+  if (test.spawn) run = { ...run, spawn: test.spawn };
+  if (test.boot) run = { ...run, boot: test.boot };
   return {
-    level: test.spawn ? { ...level, spawn: test.spawn } : level,
+    level: run,
     seed: (test.seed ?? DEFAULT_TEST_SEED) >>> 0,
   };
 }

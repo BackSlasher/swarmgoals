@@ -432,12 +432,16 @@ export class GridRenderer implements Renderer {
           ctx.fill();
         }
       } else {
-        ctx.fillStyle = d.alive ? pal.droneBody : pal.droneDead;
+        // a booting drone (not started yet) is drawn powered down: the dead body colour, a dashed edge
+        const off = !d.alive || d.booting;
+        ctx.fillStyle = off ? pal.droneDead : pal.droneBody;
         ctx.fill();
-        ctx.strokeStyle = d.alive ? pal.droneEdge : withAlpha(pal.droneEdge, 0.5);
+        ctx.strokeStyle = off ? withAlpha(pal.droneEdge, 0.5) : pal.droneEdge;
         ctx.lineWidth = 1.5;
+        if (d.booting) ctx.setLineDash([Math.max(2, w * 0.12), Math.max(2, w * 0.1)]);
         this.rr(x + 0.75, y + 0.75, w - 1.5, w - 1.5, r);
         ctx.stroke();
+        if (d.booting) ctx.setLineDash([]);
       }
       if (!d.alive && w >= 6) {
         ctx.strokeStyle = pal.shadow;

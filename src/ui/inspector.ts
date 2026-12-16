@@ -7,7 +7,7 @@ import { formatValue } from "./inspectorView";
 export function formatInspect(d: DroneInspect | null): string {
   if (!d) return "No such drone.";
   const lines: string[] = [];
-  lines.push(`drone #${d.id}  at (${d.x}, ${d.y})  ${d.alive ? "alive" : d.vmState.toUpperCase()}`);
+  lines.push(`drone #${d.id}  at (${d.x}, ${d.y})  ${d.alive ? (d.booting ? `booting (boots at tick ${d.bootTick})` : "alive") : d.vmState.toUpperCase()}`);
   lines.push(`status: ${d.status || "-"}`);
   lines.push(`led:    rgb(${d.led.join(", ")})`);
   lines.push(`intent: ${d.intent.dx || d.intent.dy ? `move(${d.intent.dx}, ${d.intent.dy})` : "stay"}  vm: ${d.vmState}`);

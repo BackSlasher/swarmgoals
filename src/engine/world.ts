@@ -153,6 +153,12 @@ interface Drone {
   callLine: number | null;
   callFn: string;
   lastEnd: StepEnd | null;
+  /** Staggered boot (LevelConfig.boot): the tick of the drone's first step(). */
+  bootTick: number;
+  /** False until the drone boots: it runs no code, sends nothing and stays dark. */
+  booted: boolean;
+  /** Its top-level code is still to run, at its boot tick (boot > 1, a VM with setup()). */
+  setupPending: boolean;
 }
 
 const EMPTY_INBOX: { [key: string]: DroneValue } = Object.freeze({}) as { [key: string]: DroneValue };
@@ -235,6 +241,7 @@ export class World implements HostBridge {
 
     // Create every drone record before loading any script: init() may call neighbors().
     for (let i = 0; i < n; i++) {
+      const bootTick = config.boot?.[i] ?? 1;
       const vm = opts.runtime.createDroneVM({ drone: i, seed: seeds[i]!, limits: config.vm, host: this });
       this.drones.push({
         id: i,
@@ -259,6 +266,9 @@ export class World implements HostBridge {
         callLine: null,
         callFn: "",
         lastEnd: null,
+        bootTick,
+        booted: bootTick <= 1,
+        setupPending: false,
       });
     }
     this.goal = config.goal ? new GoalTracker(config.goal) : null;
@@ -268,8 +278,12 @@ export class World implements HostBridge {
       // plan(): handed to the VM before (not prepended to) the player's code; see plan.ts.
       if (config.plan !== undefined) d.vm.loadPlan(config.plan);
       // A VM without compile()/setup() (the mock) loads in one go, here.
-      const r = d.vm.compile && d.vm.setup ? d.vm.compile(opts.source, chunk) : d.vm.load(opts.source, chunk);
+      // A VM with setup() runs a late-booting drone's top level at its boot tick;
+      // the mock runs it here, and booting only delays its step().
+      const resumable = !!(d.vm.compile && d.vm.setup);
+      const r = resumable ? d.vm.compile!(opts.source, chunk) : d.vm.load(opts.source, chunk);
       if (!r.ok) this.loadFailed(d, r.error?.message ?? "load failed", r.error?.line ?? null);
+      else d.setupPending = resumable && !d.booted;
       this.clearSetupIntent(d);
     }
     if (!opts.deferSetup) this.finishSetup();
@@ -461,9 +475,9 @@ export class World implements HostBridge {
     return this.setupNext === null;
   }
 
-  /** True while paused in the setup phase. */
+  /** True while paused in the setup phase, or in the top-level code of a drone booting late. */
   get inSetup(): boolean {
-    return this.setupNext !== null && this.pausedAt !== null;
+    return (this.setupNext !== null && this.pausedAt !== null) || !!this.pausedAt?.booting;
   }
 
   /** Set the breakpoints: a line for every drone, or `{ line, drone }` for drone `drone` only
@@ -491,8 +505,10 @@ export class World implements HostBridge {
     const p = this.pausedAt;
     if (p) this.setStepping(p.index, mode, false);
     else if (mode !== "none") {
+      // A drone that runs next tick: live, and booted by then.
+      const runs = (k: number) => this.alive(k) && this.drones[k]!.bootTick <= this.tick + 1;
       let i = droneId !== undefined ? droneId : -1;
-      if (!this.drones[i] || !this.alive(i)) i = this.drones.findIndex((_, k) => this.alive(k));
+      if (!this.drones[i] || !runs(i)) i = this.drones.findIndex((_, k) => runs(k));
       this.follow = i >= 0 ? i : null;
     }
     return this.advanceTick(true);
@@ -572,17 +588,18 @@ export class World implements HostBridge {
       const i = t.next;
       const d = this.drones[i]!;
       let res: StepResult;
-      if (this.pausedAt?.index === i) {
+      const resumed = this.pausedAt?.index === i ? this.pausedAt : null;
+      if (resumed) {
         this.pausedAt = null;
-        res = d.vm.step();
       } else {
         d.reqX = d.reqY = d.movedX = d.movedY = 0;
         t.toX[i] = this.xs[i]!;
         t.toY[i] = this.ys[i]!;
-        if (d.state === "fried" || d.state === "dead") {
+        if (d.state === "fried" || d.state === "dead" || this.cur < d.bootTick) {
           if (this.follow === i) this.follow = null;
           continue;
         }
+        d.booted = true;
         if (d.state === "idle") {
           d.ix = 0;
           d.iy = 0;
@@ -594,6 +611,18 @@ export class World implements HostBridge {
           this.follow = null;
           this.setStepping(i, "into", true);
         }
+      }
+      if (d.setupPending) {
+        // Staggered boot: the drone's top-level code runs now, then its first step().
+        const r = this.bootSetup(i, breaks);
+        if (r) return r;
+        if (!d.booted || d.state !== "idle") continue; // its top level failed: it never runs
+        if (this.follow === i) {
+          this.follow = null;
+          this.setStepping(i, "into", true);
+        }
+        res = d.vm.step();
+      } else {
         res = d.vm.step();
       }
       if (res.status === "paused") {
@@ -632,6 +661,11 @@ export class World implements HostBridge {
       const d = this.drones[i]!;
       const vm = d.vm;
       if (!vm.setup) continue; // loaded in the constructor
+      if (d.setupPending) {
+        // Boots later: its top level runs in its boot tick (bootSetup).
+        if (this.follow === i) this.follow = null;
+        continue;
+      }
       if (this.pausedAt?.index === i) this.pausedAt = null;
       else {
         if (d.state !== "idle") {
@@ -665,6 +699,42 @@ export class World implements HostBridge {
     }
     this.setupNext = null;
     this.onTickEnd?.(); // the boundary before tick 1 (SimHost's tick-0 checkpoint)
+    return null;
+  }
+
+  /** Staggered boot: run (or resume) drone i's top-level code in its boot tick,
+   *  pausable like the setup phase. Returns the pause, or null once it has run
+   *  (setupPending is then false). A failure is a runtime error at the boot tick:
+   *  the drone is fried (it has no step() to run) and, with onError "end", the run ends. */
+  private bootSetup(i: number, breaks: boolean): AdvanceResult | null {
+    const d = this.drones[i]!;
+    let res = d.vm.setup!();
+    if (res.status === "paused") {
+      if (breaks) {
+        if (res.reason === "breakpoint") this.follow = null;
+        this.pausedAt = { index: i, tick: this.cur, droneId: d.id, line: res.line, depth: res.depth, reason: res.reason, instructions: res.instructions, booting: true };
+        return { kind: "paused", pause: this.paused! };
+      }
+      for (let k = 0; res.status === "paused" && k < MAX_PAUSE_RESUMES; k++) res = d.vm.setup!();
+    }
+    if (this.stepping === i) {
+      // The stepped drone finished its top level: keep stepping in its step().
+      if (!this.steppingFromFollow) this.follow = i;
+      this.setStepping(null, "none", false);
+    }
+    d.setupPending = false;
+    this.clearSetupIntent(d);
+    d.callLine = null;
+    d.callFn = "";
+    if (res.status !== "ok") {
+      const err = res.status === "error" || res.status === "memory" ? res.error : { message: res.status === "paused" ? "paused too long" : "drone VM is dead", line: null };
+      if ("instructions" in res) d.instructionsLastTick = res.instructions;
+      d.lastEnd = { tick: this.cur, kind: "error", line: err.line };
+      this.stats.errors++;
+      this.record(d, "error", err.message, err.line);
+      this.kill(d, "fried", "code");
+      if (this.level.onError === "end") this.endRun(d, res.status === "memory" ? "memory" : "error", err.message, err.line);
+    }
     return null;
   }
 
@@ -810,13 +880,15 @@ export class World implements HostBridge {
   /** Actions (move, stop, broadcast, light, status) act on the world, so they only
    *  work in step(). In setup (top-level code, init() and anything they call) they
    *  throw: a load error. Reads (id, pos, neighbors, plan, random) and log() work. */
-  private noActionInSetup(fn: string): void {
+  private noActionInSetup(fn: string, drone: number): void {
     if (this.setupNext !== null) throw new HostError(`${fn}() only works inside step(): top-level code runs once, before tick 1. Call it from step() instead.`);
+    const d = this.drones[drone];
+    if (d?.setupPending) throw new HostError(`${fn}() only works inside step(): top-level code runs once, when the drone boots (tick ${d.bootTick}). Call it from step() instead.`);
   }
 
   move(drone: number, dx: number, dy: number): void {
     const d = this.drone(drone);
-    this.noActionInSetup("move");
+    this.noActionInSetup("move", drone);
     if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) {
       throw new HostError("move(dx, dy) expects two finite numbers");
     }
@@ -830,7 +902,7 @@ export class World implements HostBridge {
 
   stop(drone: number): void {
     const d = this.drone(drone);
-    this.noActionInSetup("stop");
+    this.noActionInSetup("stop", drone);
     this.noteMoveCall(d, 0, 0, true);
     d.ix = 0;
     d.iy = 0;
@@ -864,7 +936,7 @@ export class World implements HostBridge {
 
   broadcast(drone: number, key: string, value: DroneValue): void {
     const d = this.drone(drone);
-    this.noActionInSetup("broadcast");
+    this.noActionInSetup("broadcast", drone);
     const { maxKeyLength, maxValueBytes, maxKeys } = this.level;
     if (typeof key !== "string" || key.length < 1 || key.length > maxKeyLength) {
       throw new HostError(`broadcast key must be a string of 1-${maxKeyLength} characters`);
@@ -886,7 +958,7 @@ export class World implements HostBridge {
 
   light(drone: number, r: number, g: number, b: number): void {
     const d = this.drone(drone);
-    this.noActionInSetup("light");
+    this.noActionInSetup("light", drone);
     // Out-of-range numbers are clamped; anything else (a missing colour, e.g. a
     // plan row without r, g, b, reads undefined in JS) is an error at the call.
     for (const [name, v] of [["r", r], ["g", g], ["b", b]] as const) {
@@ -896,7 +968,7 @@ export class World implements HostBridge {
   }
 
   status(drone: number, label: string): void {
-    this.noActionInSetup("status");
+    this.noActionInSetup("status", drone);
     this.drone(drone).status = String(label ?? "").slice(0, MAX_STATUS);
   }
 
@@ -949,6 +1021,7 @@ export class World implements HostBridge {
         lastError: d.lastError,
         lastOverride: d.lastOverride,
       };
+      if (!d.booted && this.alive(i)) drones[i]!.booting = true;
     }
     const links: number[] = [];
     let truncated = false;
@@ -1008,6 +1081,7 @@ export class World implements HostBridge {
       alive: this.alive(i),
       intent: { dx: d.reqX, dy: d.reqY },
       vmState: d.state,
+      ...(d.bootTick > 1 ? { bootTick: d.bootTick, booting: !d.booted } : {}),
       lastError: d.lastError,
       events: d.events.toArray(),
       log: d.log.toArray(),
