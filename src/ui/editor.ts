@@ -4,6 +4,7 @@
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { javascript } from "@codemirror/legacy-modes/mode/javascript";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hoverTooltip, MatchDecorator, ViewPlugin, type ViewUpdate } from "@codemirror/view";
@@ -277,12 +278,16 @@ const pageTheme = EditorView.theme(
 // ---------------------------------------------------------------- API
 
 const luaLanguage = StreamLanguage.define(lua);
+/** Drone JS subset spike (?lang=js). */
+const jsLanguage = StreamLanguage.define(javascript);
 
 export interface CodeEditorOptions {
   parent: HTMLElement;
   doc: string;
   onChange?(code: string): void;
   onBreakpointsChange?(lines: number[]): void;
+  /** Highlighting: Lua (default) or JavaScript (the drone JS subset spike). */
+  language?: "lua" | "js";
 }
 
 export class CodeEditor {
@@ -307,8 +312,8 @@ export class CodeEditor {
           breakpointGutter,
           basicSetup,
           lintGutter(),
-          luaLanguage,
-          luaLanguage.data.of({ autocomplete: completeApi }),
+          opts.language === "js" ? jsLanguage : luaLanguage,
+          (opts.language === "js" ? jsLanguage : luaLanguage).data.of({ autocomplete: completeApi }),
           apiHover,
           lastLineState,
           EditorState.tabSize.of(2),

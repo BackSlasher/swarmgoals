@@ -11,7 +11,8 @@ import type { TestResult, VerifyReport } from "../verify/verify";
  *  assigned cells (`drone`), `filled` and `wrongDrone`. */
 export const PROTOCOL_VERSION = 4;
 
-export type RuntimeKind = "mock" | "lua";
+/** "js": the drone JS subset interpreter (spike, src/jsvm/). */
+export type RuntimeKind = "mock" | "lua" | "js";
 
 /** "break": paused mid-tick at a drone's source line by the debugger (see debugPaused). */
 export type RunState = "idle" | "running" | "paused" | "break" | "ended";
@@ -43,7 +44,7 @@ export type ToWorker =
   /** Submit: run `source` headlessly on every test case and score it. Answered with
    *  verifyProgress (one per test) and then verifyResult. Blocks the worker while
    *  it runs, so the UI sends it to a second worker, not the one doing the live run. */
-  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; tests: TestCase[] }
+  | { v: number; type: "verify"; requestId: number; level: LevelConfig; source: string; tests: TestCase[]; runtime?: RuntimeKind }
   // ---- M2 debugger
   /** Breakpoint source lines, applied to every drone (and kept across load/reset/rewind). */
   | { v: number; type: "setBreakpoints"; lines: number[] }

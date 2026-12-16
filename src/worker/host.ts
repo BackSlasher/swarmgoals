@@ -107,7 +107,7 @@ export class SimHost {
 
   /** Headless verification on a fresh World per test case; never touches the live world. */
   private async verify(msg: Extract<ToWorker, { type: "verify" }>): Promise<void> {
-    const runtime = await this.env.createRuntime("lua");
+    const runtime = await this.env.createRuntime(msg.runtime ?? "lua");
     const total = msg.tests.length;
     const report = verifySolution({
       level: msg.level,

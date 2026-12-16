@@ -36,6 +36,7 @@ import { buildDebugReport, downloadText, reportFileName } from "./ui/debugReport
 import { Toasts } from "./ui/toast";
 import { UiPrefsStore } from "./ui/uiPrefs";
 import type { VerifyReport } from "./verify/verify";
+import { jsStarterFor } from "./levels/js/index";
 import {
   DEFAULT_RUNTIME,
   type DebugAction,
@@ -51,6 +52,10 @@ import {
 
 /** Developer controls (runtime picker, mock programs, examples, state hash) only with ?dev. */
 const DEV = new URLSearchParams(location.search).has("dev");
+/** Drone JS subset spike (docs/jsvm-spike.md): ?lang=js runs puzzle levels with JS code on the JS interpreter.
+ *  JS code is saved under its own keys, so it never overwrites the Lua code. */
+const LANG_JS = new URLSearchParams(location.search).get("lang") === "js";
+const codeKey = (id: string): string => (LANG_JS ? `${id}:js` : id);
 document.body.classList.toggle("dev", DEV);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -125,7 +130,10 @@ const puzzle = (): Level | null => (ctx.kind === "level" ? ctx.level : null);
 const premade = (): Premade | null => (ctx.kind === "level" ? null : ctx.premade);
 const isSandbox = () => ctx.kind !== "level";
 /** Puzzle levels always run real Lua; the runtime picker only exists with ?dev. */
-const runtimeKind = (): RuntimeKind => (puzzle() || !DEV ? "lua" : (runtimeSel.value as RuntimeKind));
+const runtimeKind = (): RuntimeKind => (puzzle() || !DEV ? (LANG_JS ? "js" : "lua") : (runtimeSel.value as RuntimeKind));
+/** A real interpreter (Lua or JS), not the mock runtime. */
+const realRuntime = (): boolean => runtimeKind() !== "mock";
+const starterOf = (l: Level): string => (LANG_JS ? (jsStarterFor(l.starter) ?? "// This level has no JS starter yet (spike: 1-1 and 1-2 only).\nfunction step() {\n}\n") : l.starterCode);
 /** Sandbox demos have one implicit test. Dev only: `?seed=N` overrides its seed. */
 const devSeed = (() => {
   const v = new URLSearchParams(location.search).get("seed");
@@ -249,7 +257,7 @@ function onDebugPaused(p: PauseInfo): void {
 /** Where the editor's code is saved for the current context. */
 function codeTarget(): { save(code: string): void; bpKey: string } {
   const c = ctx;
-  if (c.kind === "level") return { save: (code) => codes.saveCode(c.level.id, code), bpKey: c.level.id };
+  if (c.kind === "level") return { save: (code) => codes.saveCode(codeKey(c.level.id), code), bpKey: codeKey(c.level.id) };
   if (c.kind === "premade") return { save: (code) => codes.saveCode(c.premade.codeKey, code), bpKey: c.premade.codeKey };
   return { save: (code) => sandboxes.saveCode(c.sandbox.id, code), bpKey: `my:${c.sandbox.id}` };
 }
@@ -267,6 +275,7 @@ let settingCode = false;
 const editor = new CodeEditor({
   parent: $("editor"),
   doc: "",
+  language: LANG_JS ? "js" : "lua",
   onChange: (code) => {
     if (settingCode) return;
     flushSave();
@@ -295,7 +304,7 @@ function setEditorCode(code: string, bps: number[]): void {
 /** Put the context's saved code (or its starter / example code) into the editor. */
 function showContextCode(): void {
   const c = ctx;
-  if (c.kind === "level") return setEditorCode(codes.loadCode(c.level.id) ?? c.level.starterCode, codes.loadBreakpoints(c.level.id));
+  if (c.kind === "level") return setEditorCode(codes.loadCode(codeKey(c.level.id)) ?? starterOf(c.level), codes.loadBreakpoints(codeKey(c.level.id)));
   if (c.kind === "premade") {
     setEditorCode(codes.loadCode(c.premade.codeKey) ?? EXAMPLE_SCRIPTS[c.premade.script]!, codes.loadBreakpoints(c.premade.codeKey));
   } else setEditorCode(c.sandbox.code, codes.loadBreakpoints(`my:${c.sandbox.id}`));
@@ -361,8 +370,8 @@ function renderResultsLive(): void {
 function resetToStarter(): void {
   const l = puzzle();
   if (!l) return;
-  codes.clearCode(l.id);
-  setEditorCode(l.starterCode, editor.breakpoints);
+  codes.clearCode(codeKey(l.id));
+  setEditorCode(starterOf(l), editor.breakpoints);
   load();
 }
 {
@@ -671,7 +680,7 @@ function submit(l: Level, source: string, auto: string | null): void {
     verifyWorker.onerror = (e) => verifyFailed(e.message);
   }
   verifyJob = { level: l, auto };
-  if (source === editor.code) codes.saveCode(l.id, source);
+  if (source === editor.code) codes.saveCode(codeKey(l.id), source);
   showTab("results");
   resultsPanel.verifying(l.tests.length, auto ? `Goal reached on ${auto}.` : null, source);
   renderTests();
@@ -682,7 +691,7 @@ function submit(l: Level, source: string, auto: string | null): void {
     body: `Checking ${l.tests.length === 1 ? "the test" : `all ${l.tests.length} tests`}…`,
     closable: false,
   });
-  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests }));
+  verifyWorker.postMessage(toWorker({ type: "verify", requestId: ++verifyRequest, level: l.config, source, tests: l.tests, runtime: LANG_JS ? "js" : "lua" }));
 }
 
 function verifyFailed(message: string): void {
@@ -734,7 +743,7 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
 /** A live run of a puzzle reached its goal: Submit the code that ran, once per load. */
 function onLiveGoal(snap: WorldSnapshot): void {
   const l = puzzle();
-  if (!l || state.autoSubmitted || runtimeKind() !== "lua" || snap.outcome?.kind !== "goal") return;
+  if (!l || state.autoSubmitted || !realRuntime() || snap.outcome?.kind !== "goal") return;
   state.autoSubmitted = true;
   submit(l, state.loaded.source, l.tests[testIndex]?.name ?? "the test");
 }
@@ -821,7 +830,7 @@ function load(): void {
 }
 
 function codeModified(): boolean {
-  return runtimeKind() === "lua" && editor.code !== state.loaded.source;
+  return realRuntime() && editor.code !== state.loaded.source;
 }
 
 function run(): void {
@@ -958,7 +967,7 @@ function renderInspectorPanel(): void {
     limits: state.limits,
     onGotoLine: (line) => editor.gotoLine(line),
     onSelectDrone: selectDrone,
-    sourceLine: runtimeKind() === "lua" ? sourceLine : undefined,
+    sourceLine: realRuntime() ? sourceLine : undefined,
   });
   $("inspectorHint").textContent = state.selected !== null ? `#${state.selected}` : "";
 }

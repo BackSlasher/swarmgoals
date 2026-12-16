@@ -243,7 +243,9 @@ export class World implements HostBridge {
     // plan(): a generated prelude chunk loaded before (not prepended to) the player's chunk; see plan.ts.
     const prelude = config.plan !== undefined ? planPrelude(config.plan) : null;
     for (const d of this.drones) {
-      const p = prelude !== null ? d.vm.load(prelude, PLAN_CHUNK) : { ok: true };
+      let p: { ok: boolean; error?: { message: string; line: number | null } } = { ok: true };
+      if (config.plan !== undefined && d.vm.loadPlan) d.vm.loadPlan(config.plan);
+      else if (prelude !== null) p = d.vm.load(prelude, PLAN_CHUNK);
       const r = p.ok ? d.vm.load(opts.source, chunk) : p;
       if (!r.ok) {
         this.record(d, "load", r.error?.message ?? "load failed", r.error?.line ?? null);
