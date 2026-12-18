@@ -343,7 +343,7 @@ Summary:
   - *Pier:* the goal is `inZone` on row 0, which the field didn't draw. The 3D view now draws a one-row `inZone` goal as the pad (`padFor` in `src/ui/scene3d/timeline.ts`) when the drones start scattered; the 2D view still draws no pads at all, for any level.
   - *Not built:* the predicting optimisation was not tried in the engine.
 - **Client:** Office of the Harbour Master.
-- **Briefing draft:** There is no show tonight. There was one this afternoon, then there was wind, and now eight of our drones are hovering over the west end of the harbour, wherever the gust left them. The Harbour Master wants them on the pier by curfew, lights off. From this job on, starting positions are not ours to choose: each test scatters the drones differently. Land them. Two drones on one cell of pier will be billed as one drone.
+- **Briefing draft:** There is no show tonight. There was one this afternoon, then there was wind, and now eight of our drones are hovering over the west end of the harbour, wherever the gust left them. The Harbour Master wants them on the pier by curfew, lights off. From this job on, starting positions are not ours to choose: each test scatters the drones differently. Land them. Every drone needs a cell of its own: two on one cell is a crash.
 - **Lesson:** reserve before you move. Announce the cell you want; if a neighbour with a lower id wants it too, wait. This is the symmetry-breaking level the design document asks for.
 - **Newly introduced:** **randomness step 3** (random positions inside a zone, always comm-connected); the time limit as a real constraint. `random()` is mentioned in the API notes because some players will try random back-off.
 
