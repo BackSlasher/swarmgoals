@@ -564,6 +564,7 @@ function setContext(next: Context, ti: number): void {
   } else testIndex = ti;
   // The shown test's plan: a test may replace the level's (it's a no-op when the plan is the same).
   planPanel.show(planSource(testConfig(), next.kind === "level" && next.level.planIndex === "id"));
+  editor.setPlan(testConfig().plan);
   renderMode();
   // A new level opens on its Brief; at start-up a collapsed dock stays collapsed.
   if (!same) showTab(defaultTab(), { top: true, expand: !startUp });

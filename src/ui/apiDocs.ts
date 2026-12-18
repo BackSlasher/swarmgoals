@@ -147,6 +147,22 @@ export const DRONE_API: readonly ApiDoc[] = [
   },
 ];
 
+/** The fields of each neighbors() entry, for completion and hover after `n.` (the text agrees
+ *  with the neighbors() notes above). */
+export const NEIGHBOR_FIELDS: readonly { name: string; doc: string }[] = [
+  { name: "id", doc: "The neighbour's id: a whole number, starting at 0." },
+  { name: "dx", doc: "The neighbour's column offset from this drone: -1 is one cell to the left. Positions are those at the start of this tick." },
+  { name: "dy", doc: "The neighbour's row offset from this drone: 1 is one cell forward. Positions are those at the start of this tick." },
+  { name: "dist", doc: "How far away it is: dist = max(|dx|, |dy|), so 1 means next to this drone (diagonals included)." },
+  { name: "data", doc: "The neighbour's broadcasts from the previous tick, as an object {key: value}. It is read-only. A key the neighbour didn't broadcast is missing, and reading it is an error: read `n.data.count ?? null`." },
+];
+
+/** The fields of a pos() result. */
+export const POS_FIELDS: readonly { name: string; doc: string }[] = [
+  { name: "x", doc: "This drone's column: x grows to the right." },
+  { name: "y", doc: "This drone's row: y grows forward, away from the pad (up on screen)." },
+];
+
 const helper = (name: string, signature: string, summary: string, returns: string, notes?: string[]): ApiDoc => ({ name, signature, summary, returns, notes, apply: `${name}(` });
 
 /** Math, Object, Array and conversions: deterministic, the same on every machine. */

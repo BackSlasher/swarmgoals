@@ -15,6 +15,8 @@ import { basicSetup } from "codemirror";
 import { type FormatResult, formatCode, textChanges } from "./format";
 import { type ApiDoc, apiDocsFor, apiNameAt, METHOD_DOCS, NAMESPACES } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
+import { describeShape, type Field, fieldAt, type Shape, type ShapeEnv, shapeBeforeDot } from "./shapes";
+import type { DroneValue } from "../engine/vm";
 import { type Breakpoint, breakpointDrone, breakpointLine, normalizeBreakpoints } from "../engine/breakpoints";
 
 // ---------------------------------------------------------------- breakpoints
@@ -362,11 +364,36 @@ const apiState = StateField.define<readonly string[] | undefined>({
   update: (v, tr) => tr.effects.reduce((a, e) => (e.is(setApiEffect) ? e.value : a), v),
 });
 
+// The shown test's plan() value, for completing its fields (`plan().frames`, `me.x`).
+const setPlanEffect = StateEffect.define<DroneValue>();
+const planState = StateField.define<DroneValue>({
+  create: () => undefined,
+  update: (v, tr) => tr.effects.reduce((a, e) => (e.is(setPlanEffect) ? e.value : a), v),
+});
+
+const shapeEnv = (state: EditorState): ShapeEnv => ({ api: state.field(apiState), plan: state.field(planState, false) });
+
+/** A field of a known object (`n.dx`, `me.x`): its doc. */
+function fieldDom(name: string, f: Field): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "cm-apidoc";
+  root.appendChild(Object.assign(document.createElement("div"), { className: "cm-apidoc-sig", textContent: `${name}: ${describeShape(f.shape)}` }));
+  if (f.doc) {
+    const sum = document.createElement("div");
+    sum.className = "cm-apidoc-sum";
+    sum.append(...f.doc.split("`").map((part, i) => (i % 2 ? Object.assign(document.createElement("code"), { textContent: part }) : part)));
+    root.appendChild(sum);
+  }
+  return root;
+}
+
 const apiHover = hoverTooltip((view, pos) => {
+  if (inCommentOrString(view.state, pos)) return null;
   const line = view.state.doc.lineAt(pos);
   const hit = apiNameAt(line.text, pos - line.from, view.state.field(apiState));
-  if (!hit || inCommentOrString(view.state, pos)) return null;
-  return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(hit.doc) }) };
+  if (hit) return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(hit.doc) }) };
+  const f = fieldAt(view.state, pos, shapeEnv(view.state));
+  return f ? { pos: f.from, end: f.to, above: true, create: () => ({ dom: fieldDom(f.name, f.field) }) } : null;
 });
 
 const completionOf = (d: ApiDoc) => ({
@@ -378,8 +405,30 @@ const completionOf = (d: ApiDoc) => ({
   boost: 10,
 });
 
-/** Completion: the drone API and the Math/Object/Array helpers by name; after `value.`, the
- *  array methods and `length` (`ns.map`, `plan().length`). */
+const LENGTH_DOC = METHOD_DOCS.filter((d) => d.name === "length");
+
+/** What to offer after `value.` when the shape of value is known: an object's fields (a
+ *  neighbour's id, dx, dy, dist and data; pos()'s x and y; the plan's keys), an array's methods,
+ *  a string's length. Null: not known, offer the generic list. */
+function memberOptions(s: Shape | null) {
+  if (!s) return null;
+  if (s.kind === "array") return METHOD_DOCS.map(completionOf);
+  if (s.kind === "string") return LENGTH_DOC.map(completionOf);
+  if (s.kind !== "object") return null;
+  const fields = Object.entries(s.fields);
+  if (!fields.length) return null;
+  return fields.map(([name, f], i) => ({
+    label: name,
+    type: "property",
+    detail: describeShape(f.shape),
+    info: () => fieldDom(name, f),
+    boost: 20 - Math.min(i, 19) / 20, // in their own order: id, dx, dy, dist, data
+  }));
+}
+
+/** Completion: the drone API and the Math/Object/Array helpers by name; after `value.`, what
+ *  value has when its shape is known (src/ui/shapes.ts), else the array methods and `length`
+ *  (`ns.map`, `plan().length`). */
 function completeApi(ctx: CompletionContext): CompletionResult | null {
   if (inCommentOrString(ctx.state, ctx.pos)) return null;
   // `value.meth`, where value is not one of the namespaces (Math, Object, Array)
@@ -388,7 +437,11 @@ function completeApi(ctx: CompletionContext): CompletionResult | null {
     const dot = member.text.lastIndexOf(".");
     const target = /^[\w$]+/.exec(member.text)?.[0];
     if (target && /^\d/.test(target)) return null; // a number: 0.5
-    if (!target || !NAMESPACES.has(target)) return { from: member.from + dot + 1, options: METHOD_DOCS.map(completionOf), validFor: /^\w*$/ };
+    if (!target || !NAMESPACES.has(target)) {
+      const dotEnd = member.from + dot + 1;
+      const options = memberOptions(shapeBeforeDot(ctx.state, dotEnd, shapeEnv(ctx.state))) ?? METHOD_DOCS.map(completionOf);
+      return { from: dotEnd, options, validFor: /^\w*$/ };
+    }
   }
   const word = ctx.matchBefore(/[\w.]*/);
   if (!word || (word.from === word.to && !ctx.explicit)) return null;
@@ -546,6 +599,7 @@ const pageTheme = EditorView.theme(
     ".cm-tooltip-autocomplete ul li[aria-selected]": { background: "color-mix(in srgb, var(--accent2) 22%, transparent)", color: v("text") },
     ".cm-completionIcon": { color: v("code-function"), opacity: "1", width: "1.1em", paddingRight: "8px" },
     ".cm-completionIcon-function:after": { content: "'ƒ'", fontStyle: "normal" },
+    ".cm-completionIcon-property:after": { content: "'•'", fontStyle: "normal" }, // a field: n.dx, me.x
     ".cm-completionLabel": { color: v("code-function") },
     ".cm-completionMatchedText": { textDecoration: "none", color: v("accent3"), fontWeight: "700" },
     ".cm-completionDetail": { color: v("muted"), fontStyle: "normal", marginLeft: "10px" },
@@ -619,6 +673,7 @@ export class CodeEditor {
         extensions: [
           breakpointGutter(this.selectedDrone),
           apiState,
+          planState,
           basicSetup,
           lintGutter(),
           lint,
@@ -645,6 +700,12 @@ export class CodeEditor {
   setApi(api: readonly string[] | undefined): void {
     if (this.view.state.field(apiState) === api) return;
     this.view.dispatch({ effects: setApiEffect.of(api) });
+  }
+
+  /** The shown test's plan() value (LevelConfig.plan), for completing its fields. */
+  setPlan(plan: DroneValue): void {
+    if (this.view.state.field(planState) === plan) return;
+    this.view.dispatch({ effects: setPlanEffect.of(plan) });
   }
 
   /** Replace the whole document (clears breakpoints, diagnostics and the debug line). */
