@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type KeyValueBackend, KeyValueJsonStore, MemoryStore } from "../storage";
 import type { VerifyReport } from "../verify/verify";
-import { PROGRESS_KEY, ProgressStore } from "./progress";
+import { MIGRATIONS_KEY, migrateSavedLevels, PROGRESS_KEY, ProgressStore } from "./progress";
+import { NUDGES_KEY } from "../ui/levelpanel";
 
 const memStore = () => new MemoryStore();
 
@@ -69,5 +70,39 @@ describe("ProgressStore", () => {
     const t = new ProgressStore(new KeyValueJsonStore(throwing));
     expect(() => t.record("a", pass(1, 1, 1))).not.toThrow();
     expect(t.loadCode("a")).toBeNull();
+  });
+});
+
+describe("migrateSavedLevels", () => {
+  it("moves what was saved under the old Dibs to Right of way, once; the new Dibs starts fresh", () => {
+    const store = memStore();
+    const old = new ProgressStore(store);
+    old.record("dibs", pass(224, 42, 61));
+    old.saveCode("dibs", "// my reservation");
+    store.set("swarmgoals:breakpoints:dibs", [3]);
+    store.set(NUDGES_KEY, { dibs: 3, "count-off": 2 });
+    migrateSavedLevels(store);
+    const now = new ProgressStore(store);
+    expect(now.get("right-of-way")).toMatchObject({ solved: true, attempts: 1 });
+    expect(now.get("dibs")).toEqual({ solved: false, best: null, attempts: 0 });
+    expect(now.loadCode("right-of-way")).toBe("// my reservation");
+    expect(now.loadCode("dibs")).toBeNull();
+    expect(store.get("swarmgoals:breakpoints:right-of-way")).toEqual([3]);
+    expect(store.get(NUDGES_KEY)).toEqual({ "count-off": 2, "right-of-way": 3 });
+    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18"]);
+    // Once only: what the player later saves under the new Dibs stays there.
+    now.saveCode("dibs", "// new dibs");
+    now.record("dibs", fail);
+    migrateSavedLevels(store);
+    expect(now.loadCode("dibs")).toBe("// new dibs");
+    expect(now.get("dibs").attempts).toBe(1);
+    expect(now.loadCode("right-of-way")).toBe("// my reservation");
+  });
+
+  it("with nothing saved, only marks the step done", () => {
+    const store = memStore();
+    migrateSavedLevels(store);
+    expect(store.get(PROGRESS_KEY)).toBeNull();
+    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18"]);
   });
 });

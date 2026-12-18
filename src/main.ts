@@ -15,7 +15,7 @@ import { buildBadge } from "./ui/buildInfo";
 import { applyTestCase, DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, FailureEvent, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
-import { ProgressStore } from "./levels/progress";
+import { migrateSavedLevels, ProgressStore } from "./levels/progress";
 import { EXAMPLE_SCRIPTS, MOCK_PROGRAM_NAMES, PREMADES, type Premade, premadeById } from "./sandbox/premades";
 import { SandboxStore, type UserSandbox } from "./sandbox/store";
 import { CodeStore } from "./ui/codeStore";
@@ -79,6 +79,7 @@ for (const s of Object.keys(EXAMPLE_SCRIPTS)) scriptSel.add(new Option(`${s}.js`
 runtimeSel.value = DEFAULT_RUNTIME;
 
 const toasts = new Toasts($("toasts"));
+migrateSavedLevels(); // before anything reads saved code or progress
 const codes = new CodeStore();
 const progress = new ProgressStore();
 const sandboxes = new SandboxStore();
@@ -899,7 +900,7 @@ function load(): void {
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
   const run = applyTestCase(cfg, test).level;
-  renderer.setPad(padFor(run.spawn, run.goal));
+  renderer.setPad(padFor(run.spawn, run.goal, run.width));
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });

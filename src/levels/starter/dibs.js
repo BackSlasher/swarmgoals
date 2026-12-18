@@ -1,33 +1,34 @@
 // Dibs
-// The wind left the drones over the water, scattered differently in every
-// test. Land them on the pier: row 0, the near edge.
-//
-// This code nearly works. Each drone flies straight down its column; if the
-// pier cell below is taken, it sidesteps east along row 1 until it finds a
-// free one. Run it: now and then two drones pick the same empty cell.
-//
-// The fix: call dibs before you move. Every drone starts on the same tick,
-// so t is a clock everyone shares.
-// - Odd ticks: nobody moves. Pick the cell you want and say so:
-//   broadcast("want", want).
-// - Even ticks: move to it, unless a neighbour with a lower id wanted the
-//   same cell. Then wait, and try again next round.
+// Each drone takes the next cell of its route to its berth, next(x, y), if it
+// is free. Run it: two drones can pick the same empty cell.
+// The fix: call dibs. Odd ticks: claim the next cell, broadcast("want", want).
+// Even ticks: move to it, unless a lower id claimed the same cell.
 
-let t = 0;       // the tick number, the same on every drone
-let want = null; // the cell I claimed this round: {x, y}, or null
+const me = plan()[id()]; // my berth: {x, y}, with y = 0
+let t = 0;               // the tick number, the same on every drone
+let want = null;         // the cell I claimed this round: {x, y}, or null
+
+// The next cell on my route from (x, y): down to my lane (row 1 going east,
+// row 2 going west), along it to my berth's column, then down.
+function next(x, y) {
+  if (x === me.x) return { x: x, y: y - 1 }; // above my berth: straight down
+  const east = me.x > x;
+  const lane = east ? 1 : 2;                   // east along row 1, west along row 2
+  if (y > lane) return { x: x, y: y - 1 };     // down my column to my lane
+  return { x: east ? x + 1 : x - 1, y: y };    // along the lane
+}
 
 function step() {
   t += 1;
   const { x, y } = pos();
-  if (y === 0) return; // landed
+  if (x === me.x && y === me.y) return; // home
   const nbs = neighbors();
   // Is there a drone on cell (cx, cy)? Neighbour n is on (x + n.dx, y + n.dy).
   const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
 
-  // TODO: odd ticks: claim a cell; even ticks: move, unless a lower id claimed it too
-  if (!taken(x, y - 1)) {
-    move(0, -1); // straight down
-  } else if (y === 1 && !taken(x + 1, y)) {
-    move(1, 0); // the pier below is taken: sidestep east along row 1
+  // TODO: odd ticks: claim the next cell; even ticks: move, unless a lower id claimed it too
+  const c = next(x, y);
+  if (!taken(c.x, c.y)) {
+    move(c.x - x, c.y - y);
   }
 }

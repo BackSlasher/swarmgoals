@@ -1,7 +1,7 @@
 {
   "id": "encore",
   "act": 1,
-  "order": 11,
+  "order": 12,
   "title": "Encore",
   "client": "Lumen & Daughters",
   "briefing": "New Year's Eve, the whole town on the quay, and Lumen & Daughters want a clock face over the water at midnight. They have sent the picture. Only the picture: no pad order, no slots, no list of who goes where.\n\nThe crew, who started celebrating early, have left the twelve drones in a heap in the staging area (x = 2 to 13, y = 0 to 2), and it is a different heap in every test. The radios reach three cells, so no drone can see the whole heap. Twelve drones, twelve pixels. Sort it out among yourselves.",

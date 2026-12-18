@@ -1,7 +1,7 @@
 {
   "id": "centre-stage",
   "act": 1,
-  "order": 8,
+  "order": 9,
   "title": "Centre stage",
   "client": "Summit Outfitters",
   "briefing": "Summit Outfitters, outdoor clothing, are opening a store, and they want their logo laid out flat over the car park, seen from above: a mountain, one peak, dead centre in front of the pad and pointing away from it, lit from pine at the foot up through bare rock to snow. Their budget covers \"between seven and thirteen drones, depending on the van\". So the drone count changes from test to test, and nobody tells the drones what it is. The crew sets them down side by side on the pad, in whatever order they come out of the van.\n\nThe budget also covers radios that carry one small number per tick. One number. Not two: a drone may broadcast one key per tick, and its value must fit in 3 bytes, a whole number up to 999. The radios reach two cells. Snow is extra: a small van gets a small mountain.",

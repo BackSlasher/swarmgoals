@@ -30,7 +30,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -41,8 +41,8 @@ describe("level registry", () => {
   });
 
   it("launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
-    // Dibs is the exception: the wind left the drones over the water, and row 0 is where they land.
-    for (const l of LEVELS.filter((x) => x.id !== "dibs")) {
+    // Right of way and Dibs are the exceptions: the wind left the drones over the water, and row 0 is where they land.
+    for (const l of LEVELS.filter((x) => x.id !== "right-of-way" && x.id !== "dibs")) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;
         const lo = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y);
@@ -123,7 +123,7 @@ describe("level registry", () => {
   });
 
   it("planIndex \"id\" marks the levels where plan()[id()] is each drone's own row", () => {
-    expect(LEVELS.filter((l) => l.planIndex === "id").map((l) => l.id)).toEqual(["first-light", "crossing-paths"]);
+    expect(LEVELS.filter((l) => l.planIndex === "id").map((l) => l.id)).toEqual(["first-light", "crossing-paths", "dibs"]);
   });
 
   it("validation names the file and the problem", () => {
@@ -203,7 +203,8 @@ describe("Act 1 on the JS runtime", () => {
       "on-the-beat": { codeSize: 164, ticks: 53, drones: 10, energy: 496 },
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
       "the-show-must-go-on": { codeSize: 241, ticks: 63, drones: 11, energy: 493 },
-      dibs: { codeSize: 224, ticks: 42, drones: 8, energy: 61 },
+      "right-of-way": { codeSize: 120, ticks: 23, drones: 8, energy: 61 },
+      dibs: { codeSize: 287, ticks: 46, drones: 8, energy: 94 },
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
     });
@@ -300,9 +301,9 @@ describe("Act 1 on the JS runtime", () => {
     expect(unlimited.tests[0]!.ticks).toBeGreaterThan(l.config.maxTicks);
   });
 
-  describe("Dibs", () => {
-    const l = levelById("dibs")!;
-    const decoy = (name: string) => read(`decoys/dibs/${name}.js`);
+  describe("Right of way", () => {
+    const l = levelById("right-of-way")!;
+    const decoy = (name: string) => read(`decoys/right-of-way/${name}.js`);
     const spawnOf = (t: TestCase) => placeSpawns(normalizeLevel(applyTestCase(l.config, t).level), Xoshiro128ss.fromSeed(applyTestCase(l.config, t).seed));
 
     it("scatters the drones over the west half, comm-connected, differently in every test, landing on all of row 0", () => {
@@ -322,18 +323,26 @@ describe("Act 1 on the JS runtime", () => {
       expect(stacked.length).toBeGreaterThanOrEqual(4);
     });
 
-    it("the reference beats curfew by at least 25% on every test", () => {
+    it("the reference (down has right of way, no radio) beats curfew by at least 25% on every test", () => {
       const r = verify(l, solutionFor(l));
+      expect(r.tests.map((t) => t.ticks)).toEqual(ROW_TICKS);
       for (const t of r.tests) expect(t.ticks * 1.25, t.name).toBeLessThanOrEqual(l.config.maxTicks);
+      expect(solutionFor(l)).not.toMatch(/broadcast/);
     });
 
-    it("moving without a claim crashes on at least four tests, Test 1 among them", () => {
-      for (const name of ["crash-down-or-sidestep", "crash-claim-and-go"]) {
-        const r = verify(l, decoy(name));
-        expect(r.tests.filter((t) => t.outcome?.kind === "crash").length, name).toBeGreaterThanOrEqual(4);
-        expect(r.tests[0]!.outcome?.kind, name).toBe("crash");
+    it("the starter (sidestep into any free cell) crashes on at least four tests, Test 1 among them", () => {
+      for (const src of [l.starterCode, decoy("crash-down-or-sidestep")]) {
+        const r = verify(l, src);
+        expect(r.tests.filter((t) => t.outcome?.kind === "crash").length).toBeGreaterThanOrEqual(4);
+        expect(r.tests[0]!.outcome?.kind).toBe("crash");
       }
-      expect(verify(l, l.starterCode).tests[0]!.outcome?.kind).toBe("crash");
+    });
+
+    it("Dibs's reservation (claim on odd ticks, move on even ones) passes too, more slowly", () => {
+      const r = verify(l, TWO_PHASE);
+      expect(r.passed).toBe(true);
+      expect(r.tests.map((t) => t.ticks)).toEqual(TWO_PHASE_TICKS);
+      expect(r.scores!.ticks).toBeGreaterThan(verify(l, solutionFor(l)).scores!.ticks);
     });
 
     it("taking turns by id fails at every gap: short gaps crash, long ones miss curfew", () => {
@@ -348,6 +357,85 @@ describe("Act 1 on the JS runtime", () => {
       const slow = verify(relaxed, turns);
       expect(slow.passed).toBe(true);
       expect(slow.scores!.ticks).toBeGreaterThan(2 * l.config.maxTicks);
+    });
+  });
+
+  describe("Dibs", () => {
+    const l = levelById("dibs")!;
+    const decoy = (name: string) => read(`decoys/dibs/${name}.js`);
+    const spawnOf = (t: TestCase) => placeSpawns(normalizeLevel(applyTestCase(l.config, t).level), Xoshiro128ss.fromSeed(applyTestCase(l.config, t).seed));
+    const relaxed = { ...l, config: { ...l.config, maxTicks: 1000 } };
+
+    it("every drone has its own berth on row 0, plan()[id()], shown by its mascot; scattered over the west half as in Right of way", () => {
+      expect(l.config.spawn).toEqual(levelById("right-of-way")!.config.spawn);
+      expect(l.tests.length).toBe(6);
+      const layouts = l.tests.map((t) => {
+        const run = applyTestCase(l.config, t).level;
+        const plan = run.plan as unknown as { x: number; y: number }[];
+        expect(plan.length, t.name).toBe(run.droneCount);
+        expect(plan.every((b) => b.y === 0 && b.x >= 0 && b.x < run.width), t.name).toBe(true);
+        expect(new Set(plan.map((b) => b.x)).size, `${t.name}: one berth each`).toBe(plan.length);
+        expect(run.goal, t.name).toEqual({ predicate: { type: "picture", cells: plan.map((b, i) => ({ ...b, drone: i })) }, holdTicks: 5 });
+        const cells = spawnOf(t);
+        for (const c of cells) expect(c.x < run.width / 2 && c.y >= 2, `${t.name} (${c.x}, ${c.y})`).toBe(true);
+        // Both lanes are used in every test: some drones go west, some east.
+        expect(cells.some((c, i) => plan[i]!.x < c.x), `${t.name}: someone goes west`).toBe(true);
+        expect(cells.some((c, i) => plan[i]!.x > c.x), `${t.name}: someone goes east`).toBe(true);
+        return JSON.stringify([cells, plan]);
+      });
+      expect(new Set(layouts).size).toBe(l.tests.length);
+      // The level's own config is Test 1's.
+      expect(l.config.plan).toEqual(l.tests[0]!.plan);
+      expect(l.config.goal).toEqual(l.tests[0]!.goal);
+    });
+
+    it("the reference (two-phase reservation) beats curfew by at least 25% on every test", () => {
+      const r = verify(l, solutionFor(l));
+      expect(r.tests.map((t) => t.ticks)).toEqual(DIBS_TICKS);
+      for (const t of r.tests) expect(t.ticks * 1.25, t.name).toBeLessThanOrEqual(l.config.maxTicks);
+    });
+
+    it("Right of way's rule crashes on every test; on the lane route it jams instead; its code as is lands on the wrong berths", () => {
+      const row = verify(l, decoy("crash-right-of-way"));
+      for (const t of row.tests) expect(t.outcome?.kind, t.name).toBe("crash");
+      const lanes = verify(relaxed, decoy("right-of-way-in-lanes"));
+      expect(lanes.tests.filter((t) => t.outcome?.kind === "timeout").length).toBeGreaterThanOrEqual(4);
+      const pasted = verify(l, solution("right_of_way"));
+      expect(pasted.passed).toBe(false);
+    });
+
+    it("moving without a claim, or claiming and moving on the same tick, crashes on Test 1", () => {
+      for (const src of [l.starterCode, decoy("crash-just-go"), decoy("crash-claim-and-go")]) {
+        expect(verify(l, src).tests[0]!.outcome?.kind).toBe("crash");
+      }
+    });
+
+    it("no radio, yielding to any lower id near the cell: the swarm locks up on every test, even with no curfew", () => {
+      for (const name of ["yield-to-lower-neighbour", "yield-to-lower-neighbour-diagonal", "yield-to-lower-within-two"]) {
+        const r = verify(relaxed, decoy(name));
+        expect(r.tests.every((t) => t.outcome?.kind !== "crash"), name).toBe(true); // safe...
+        expect(r.tests.filter((t) => !t.passed).length, name).toBeGreaterThanOrEqual(name === "yield-to-lower-neighbour-diagonal" ? 4 : 6); // ...but stuck
+      }
+    });
+
+    it("taking turns by id fails at every gap: short gaps crash, long ones miss curfew", () => {
+      const turns = decoy("turns-by-id");
+      expect(turns).toContain("const GAP = 30;");
+      for (let gap = 1; gap <= 30; gap++) {
+        const r = verify(l, turns.replace("const GAP = 30;", `const GAP = ${gap};`));
+        expect(r.passed, `GAP = ${gap}`).toBe(false);
+      }
+      // The decoy's own gap: drone 7 doesn't even set off before curfew.
+      expect(verify(l, turns).tests.every((t) => t.outcome?.kind === "timeout")).toBe(true);
+    });
+
+    it("known ways past the lesson (measured, for the designer): lane traffic first, or predicting a neighbour from plan()[n.id]", () => {
+      // Neither uses the radio. Both pass, faster than the reference: see docs/levels-plan.md, 1-8 Dibs.
+      for (const [src, ticks] of [[LANES_FIRST, LANES_FIRST_TICKS], [PREDICT, PREDICT_TICKS]] as const) {
+        const r = verify(l, src);
+        expect(r.passed).toBe(true);
+        expect(r.tests.map((t) => t.ticks)).toEqual(ticks);
+      }
     });
   });
 
@@ -618,3 +706,86 @@ function step() {
   }
 }
 `;
+
+// Measured goal ticks per test (update deliberately when a level changes).
+const ROW_TICKS = [16, 20, 23, 21, 20, 21];
+const DIBS_TICKS = [46, 42, 38, 36, 40, 42];
+
+// Right of way, the other way: Dibs's two-phase reservation from before the split (2026-12-18).
+const TWO_PHASE = `let t = 0;
+let want = null;
+function step() {
+  t += 1;
+  const { x, y } = pos();
+  if (y === 0) return;
+  const nbs = neighbors();
+  const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
+  if (t % 2 === 1) {
+    want = null;
+    if (!taken(x, y - 1)) want = { x: x, y: y - 1 };
+    else if (y === 1 && !taken(x + 1, y)) want = { x: x + 1, y: y };
+    broadcast("want", want);
+  } else if (want !== null) {
+    for (const n of nbs) {
+      const w = n.data.want ?? null;
+      if (w !== null && w.x === want.x && w.y === want.y && n.id < id()) return;
+    }
+    move(want.x - x, want.y - y);
+  }
+}
+`;
+const TWO_PHASE_TICKS = [28, 36, 42, 38, 36, 38];
+
+// Dibs without the radio (1): lane traffic first. A drone going down waits while
+// anyone not yet home is beside the cell below; a drone in a lane never waits for
+// one above. Each cell has at most one entrant from the side, so this is safe.
+const LANES_FIRST = `const me = plan()[id()];
+function next(x, y) {
+  if (x === me.x) return { x: x, y: y - 1 };
+  const east = me.x > x;
+  const lane = east ? 1 : 2;
+  if (y > lane) return { x: x, y: y - 1 };
+  return { x: east ? x + 1 : x - 1, y: y };
+}
+function step() {
+  const { x, y } = pos();
+  if (x === me.x && y === me.y) return;
+  const nbs = neighbors();
+  const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
+  const c = next(x, y);
+  if (taken(c.x, c.y)) return;
+  if (c.x === x && c.y > 0 && (taken(c.x - 1, c.y) || taken(c.x + 1, c.y))) return;
+  move(c.x - x, c.y - y);
+}
+`;
+const LANES_FIRST_TICKS = [28, 22, 25, 25, 24, 23];
+
+// Dibs without the radio (2): plan() lists every berth, so a neighbour's next
+// cell can be worked out from plan()[n.id]; give way to a lower id that will want mine.
+const PREDICT = `function next(b, x, y) {
+  if (x === b.x) return { x: x, y: y - 1 };
+  const east = b.x > x;
+  const lane = east ? 1 : 2;
+  if (y > lane) return { x: x, y: y - 1 };
+  return { x: east ? x + 1 : x - 1, y: y };
+}
+function step() {
+  const me = plan()[id()];
+  const { x, y } = pos();
+  if (x === me.x && y === me.y) return;
+  const nbs = neighbors();
+  const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
+  const c = next(me, x, y);
+  if (taken(c.x, c.y)) return;
+  for (const n of nbs) {
+    const b = plan()[n.id];
+    const nx = x + n.dx;
+    const ny = y + n.dy;
+    if (n.id > id() || (nx === b.x && ny === b.y)) continue;
+    const d = next(b, nx, ny);
+    if (d.x === c.x && d.y === c.y) return;
+  }
+  move(c.x - x, c.y - y);
+}
+`;
+const PREDICT_TICKS = [25, 23, 21, 20, 22, 23];

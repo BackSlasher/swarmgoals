@@ -23,10 +23,10 @@ export function isGameApi(name: string): name is GameApi {
 export const API_ARRIVES: Readonly<Partial<Record<GameApi, string>>> = {
   neighbors: "1-4 Head count",
   broadcast: "1-5 Count off",
-  random: "1-7 Dibs",
+  random: "1-7 Right of way",
 };
 
-/** Why `name` (a game built-in) isn't there, in the game's words: "it arrives in 1-7 Dibs". */
+/** Why `name` (a game built-in) isn't there, in the game's words: "it arrives in 1-7 Right of way". */
 export function apiMissingReason(name: string): string {
   const at = API_ARRIVES[name as GameApi];
   return at ? `it arrives in ${at}` : "these drones don't have it";

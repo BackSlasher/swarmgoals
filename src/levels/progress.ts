@@ -6,6 +6,7 @@
 import { bestOf, type Scores } from "../engine/scoring";
 import { appStore, type JsonStore, MemoryStore } from "../storage";
 import { CodeStore } from "../ui/codeStore";
+import { NUDGES_KEY } from "../ui/levelpanel";
 import type { VerifyReport } from "../verify/verify";
 
 export const PROGRESS_KEY = "swarmgoals.progress.v1";
@@ -83,4 +84,44 @@ export class ProgressStore {
   clearCode(levelId: string): void {
     this.code.clearCode(levelId);
   }
+}
+
+export const MIGRATIONS_KEY = "swarmgoals.migrations.v1";
+
+/**
+ * Level ids that changed meaning. The Dibs split (2026-12-18): the level saved
+ * as "dibs" before it is today's Right of way (same map, same tests), and the
+ * new Dibs is a different puzzle. So what a player saved under "dibs" (solved
+ * flag and scores, code, breakpoints, revealed nudges) moves to
+ * "right-of-way", where it still fits, and the new Dibs starts fresh: no
+ * "solved" tick for a level they haven't played, and no revealed nudges that
+ * would spoil it. Each step runs once per browser.
+ */
+const RENAMES: readonly { step: string; from: string; to: string }[] = [{ step: "dibs-split-2026-12-18", from: "dibs", to: "right-of-way" }];
+
+export function migrateSavedLevels(store: JsonStore = appStore()): void {
+  const raw = store.get(MIGRATIONS_KEY);
+  const done = Array.isArray(raw) ? raw.filter((s): s is string => typeof s === "string") : [];
+  let changed = false;
+  for (const { step, from, to } of RENAMES) {
+    if (done.includes(step)) continue;
+    for (const key of [PROGRESS_KEY, NUDGES_KEY]) {
+      const map = store.get(key);
+      if (!map || typeof map !== "object" || Array.isArray(map)) continue;
+      const m = { ...(map as Record<string, unknown>) };
+      if (!(from in m)) continue;
+      if (!(to in m)) m[to] = m[from];
+      delete m[from];
+      store.set(key, m);
+    }
+    for (const kind of ["code", "breakpoints"]) {
+      const v = store.get(`swarmgoals:${kind}:${from}`);
+      if (v === null) continue;
+      if (store.get(`swarmgoals:${kind}:${to}`) === null) store.set(`swarmgoals:${kind}:${to}`, v);
+      store.remove(`swarmgoals:${kind}:${from}`);
+    }
+    done.push(step);
+    changed = true;
+  }
+  if (changed) store.set(MIGRATIONS_KEY, done);
 }

@@ -22,7 +22,7 @@ const loads = (src: string, api: readonly string[] | null = EARLY) => expect(() 
 describe("API gating", () => {
   it("a call to a gated API doesn't load, and says which level brings it", () => {
     const e = errorOf("function step() {\n  const r = random();\n}");
-    expect(e.message).toBe("`random()` isn't available yet: it arrives in 1-7 Dibs");
+    expect(e.message).toBe("`random()` isn't available yet: it arrives in 1-7 Right of way");
     expect([e.line, e.column]).toEqual([2, 13]);
     expect(errorOf("function step() { for (const n of neighbors()) log(n); }").message).toBe("`neighbors()` isn't available yet: it arrives in 1-4 Head count");
     expect(errorOf("function step() { broadcast('n', 1); }").message).toBe("`broadcast()` isn't available yet: it arrives in 1-5 Count off");
@@ -33,7 +33,7 @@ describe("API gating", () => {
   });
 
   it("any mention is an error: a reference, typeof, assignment, shorthand, spread call, nested function", () => {
-    const want = "`random()` isn't available yet: it arrives in 1-7 Dibs";
+    const want = "`random()` isn't available yet: it arrives in 1-7 Right of way";
     for (const src of [
       "const f = random;\nfunction step() {}",
       "function step() { if (typeof random === 'function') log(1); }",
@@ -49,14 +49,14 @@ describe("API gating", () => {
 
   it("a gated name stays reserved: declaring it is an error that says why", () => {
     expect(errorOf("function random() { return 4; }\nfunction step() {}").message).toBe(
-      "`random` is the name of a drone built-in (it arrives in 1-7 Dibs); pick another name, like `r` or `roll`",
+      "`random` is the name of a drone built-in (it arrives in 1-7 Right of way); pick another name, like `r` or `roll`",
     );
     expect(errorOf("function step() { const neighbors = []; }").message).toMatch(/^`neighbors` is the name of a drone built-in \(it arrives in 1-4 Head count\); pick another name/);
     expect(errorOf("function f(broadcast) {}\nfunction step() {}").message).toMatch(/^`broadcast` is the name of a drone built-in/);
   });
 
   it("Math.random points at random() only where the level has it", () => {
-    expect(errorOf("function step() { Math.random(); }").message).toBe("`Math.random()` is not available, and neither is `random()` here: it arrives in 1-7 Dibs");
+    expect(errorOf("function step() { Math.random(); }").message).toBe("`Math.random()` is not available, and neither is `random()` here: it arrives in 1-7 Right of way");
     expect(errorOf("function step() { Math.random(); }", null).message).toMatch(/use `random\(\)`/);
   });
 

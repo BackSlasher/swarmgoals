@@ -121,7 +121,7 @@ describe("launch pad", () => {
     expect(padFromSpawn(undefined)).toEqual([]);
   });
 
-  it("a scattered start that lands on one row (Dibs' pier) draws that row as the pad", () => {
+  it("a scattered start that lands on one row (Right of way's pier) draws that row as the pad", () => {
     const scattered = { mode: "random_in_zone" as const, zones: [{ x: 0, y: 2, w: 8, h: 7 }] };
     const pier = { predicate: { type: "inZone" as const, zone: { x: 0, y: 0, w: 3, h: 1 } }, holdTicks: 5 };
     expect(padFor(scattered, pier)).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }]);
@@ -129,6 +129,16 @@ describe("launch pad", () => {
     expect(padFor({ mode: "fixed", cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }] }, pier)).toHaveLength(2);
     expect(padFor(scattered, { ...pier, predicate: { ...pier.predicate, zone: { x: 0, y: 0, w: 3, h: 2 } } })).toEqual([]);
     expect(padFor(scattered, undefined)).toEqual([]);
+  });
+
+  it("a scattered start with a berth each on one row (Dibs) draws the rest of that row as the pier", () => {
+    const scattered = { mode: "random_in_zone" as const, zones: [{ x: 0, y: 2, w: 8, h: 7 }] };
+    const berths = { predicate: { type: "picture" as const, cells: [{ x: 1, y: 0, drone: 0 }, { x: 3, y: 0, drone: 1 }] }, holdTicks: 5 };
+    expect(padFor(scattered, berths, 5)).toEqual([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }]);
+    expect(padFor(scattered, berths)).toEqual([]); // no width, no pier
+    const twoRows = { ...berths, predicate: { ...berths.predicate, cells: [...berths.predicate.cells, { x: 2, y: 1, drone: 2 }] } };
+    expect(padFor(scattered, twoRows, 5)).toEqual([]);
+    expect(padFor({ mode: "fixed", cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }] }, berths, 5)).toHaveLength(2); // a launch pad wins
   });
 });
 

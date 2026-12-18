@@ -1,29 +1,36 @@
 // Dibs: reference solution.
-// Two-phase reservation on a shared clock. Every drone starts on the same
-// tick, so t is the same everywhere. On odd ticks each drone picks the cell
-// it wants (straight down if that cell is free, else one step east along
-// row 1) and says so. On even ticks it moves there, unless a neighbour with
-// a lower id said it wanted the same cell; then it waits and asks again.
-// Nobody moves on odd ticks, so the cells seen when choosing are still the
-// cells there when moving. Only row 1 cells are ever wanted twice: by the
-// drone above and by the drone on the left, and the lower id wins.
+// Each drone has its own berth, plan()[id()], and flies a fixed route to it:
+// down its column to its lane (row 1 going east, row 2 going west), along
+// the lane to the berth's column, then down. A neighbour's berth is its own
+// business, so I can't tell from where it is which cell it wants next; it
+// has to say. Two-phase reservation on a shared clock: on odd ticks each
+// drone claims the next cell of its route, if it is free, and broadcasts the
+// claim. On even ticks it moves there, unless a neighbour with a lower id
+// claimed the same cell; then it waits and claims again. Nobody moves on odd
+// ticks, so a cell seen free when claiming is still free when moving, and
+// the lower id always wins, so each cell gets one drone.
 
+const me = plan()[id()]; // my berth
 let t = 0;
 let want = null; // the cell I claimed this round: {x, y}, or null
+
+function next(x, y) {
+  if (x === me.x) return { x: x, y: y - 1 };
+  const east = me.x > x;
+  const lane = east ? 1 : 2;
+  if (y > lane) return { x: x, y: y - 1 };
+  return { x: east ? x + 1 : x - 1, y: y };
+}
 
 function step() {
   t += 1;
   const { x, y } = pos();
-  if (y === 0) return; // landed on the pier
+  if (x === me.x && y === me.y) return; // home
   const nbs = neighbors();
   const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
   if (t % 2 === 1) {
-    want = null;
-    if (!taken(x, y - 1)) {
-      want = { x: x, y: y - 1 };
-    } else if (y === 1 && !taken(x + 1, y)) {
-      want = { x: x + 1, y: y };
-    }
+    const c = next(x, y);
+    want = taken(c.x, c.y) ? null : c;
     broadcast("want", want);
   } else if (want !== null) {
     for (const n of nbs) {

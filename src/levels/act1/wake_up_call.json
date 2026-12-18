@@ -1,7 +1,7 @@
 {
   "id": "wake-up-call",
   "act": 1,
-  "order": 9,
+  "order": 10,
   "title": "Wake-up call",
   "client": "Tidewater Arts Festival",
   "briefing": "The Tidewater Arts Festival liked the beat, and they want us back for the last morning of the festival: a sunrise over the bay. Dawn on the horizon, the sun coming up, then full morning, each held for a beat before the next. As on every job now, the pad order changes between tests.\n\nThis time the drones spent the night in a damp van, and they don't all wake up together. Some boot at once, some take a while, and in one test a drone sits on the pad for 90 ticks before it boots. A drone that hasn't booted yet sits dark on the pad: its neighbours can see it, but it says nothing. Each drone's tick count starts when it boots, so counting ticks no longer keeps the swarm together. The festival's licence ends at tick 240.",

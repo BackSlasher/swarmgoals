@@ -126,19 +126,29 @@ describe("hint stages", () => {
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 
-  it("1-7 Dibs: the starter crashes; the last nudge's code, pasted over the starter's moves, solves it", () => {
+  it("1-7 Right of way: the starter crashes; the last nudge's line, in place of the starter's sidestep, solves it", () => {
+    const l = levelById("right-of-way")!;
+    expect(run("right-of-way", (s) => s).tests[0]!.outcome?.kind).toBe("crash");
+    const last = l.nudges!.at(-1)!;
+    const code = last.slice(last.lastIndexOf("`", last.length - 2) + 1, -1);
+    expect(code).toBe("} else if (y === 1 && !taken(x + 1, y) && !taken(x + 1, y + 1)) {");
+    const SIDESTEP = "  } else if (y === 1 && !taken(x + 1, y)) { // TODO: ...and nobody is directly above (x + 1, y)\n";
+    const r = run("right-of-way", (s) => patch(s, SIDESTEP, `  ${code}\n`));
+    expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+  });
+
+  it("1-8 Dibs: the starter crashes; the last nudge's code, pasted over the starter's move, solves it", () => {
     const l = levelById("dibs")!;
     expect(run("dibs", (s) => s).tests[0]!.outcome?.kind).toBe("crash");
     const last = l.nudges!.at(-1)!;
     const code = last.slice(last.lastIndexOf("`", last.length - 2) + 1, -1);
     expect(code).toMatch(/^if \(t % 2 === 1\)/);
-    const MOVES = `  if (!taken(x, y - 1)) {
-    move(0, -1); // straight down
-  } else if (y === 1 && !taken(x + 1, y)) {
-    move(1, 0); // the pier below is taken: sidestep east along row 1
+    const MOVE = `  const c = next(x, y);
+  if (!taken(c.x, c.y)) {
+    move(c.x - x, c.y - y);
   }
 `;
-    const r = run("dibs", (s) => patch(s, MOVES, `  ${code}\n`));
+    const r = run("dibs", (s) => patch(s, MOVE, `  ${code}\n`));
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 
@@ -185,7 +195,7 @@ describe("hint stages", () => {
     target = plan()[rank];
 `;
   const STARTER_GOSSIP = '  // TODO: copy in what each neighbour\'s roster knows, then say yours:\n  // broadcast("roster", roster)\n';
-  it("1-11 Encore: gossip and match, then everyone leaves at once and crashes; taking turns solves it", () => {
+  it("1-12 Encore: gossip and match, then everyone leaves at once and crashes; taking turns solves it", () => {
     const l = levelById("encore")!;
     expect(firstFailure(run("encore", (s) => s))).toBe("crash");
     // the snippets below are the nudges' own code

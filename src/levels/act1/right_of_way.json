@@ -1,0 +1,48 @@
+{
+  "id": "right-of-way",
+  "act": 1,
+  "order": 7,
+  "title": "Right of way",
+  "client": "Office of the Harbour Master",
+  "briefing": "There is no show tonight. There was one this afternoon, then there was wind, and now eight of our drones are hovering over the west end of the harbour, wherever the gust left them. The Harbour Master wants them down on the pier by curfew. Every drone needs a cell of its own: two on one cell is a crash.\n\nFrom this job on, starting positions are not ours to choose: each test scatters the drones differently. The pier is the near edge, row 0, sixteen cells for eight drones. Curfew is tick 60.",
+  "goal": "Every drone is on the pier (row 0) by tick 60, and stays there for 5 ticks. Any cell of the pier will do. Any collision ends the run.",
+  "nudges": [
+    "The approach: a rule of the road that every drone follows. The starter's rule is: fly down your column; on row 1, if the pier cell below is taken, sidestep east. Only one thing goes wrong: a cell on row 1 that two drones want at once, the drone directly above it (coming down) and the drone on its left (sidestepping east). Both see it empty, both move, and they crash. The fix: down goes first. Only sidestep into a cell that nobody is directly above. Every drone runs the same code and can see its neighbours, so nobody's move is a surprise, and no radio is needed. Run the starter first: in Test 1 two drones meet on row 1. Taking turns by id, as in Crossing paths, is safe too, but eight turns don't fit before curfew.",
+    "The cell you would sidestep into is `(x + 1, y)`, and the cell directly above it is `(x + 1, y + 1)`. If `taken(x + 1, y + 1)`, the drone there may be coming down this tick: stay put, and look again next tick. Add that check to the starter's sidestep, next to `!taken(x + 1, y)`.",
+    "Change the starter's sidestep line to: `} else if (y === 1 && !taken(x + 1, y) && !taken(x + 1, y + 1)) {`"
+  ],
+  "hints": [
+    "plan() is just the field's size: {width, height}. The pier is all of row 0.",
+    "neighbors() lists the drones within 3 cells: {id, dx, dy, dist, data}. A neighbour is on cell (x + n.dx, y + n.dy), where {x, y} is your pos().",
+    "Following a drone into the cell it leaves on the same tick is fine. Two drones moving into one cell, or a drone moving into a cell whose drone stays put, is a crash.",
+    "random() gives a number from 0 up to 1, different on every drone (the same every time you run a test). Two drones can toss the same coin."
+  ],
+  "starter": "right_of_way.js",
+  "tests": [
+    {"name": "Test 1", "label": "scattered", "seed": 4},
+    {"name": "Test 2", "label": "two stacks", "seed": 174},
+    {"name": "Test 3", "label": "a tall stack", "seed": 111},
+    {"name": "Test 4", "label": "against the west wall", "seed": 12},
+    {"name": "Test 5", "label": "two towers", "seed": 332},
+    {"name": "Test 6", "label": "down the middle", "seed": 296}
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, scatters and numbers await designer review. Was Dibs until the split of 2026-12-18."},
+  "config": {
+    "name": "Right of way",
+    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
+    "width": 16,
+    "height": 10,
+    "droneCount": 8,
+    "spawn": {"mode": "random_in_zone", "zones": [{"x": 0, "y": 2, "w": 8, "h": 7}], "connected": true},
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 60,
+    "goal": {
+      "predicate": {"type": "inZone", "zone": {"x": 0, "y": 0, "w": 16, "h": 1}},
+      "holdTicks": 5
+    },
+    "plan": {"width": 16, "height": 10}
+  }
+}

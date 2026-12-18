@@ -28,7 +28,7 @@ describe("level API gating (LevelConfig.api)", () => {
   });
 
   it("says which Act 1 level brings an API, or that the drones don't have it", () => {
-    expect(apiMissingMessage("random")).toBe("`random()` isn't available yet: it arrives in 1-7 Dibs");
+    expect(apiMissingMessage("random")).toBe("`random()` isn't available yet: it arrives in 1-7 Right of way");
     expect(apiMissingMessage("neighbors")).toBe("`neighbors()` isn't available yet: it arrives in 1-4 Head count");
     expect(apiMissingMessage("broadcast")).toBe("`broadcast()` isn't available yet: it arrives in 1-5 Count off");
     expect(apiMissingMessage("light")).toBe("`light()` isn't available here: these drones don't have it");
@@ -41,7 +41,7 @@ describe("level API gating (LevelConfig.api)", () => {
     const w = new World({ level, seed: 1, runtime: createJsRuntime(), source: src });
     const errs = w.loadErrors();
     expect(errs.length).toBeGreaterThan(0);
-    expect(errs[0]!.message).toContain("`random()` isn't available yet: it arrives in 1-7 Dibs");
+    expect(errs[0]!.message).toContain("`random()` isn't available yet: it arrives in 1-7 Right of way");
     w.dispose();
     // the same source in a level with random() loads (one runtime: the compiled-program cache is per api)
     const rt = createJsRuntime();

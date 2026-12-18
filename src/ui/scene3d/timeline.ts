@@ -89,14 +89,23 @@ export function padFromSpawn(spawn: SpawnConfig | undefined): Pos[] {
 
 /**
  * The pad to draw for a level: its launch pad, or, when the drones start
- * scattered (no pad) and the goal is to land on one row (Dibs' pier, an
- * inZone goal one cell high), that row.
+ * scattered (no pad) and land on one row, that row: the pier. An inZone goal
+ * one cell high (Right of way) is the pier itself. A picture goal all on one
+ * row (Dibs: each drone's own berth) makes the whole row of the field, `width`
+ * cells, the pier, less the berths, which are drawn as goal tiles.
  */
-export function padFor(spawn: SpawnConfig | undefined, goal: GoalConfig | undefined): Pos[] {
+export function padFor(spawn: SpawnConfig | undefined, goal: GoalConfig | undefined, width = 0): Pos[] {
   const pad = padFromSpawn(spawn);
   const p = goal?.predicate;
-  if (pad.length > 0 || p?.type !== "inZone" || p.zone.h !== 1) return pad;
-  return Array.from({ length: p.zone.w }, (_, i) => ({ x: p.zone.x + i, y: p.zone.y }));
+  if (pad.length > 0 || !p) return pad;
+  if (p.type === "inZone" && p.zone.h === 1) return Array.from({ length: p.zone.w }, (_, i) => ({ x: p.zone.x + i, y: p.zone.y }));
+  if (p.type === "picture" && width > 0 && p.cells.length > 0) {
+    const y = p.cells[0]!.y;
+    if (p.cells.some((c) => c.y !== y)) return pad;
+    const berths = new Set(p.cells.map((c) => c.x));
+    return Array.from({ length: width }, (_, x) => ({ x, y })).filter((c) => !berths.has(c.x));
+  }
+  return pad;
 }
 
 /** One row of cells from the leftmost to the rightmost of `drones`, if they all share a row and are not scattered; else none. */
