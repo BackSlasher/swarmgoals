@@ -5,7 +5,7 @@ import { UI_PREFS_KEY, UiPrefsStore } from "./uiPrefs";
 describe("UI prefs", () => {
   it("defaults when nothing is stored", () => {
     const p = new UiPrefsStore(new MemoryStore()).get();
-    expect(p).toEqual({ sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [] });
+    expect(p).toEqual({ sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false });
   });
 
   it("reads prefs saved by the accordion layout: widths and routes kept, old panel keys harmless", () => {
@@ -28,5 +28,14 @@ describe("UI prefs", () => {
     store.set(UI_PREFS_KEY, { sideWidth: "wide", dockHeight: Infinity, collapsed: 3, storyFolded: ["a", 2, null, "b"] });
     const p = new UiPrefsStore(store).get();
     expect(p).toMatchObject({ sideWidth: null, dockHeight: null, collapsed: {}, storyFolded: ["a", "b"] });
+  });
+
+  it("remembers 'Open the full game anyway'; anything but true is no", () => {
+    const store = new MemoryStore();
+    const prefs = new UiPrefsStore(store);
+    store.set(UI_PREFS_KEY, { fullGame: "yes" });
+    expect(prefs.get().fullGame).toBe(false);
+    prefs.update({ fullGame: true });
+    expect(prefs.get().fullGame).toBe(true);
   });
 });

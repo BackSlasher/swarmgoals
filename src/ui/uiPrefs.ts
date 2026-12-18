@@ -1,5 +1,5 @@
 // Layout preferences (column width, dock height and collapsed state, last place
-// in each mode), stored through the JsonStore interface.
+// in each mode, the full game instead of demo mode on a small screen), stored through the JsonStore interface.
 //
 // Older versions saved one collapsed flag per accordion panel
 // (collapsed.list / level / inspector). Those keys are still read and kept, but
@@ -24,9 +24,11 @@ export interface UiPrefs {
   view: "3d" | "2d";
   /** Levels the player has run at least once: their Brief folds the story ("The job"). */
   storyFolded: string[];
+  /** "Open the full game anyway": skip demo mode on a small screen (src/demo/detect.ts). */
+  fullGame: boolean;
 }
 
-const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [] };
+const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false };
 
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -44,6 +46,7 @@ export class UiPrefsStore {
       lastSandbox: typeof raw.lastSandbox === "string" ? raw.lastSandbox : null,
       view: raw.view === "2d" ? "2d" : "3d",
       storyFolded: Array.isArray(raw.storyFolded) ? raw.storyFolded.filter((x): x is string => typeof x === "string") : [],
+      fullGame: raw.fullGame === true,
     };
   }
 

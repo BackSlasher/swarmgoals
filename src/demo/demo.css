@@ -1,0 +1,46 @@
+/* Demo mode (src/demo/demo.ts): the field full screen with the title, pitch,
+   scene caption and the way into the full game laid over it. Colours and
+   fonts come from the theme's custom properties, like the rest of the UI.
+   (The rule hiding the game's own layout is in app.css: it must apply before
+   this chunk loads.) */
+
+.demo { position: fixed; inset: 0; overflow: hidden; background: var(--well); color: var(--text); font: 400 14px/1.4 var(--font-ui); }
+.demo-stage, .demo-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* the fade between scenes */
+.demo-veil { position: absolute; inset: 0; background: var(--well); opacity: 0; pointer-events: none; transition: opacity 0.45s ease; z-index: 1; }
+.demo-veil.on { opacity: 1; }
+
+.demo-head, .demo-foot { position: absolute; left: 0; right: 0; z-index: 2; padding: 0 max(18px, env(safe-area-inset-left)) 0 max(18px, env(safe-area-inset-right)); pointer-events: none; text-align: center; }
+.demo-head { top: 0; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: 28px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--well) 78%, transparent), color-mix(in srgb, var(--well) 40%, transparent) 65%, transparent); }
+.demo-foot { bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); padding-top: 34px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--well) 88%, transparent), color-mix(in srgb, var(--well) 55%, transparent) 60%, transparent); }
+
+.demo-title { margin: 0; font: 700 clamp(34px, 10vw, 52px)/1 var(--font-display); letter-spacing: 0.4px; color: color-mix(in srgb, var(--text) 70%, white); text-shadow: var(--glow-text); }
+.demo-pitch { margin: 8px auto 0; max-width: 30em; text-wrap: balance; font-size: 15px; color: color-mix(in srgb, var(--text) 88%, var(--muted)); text-shadow: 0 1px 6px var(--well); }
+
+.demo-caption { text-wrap: balance; display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 30em; text-shadow: 0 1px 6px var(--well); }
+.demo-scene-title { font: 600 22px/1.15 var(--font-display); color: var(--accent3); }
+.demo-scene-line { font-size: 14px; color: color-mix(in srgb, var(--text) 85%, var(--muted)); }
+
+.demo-dots { display: flex; gap: 7px; }
+.demo-dots i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text) 28%, transparent); transition: background-color 0.3s, transform 0.3s; }
+.demo-dots i.on { background: var(--accent2); transform: scale(1.25); box-shadow: 0 0 8px var(--accent2); }
+
+.demo-escape { pointer-events: auto; display: inline-block; padding: 7px 16px; border-radius: 99px; font-size: 13px; font-weight: 500; color: var(--text);
+  background: var(--glass); border: 1.5px solid var(--line); }
+.demo-escape:hover, .demo-escape:active { background: var(--glass-hi); text-decoration: none; }
+
+/* phones on their side: a compact title top left, the caption bottom left, the link bottom right */
+@media (orientation: landscape) and (max-height: 520px) {
+  .demo-head { text-align: left; padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 18px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .demo-title { font-size: 28px; }
+  .demo-pitch { margin: 0; max-width: none; font-size: 13px; }
+  .demo-foot { flex-direction: row; align-items: flex-end; justify-content: space-between; text-align: left; padding-top: 22px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .demo-caption { align-items: flex-start; }
+  .demo-scene-title { font-size: 18px; }
+  .demo-scene-line { font-size: 13px; }
+  .demo-dots { order: 1; margin-bottom: 9px; }
+  .demo-escape { order: 2; }
+}

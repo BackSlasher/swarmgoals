@@ -36,6 +36,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Demo mode (small screens, src/demo/): src/entry.ts sets html.demo-mode before
+   anything loads; the game's own layout stays hidden under the demo. */
+html.demo-mode body { display: block; }
+html.demo-mode body > :not(#demo) { display: none !important; }
+
 /* ---------------------------------------------------------- controls (generic) */
 button, select, input {
   font: inherit; color: inherit;

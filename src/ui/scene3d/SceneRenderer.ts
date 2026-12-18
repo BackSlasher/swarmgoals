@@ -338,6 +338,25 @@ export class SceneRenderer implements Renderer {
     return Math.abs(cam.zoom - 1) > 1e-6 || (!!t && t.length() > 1e-6) || off > 1e-6 * D;
   }
 
+  /**
+   * Turn the camera about the vertical axis through the field's centre, `yaw`
+   * radians from the home angle, and zoom it by `zoom` (demo mode's slow sway;
+   * the frustum stays the home fit, so a little zoom-out keeps the corners in).
+   * Not for use with the player's controls.
+   */
+  setYaw(yaw: number, zoom = 1): void {
+    const b = this.home.back;
+    const D = this.camDist;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const cam = this.camera;
+    cam.position.set((b[0] * c + b[2] * s) * D, b[1] * D, (b[2] * c - b[0] * s) * D);
+    cam.zoom = zoom;
+    cam.lookAt(0, 0, 0);
+    cam.updateProjectionMatrix();
+    this.viewMoved();
+  }
+
   private placeHomeCamera(): void {
     const s = this.tl.cur;
     const span = s ? Math.max(s.width, s.height) : 16;
