@@ -1,13 +1,9 @@
 // Count off
-// This is Head count's code. With radios that reach two cells, nobody can
-// see more than two drones on their left. Run it and look at the ranks.
-//
-// broadcast(key, value) is heard by your neighbours on the next tick:
-// they find it in n.data[key]. Say it again every tick you want it heard.
-// The plan has plan().length pixels, so you know how many drones there are.
-//
-// The plan: count off along the line, wait until everyone knows their
+// This is Head count's code. Run it and click a few drones: with radios
+// that reach two cells, several of them decide they are number 2.
+// The fix: count off along the line, wait until everyone knows their
 // number, then all leave together.
+// broadcast(key, value) is heard by your neighbours next tick, in n.data[key].
 
 let t = 0; // the tick number, the same on every drone: you'll need it so everyone leaves together
 let rank = null; // my place in line, counting from 0 (null: not known yet)

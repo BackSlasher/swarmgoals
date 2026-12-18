@@ -7,15 +7,13 @@
   "briefing": "The Harbourside Astronomical Society would like the Plough over the harbour for their anniversary, including Alcor, \"which most people miss\". Eight stars, eight drones. Alcor is the dim one; the Society will check.\n\nThe quay is wet, so the crew sets the drones down wherever there is a dry patch. The pad is fourteen cells wide, x = 1 to 14, and which eight cells are used changes from test to test, as does who stands where. The good news: these radios are excellent. Every drone can hear every other drone on the field.",
   "goal": "Every star of the Plough is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any star. Any collision ends the show.",
   "nudges": [
-    "The approach: count the drones to your left. If three drones stand to your left, you are fourth in line and fly to `plan()[3]`. Every test puts the drones on different cells, so `x0 - 3` no longer works.",
-    "`neighbors()` lists every drone on this job. For each one, `n.dx` is how far it is from you along x, and `n.dx < 0` means it is to your left. The starter's loop at the top of the script runs once, on the pad, before anyone moves, which is exactly when to count.",
+    "Count the drones to your left. If three drones stand to your left, you are number 3 and fly to `plan()[3]`; with nobody to your left, you are number 0. Every test puts the drones on different cells, so Out of the van's `x0 - 3` no longer works.",
+    "Loop over `neighbors()` and look at each drone's `n.dx`. The starter's loop is at the top of the script, so it runs once, on the pad, before anyone moves, which is exactly when to count.",
     "Inside the loop: `if (n.dx < 0) rank += 1;`. That's the whole fix."
   ],
   "hints": [
     "plan()[k] is the k-th star from the left, counting from 0: {x, y, r, g, b}.",
-    "neighbors() lists the drones your radio can hear: {id, dx, dy, dist, data}. dx and dy are where that drone is relative to you; dx < 0 means it is to your left.",
-    "Your place in line, counting from 0, is the number of drones to your left. Nobody on your left? You are number 0.",
-    "Work out your place on the pad, before anyone has moved."
+    "neighbors() lists the drones your radio can hear: {id, dx, dy, dist, data}. dx and dy are where that drone is relative to you; dx < 0 means it is to your left."
   ],
   "starter": "head_count.js",
   "tests": [

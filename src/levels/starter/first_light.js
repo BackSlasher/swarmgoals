@@ -1,9 +1,9 @@
 // First light
 // Every drone runs this same program. step() runs once per tick.
+// plan()[id()] is this drone's pixel; pos() is where it is now.
 //
-// plan()[id()] is this drone's pixel: {x, y, r, g, b}
-// pos() is where this drone is: {x, y}. y grows forward, away from the
-// launch pad (y = 0).
+// Run it: each drone flies forward to its pixel's row and stops there.
+// The fix: once on its row, a drone moves left or right until x is me.x.
 
 function step() {
   const me = plan()[id()];

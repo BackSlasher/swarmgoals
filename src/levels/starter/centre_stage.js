@@ -1,24 +1,8 @@
 // Centre stage
-// The mountain is a picture laid flat on the field, its peak pointing away
-// from the pad. Each drone flies straight forward from its pad cell, as many
-// cells as its place from the NEARER end of the line plus one. The two ends
-// fly 1 cell, the next ones in 2, and so on out to the peak. Then it shows
-// the colour for that distance: PALETTE[h] for a drone that flies h + 1.
-//
-// So every drone needs two numbers, both counting from 0:
-//   l, its place from the left end, and r, its place from the right end.
-// Its distance is Math.min(l, r) + 1. The drone count changes from test to
-// test, so r can't be worked out from l: count off from both ends at once.
-// The drone with nobody just to its right has r = 0; everyone else takes
-// one more than the r of the drone just to its right (n.dx === 1).
-//
-// This code does the left half: it counts off from the left, then waits for
-// an r that never comes. Run it and click a drone to see its l.
-//
-// The catch: these radios carry ONE key per tick, and its value must fit in
-// 3 bytes (a whole number up to 999). A second broadcast() is refused. So
-// pack both numbers into one: (l + 1) * 16 + (r + 1), with 0 for "not known
-// yet". Math.floor(v / 16) and v % 16 unpack it.
+// Run it: this counts off from the left (l), then waits for an r that
+// never comes. Click a drone to see its l.
+// The fix: count off from both ends at once, and since the radio carries
+// one number per tick, pack l and r into one: (l + 1) * 16 + (r + 1).
 
 const PALETTE = plan().palette; // PALETTE[h]: the colour for a drone that flies h + 1 cells forward (counting from 0 at the foot)
 

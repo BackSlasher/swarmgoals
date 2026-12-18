@@ -1,13 +1,8 @@
 // On the beat
-// plan().frames[k] lists the slots of frame k (frames count from 0), one per
-// pad column, left to right: {x, y, r, g, b}. A slot with r = g = b = 0 is dark.
-// The pad order changes between tests: id() is not where you start. But your
-// pad column is your column in every frame, so you only fly forward and back.
-//
-// The plan: every drone switches on at the same tick, so a tick count of your
-// own is a clock the whole swarm shares. Give each frame a fixed number of
-// ticks, enough for every drone to get there and hold it for plan().hold
-// ticks, and then everyone moves on together. After the last frame, just stay.
+// Run it: the drones fly to the first frame and stay there. Each drone
+// keeps its pad column in every frame, so it only flies forward and back.
+// The fix: a clock. Give each frame a fixed number of ticks, enough to fly
+// there and hold it for plan().hold ticks, then everyone moves on together.
 
 let frame = 0; // the frame being shown, counting from 0
 let t = 0; // a tick count: the same on every drone, because they all start on the same tick

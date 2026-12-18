@@ -4,17 +4,15 @@
   "order": 6,
   "title": "On the beat",
   "client": "Tidewater Arts Festival",
-  "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nAs on every job now, the pad order changes between tests. In Test 1 the drones stand in id order. In the others the ground crew loaded them however they came out of the van, so id() doesn't tell you where you start.\n\nThe festival's sound desk has no time code for us, so the drones will keep the beat themselves. They all switch on at the same moment, so if each one counts ticks, they all count the same beat.",
+  "briefing": "The Tidewater Arts Festival wants movement: a three-frame animation, a wave, a valley and a golden finale, each held for a beat before the next.\n\nAs on every job now, the pad order changes between tests. In Test 1 the drones stand in id order. In the others the ground crew loaded them however they came out of the van, so id() doesn't tell you where you start.\n\nThe festival's sound desk has no time code for us, so the drones will keep the beat themselves. They all switch on at the same moment.",
   "goal": "Show the three frames in order: wave, valley, finale. A frame counts once its lit pixels are filled with the right colours (drones in dark slots keep their LED off) and it has been held for at least 10 ticks; then the next frame can start. Once the finale has been held for 10 ticks the show is done, so after the last frame the drones just stay where they are.",
   "nudges": [
-    "Each drone takes the slot in its own pad column, so it only flies forward and back and never meets another drone. What's left is timing, and a clock does it: every drone starts on the same tick, so if each one counts ticks in `t`, they all agree on the time, as in Crossing paths. Give every frame the same number of ticks, enough for the farthest drone to get there and hold the picture for `plan().hold` (10) ticks, then everyone moves on together. After the finale, just stay.",
+    "Count ticks in `t`, as in Crossing paths, and give every frame the same number of ticks: enough for the longest flight between two frames, plus `plan().hold` (10) ticks of holding. Each drone stays in its own column, so nobody gets in anyone's way: timing is all that's left.",
     "No drone flies more than 7 cells between frames, so 20 ticks per frame is enough: up to 7 to get there, 10 to hold, and a little spare. At the top of `step()`, count the tick (`t += 1`). When `t > 20`, go to the next frame and start counting again from 0, but never past the last frame, `plan().frames.length - 1` (frames count from 0).",
     "In code, at the top of `step()`: `t += 1;` and then `if (t > 20 && frame < plan().frames.length - 1) { frame += 1; t = 0; }`. That is the whole show. For a faster one, work out each frame's real flight time, the farthest any drone has to fly to reach it, and give each frame that plus the hold instead of 20."
   ],
   "hints": [
-    "plan().frames[k] lists frame k's slots (frames count from 0), one per pad column, left to right: {x, y, r, g, b}. A slot with r = g = b = 0 is dark.",
-    "The pad order changes between tests, so pos() is more useful than id() here.",
-    "Every drone runs step() for the first time on tick 1, so a counter that each drone adds 1 to in step() reads the same on all of them."
+    "plan().frames[k] lists frame k's slots (frames count from 0), one per pad column, left to right: {x, y, r, g, b}. A slot with r = g = b = 0 is dark."
   ],
   "starter": "on_the_beat.js",
   "tests": [

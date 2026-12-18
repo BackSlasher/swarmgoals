@@ -1,9 +1,9 @@
 // Crossing paths
-// This is what worked for the sunrise: fly out, then slide across.
-// Run it once and watch what happens in the middle of the heart.
+// This is the sunrise's code: fly out, then slide across. Run it: drones
+// from the two ends of the pad meet in the middle of the heart.
+// The fix: launch the drones one at a time, GAP ticks apart.
 //
-// Code up here runs once per drone, when it loads.
-// step() runs every tick.
+// Code up here runs once per drone, when it loads. step() runs every tick.
 
 const me = plan()[id()]; // my pixel: {x, y}
 const GAP = 8;           // ticks between one drone's launch and the next

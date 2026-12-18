@@ -1,17 +1,9 @@
 // Encore
-// plan() is the clock face: twelve pixels {x, y, r, g, b}, in no useful
-// order. Twelve pixels, so twelve drones (ids 0 to 11, counting from 0).
-// The drones start in a heap in the staging area (x 2 to 13, y 0 to 2),
-// different in every test. Rows 3 and 4 are clear for travelling.
-// Radio range is 3: nobody can see the whole heap.
-//
-// This code is Head count's: count the drones on your left. In a heap,
-// different drones see different crowds. Run it and watch.
-//
-// The plan, in three phases:
-// 1. Gossip: until everyone has the same list of who started where.
-// 2. Match: everyone sorts that list the same way and takes their pixel.
-// 3. Fly in turn: one drone in the air at a time.
+// This is Head count's code. Run it: in a heap, different drones see
+// different crowds, pick clashing pixels and collide within a few ticks.
+// The fix, in three phases (the TODOs below): gossip until everyone has the
+// same list of who started where; all sort it the same way and take their
+// pixels; then fly in turn.
 
 const N = plan().length;
 const home = pos(); // where I started, read once before anyone moves
@@ -27,6 +19,7 @@ let turn = null; // my place in the launch order, counting from 0
 let target = null; // my pixel
 
 // Forward to row 3, along it to the pixel's column, forward into the pixel.
+// Rows 3 and 4 are clear for travelling.
 // Safe only if nobody else is in the way.
 function flyTo(p) {
   const { x, y } = pos();

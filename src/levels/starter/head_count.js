@@ -1,11 +1,8 @@
 // Head count
-// Out of the van's trick, plan()[x0 - 3], assumed the pad started at x = 3
-// with no gaps. Tonight the drones sit wherever the quay is dry.
-//
-// plan()[k] is the k-th star from the left, counting from 0.
-// neighbors() lists every drone your radio can hear. Each entry n has
-// n.id, n.dx and n.dy: where that drone is, relative to you.
-// n.dx < 0 means it is somewhere to your left.
+// Run it: rank stays 0, so every drone heads for the same star, plan()[0].
+// The fix: your place in line, counting from 0, is the number of drones
+// to your left. neighbors() lists the drones you can hear, and n.dx < 0
+// means that drone is somewhere to your left.
 
 // Up here runs once, on the pad, before anyone moves.
 let rank = 0; // my place in line: how many drones stand to my left

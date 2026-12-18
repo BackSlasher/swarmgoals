@@ -1,10 +1,8 @@
 // Out of the van
-// This is the code from the sunrise, and it is fine in Test 1, where the
-// drones stand in id order. Now try the other tests.
-//
-// Code up here runs once per drone, when it loads, while it is still on the pad.
-// plan()[k] is the pixel for the drone on pad cell k, counting from the left.
-// The pad is row 0, from x = 3 to x = 12: x = 3 is cell 0, x = 4 is cell 1, ...
+// This is the sunrise's code. It works in Test 1, where the drones stand in
+// id order. Run the other tests: the drones cross on the pad and crash.
+// The fix: take your pixel by where you stand, not by your id. The drone
+// on the leftmost pad cell takes plan()[0], the next one plan()[1], ...
 
 const me = plan()[id()]; // TODO: id() is a name, not a place on the pad
 
