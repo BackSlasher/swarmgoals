@@ -23,7 +23,12 @@
 .demo-pitch { margin: 8px auto 0; max-width: 30em; text-wrap: balance; font-size: 15px; color: color-mix(in srgb, var(--text) 88%, var(--muted)); text-shadow: 0 1px 6px var(--well); }
 
 .demo-caption { text-wrap: balance; display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 30em; text-shadow: 0 1px 6px var(--well); }
+.demo-scene-row { display: flex; align-items: center; gap: 10px; }
 .demo-scene-title { font: 600 22px/1.15 var(--font-display); color: var(--accent3); }
+/* scene switching: the field's touches belong to the camera, so these are the way to change scene */
+.demo-nav { pointer-events: auto; width: 36px; height: 36px; padding: 0 0 3px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  font: 600 24px/1 var(--font-display); color: var(--text); background: var(--glass); border: 1.5px solid var(--line); }
+.demo-nav:hover, .demo-nav:active { background: var(--glass-hi); }
 .demo-scene-line { font-size: 14px; color: color-mix(in srgb, var(--text) 85%, var(--muted)); }
 
 .demo-dots { display: flex; gap: 7px; }

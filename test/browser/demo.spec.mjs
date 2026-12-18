@@ -72,6 +72,17 @@ test.describe("demo mode on a phone", () => {
     await expect.poll(() => page.evaluate(() => window.swarmDemo.interacting)).toBe(false);
   });
 
+  test("the arrow buttons switch scene, both ways, by tap", async ({ page }) => {
+    await openDemo(page, "?demoCycle=600000");
+    const first = await sceneId(page);
+    await page.locator(".demo-next").tap();
+    await expect.poll(() => sceneId(page)).not.toBe(first);
+    await page.locator(".demo-prev").tap();
+    await expect.poll(() => sceneId(page)).toBe(first);
+    await page.locator(".demo-prev").tap(); // wraps to the last scene
+    await expect.poll(() => sceneId(page)).not.toBe(first);
+  });
+
   test("pauses while the tab is hidden", async ({ page }) => {
     await openDemo(page);
     await page.waitForFunction(() => window.swarmDemo.scene.tick > 1);

@@ -72,7 +72,7 @@ export function startDemo(): void {
       <p class="demo-pitch"></p>
     </header>
     <footer class="demo-foot">
-      <div class="demo-caption" aria-live="polite"><span class="demo-scene-title"></span><span class="demo-scene-line"></span></div>
+      <div class="demo-caption"><div class="demo-scene-row"><button class="demo-nav demo-prev" type="button" aria-label="Previous scene">‹</button><span class="demo-scene-title" aria-live="polite"></span><button class="demo-nav demo-next" type="button" aria-label="Next scene">›</button></div><span class="demo-scene-line" aria-live="polite"></span></div>
       <div class="demo-dots" aria-hidden="true"></div>
       <a class="demo-escape" href="?demo=0"></a>
     </footer>`;
@@ -265,6 +265,9 @@ export function startDemo(): void {
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("resize", onResize);
   window.addEventListener("orientationchange", onResize);
+  // Pinch and drag belong to the camera, so scenes are switched by buttons.
+  q<HTMLButtonElement>(".demo-prev").addEventListener("click", () => cycle.prev());
+  q<HTMLButtonElement>(".demo-next").addEventListener("click", () => cycle.next());
   escape.addEventListener("click", (e) => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a new tab: the link does it
     e.preventDefault();

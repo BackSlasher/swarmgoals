@@ -124,7 +124,7 @@ export const DEMO_SCENES: readonly DemoScene[] = [
   scene({
     id: "lightshow",
     title: "Light show",
-    caption: "117 drones, one shared clock: rainbow ripples, then a logo.",
+    caption: "No moves, no radio. Each drone knows its pixel and counts ticks.",
     source: lightshowJs,
     tps: 10,
     runTicks: 480,

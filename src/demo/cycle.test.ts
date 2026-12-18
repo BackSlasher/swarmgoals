@@ -15,6 +15,18 @@ describe("demo scene cycle", () => {
     return { c, shown };
   };
 
+  it("prev() wraps backwards and gives the scene a full period", () => {
+    const { c, shown } = make(3);
+    c.start();
+    c.prev();
+    c.prev();
+    expect(shown).toEqual([0, 2, 1]);
+    vi.advanceTimersByTime(59_999);
+    expect(shown).toEqual([0, 2, 1]);
+    vi.advanceTimersByTime(1);
+    expect(shown).toEqual([0, 2, 1, 2]);
+  });
+
   it("shows each scene for a period, in order, and loops forever", () => {
     const { c, shown } = make(3);
     c.start();

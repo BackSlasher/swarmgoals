@@ -54,8 +54,17 @@ export class SceneCycle {
 
   /** Go to the next scene now (the clock starts over for it). */
   next(): void {
+    this.step(1);
+  }
+
+  /** Go to the previous scene now (the clock starts over for it). */
+  prev(): void {
+    this.step(-1);
+  }
+
+  private step(by: number): void {
     if (!this.started) return;
-    this.index = (this.index + 1) % this.count;
+    this.index = (((this.index + by) % this.count) + this.count) % this.count;
     this.show(this.index);
     if (this.left !== null) this.left = this.periodMs;
     else this.arm(this.periodMs);
