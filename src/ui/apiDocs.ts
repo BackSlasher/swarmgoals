@@ -56,7 +56,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     summary: "Set this tick's move: one cell, applied at the end of the tick after every drone has run step(). Calling move() again in the same tick replaces it; it does not add a second move.",
     returns: "nothing",
     notes: [
-      "dx and dy are integers, each clamped to -1, 0 or 1; only one may be non-zero (no diagonals).",
+      "dx and dy are whole numbers (a fraction is an error), each clamped to -1, 0 or 1; only one may be non-zero (no diagonals).",
       "The last move() or stop() in a tick wins. A drone that calls neither stays put.",
       "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash, and ends the run.",
       "An error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",

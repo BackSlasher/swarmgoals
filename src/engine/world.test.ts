@@ -295,7 +295,13 @@ describe("movement API", () => {
     const w = world([{ x: 5, y: 5 }], () => {});
     expect(() => w.move(0, 1, 1)).toThrow(HostError);
     expect(() => w.move(0, -1, 1)).toThrow("diagonal moves are not allowed in this level");
-    expect(() => w.move(0, 3, -0.5)).not.toThrow(); // clamps to (1, 0)
+    expect(() => w.move(0, 3, 0)).not.toThrow(); // clamps to (1, 0)
+  });
+  it("rejects fractions instead of truncating them to a stand-still", () => {
+    const w = world([{ x: 5, y: 5 }], () => {});
+    expect(() => w.move(0, 0.5, 0)).toThrow(HostError);
+    expect(() => w.move(0, 0, -1.5)).toThrow("move(dx, dy) takes whole numbers; got move(0, -1.5)");
+    expect(() => w.move(0, 3, -0.5)).toThrow(/whole numbers/);
   });
   it("clamps components to -1..1 and the intent lasts one tick", () => {
     let t = 0;

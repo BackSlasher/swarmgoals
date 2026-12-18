@@ -983,6 +983,10 @@ export class World implements HostBridge {
     if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) {
       throw new HostError("move(dx, dy) expects two finite numbers");
     }
+    if (!Number.isInteger(dx) || !Number.isInteger(dy)) {
+      // Truncating would turn move(0.5, 0) into a silent stand-still.
+      throw new HostError(`move(dx, dy) takes whole numbers; got move(${dx}, ${dy}). Round first, e.g. Math.round or Math.sign`);
+    }
     const cx = clampUnit(dx);
     const cy = clampUnit(dy);
     if (cx !== 0 && cy !== 0) throw new HostError("diagonal moves are not allowed in this level");
