@@ -17,7 +17,7 @@ Conventions used below:
 | Act | Chassis | The player learns | Feel |
 |---|---|---|---|
 | 1. Light shows | Quadcopters, `light()` | The swarm toolkit: shared clocks, position over identity, `neighbors()`, `broadcast()`, relaying, reservations, agreement, surviving losses | Tutorial that turns into real puzzles. Every solved level is a small show. |
-| 2. Warehouse | Wheeled lifters, `lift()`/`drop()`, `sense()` | Systems that run forever: traffic rules, task allocation, deadlock, resources (battery, CPU), two programs that cooperate | Throughput optimisation; the Incredible Machine side of the game. |
+| 2. Warehouse | Wheeled lifters, `lift()`/`drop()`, `sense()` | Systems that run forever: traffic rules, queues, task allocation, a resource with a cliff (battery), digging out, surviving breakdowns; CPU as a score | Throughput optimisation; the Incredible Machine side of the game. |
 | 3. Capture the flag | Quadcopters, 8-way, vision | An adversary: stealth, prediction, the cost of talking, defence, unreliable radio | Endgame. The enemy runs the same API and its code can be read. |
 
 Act 1 goals are static pictures, so the player can always see what "right" looks like. Act 2 goals are rates, so the player learns to think about steady state. Act 3 goals are contests, so the player has to think about someone else's program.
@@ -52,7 +52,7 @@ difficulty
 - 1-4 to 1-7 need a loop over `neighbors()` and one piece of state. Starter code contains the loop skeleton.
 - 1-8 to 1-11 are real puzzles. Starter code gives helpers only.
 
-Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3 starts at 3.
+Act 2 starts back at difficulty 2 with three calm levels (new chassis, old skills: 2-1 to 2-3), rises through traffic and queueing (2-4, 2-5) to three hard levels (2-6 to 2-8), and ends at 5 with Peak season. Act 3 starts at 3.
 
 ### 1.4 When each API feature and limit arrives
 
@@ -69,14 +69,15 @@ Act 2 starts back at difficulty 2 (new chassis, old skills) and ends at 5. Act 3
 | 1-9 Wake-up call | (none) | time limit 240 | **4a: boot times** | Frames, by pad column |
 | 1-10 The show must go on | (none) | **level-caused failures** | **4b: failures** | Pixels and spare bays |
 | 1-11 Encore | (none) | all of the above, default sizes | 3 | **The picture only** |
-| 2-1 | `sense()` | sensor range | 3 | Nothing about obstacles |
-| 2-2 | `lift() drop()` | | 1 | Job list |
-| 2-3 | | throughput goal | 2 | Stations |
-| 2-4 | `stigmergy` | | 4a: order arrival | Nothing; orders arrive by radio |
-| 2-5 | `swarm.join/leave` | | 4a | |
-| 2-6 | `battery()` | **battery** | 3 | |
-| 2-7 | **program groups** | | 4a | |
-| 2-8 | | **CPU budget** | 4b: breakdowns | |
+| 2-1 Night shift | `sense()` | sensor range (2) | 3: pallets per test | The bays; nothing about pallets |
+| 2-2 Pick and place | `lift() drop() carrying()` | the under rule | 1 | Each robot's order |
+| 2-3 Standing order | (none) | **throughput goal**, stall report | 2 | A repeating order list per lane |
+| 2-4 Rush hour | (none) | | 2, plus the order mix | One shared order stream |
+| 2-5 Orderly queue | (none) | pick times | 2 | Orders with pick times |
+| 2-6 The board | floor marks or a gossip board (open question 13) | **order deadlines** | **4a: order arrival** | Nothing; orders arrive by radio from the desk |
+| 2-7 Low battery | `battery()` | **battery** | 3: starting charge | Orders; the chargers |
+| 2-8 Back of the cupboard | (none) | | 2, plus the orders | Orders |
+| 2-9 Peak season | (none) | CPU as a **score**, not a limit | **4b: breakdowns** | Nothing; orders from the desk |
 | 3-1 | 8-way `move`, `face()` | being seen | 4a: guard phase | Map |
 | 3-2 | enemy source tab | | 4a | Map |
 | 3-3 | | **radio is overheard** | 4a | |
@@ -88,7 +89,7 @@ The "New API" column is enforced: each level's `config.api` lists the game built
 
 The `plan()` column is the difficulty knob from the brief: full assignment, then ordered slots, then partial data, then only the picture, then nothing.
 
-CPU and memory stay at today's generous defaults (50,000 instructions per tick, 512 KB) for all of Act 1. They are not puzzles until 2-8 and 3-6.
+CPU and memory stay at today's generous defaults (50,000 instructions per tick, 512 KB) for all of Act 1 and Act 2. CPU becomes a scored metric in 2-9, never a limit; memory becomes a limit in 3-6.
 
 ### 1.5 How the randomness steps are spread
 
@@ -96,6 +97,7 @@ CPU and memory stay at today's generous defaults (50,000 instructions per tick, 
 - **Step 2 (shuffled ids): 1-3, 1-4, 1-5.** Announced in 1-3's briefing ("the crew loads the pad however the drones come out of the van"). 1-4 extends it within the same idea: which pad cells are used also changes, still as explicit cell lists.
 - **Step 3 (random positions in zones): 1-7, 1-8, 1-11.** Announced in 1-7 ("the wind decides where they are"). 1-8 varies how many drones there are.
 - **Step 4 (timing and failures): 1-9 (boot times), 1-10 (failures).** Split in two so each gets its own level. Announced as "they don't all wake up together" and "some of them won't finish the show".
+- **Act 2 reuses the steps:** step 2 (shuffled ids) in 2-3 to 2-5 and 2-8, where the order mix also differs between tests; step 3 for the pallets in 2-1 and the starting charge in 2-7; step 4a for order arrival in 2-6, and 4b for breakdowns in 2-9.
 
 Tests stay a fixed, named list at every step. "Random" always means "differs between named tests, and the designer picked the cases"; nothing is rolled at Submit.
 
@@ -625,148 +627,256 @@ Summary:
 
 - **`sense()`** is not needed while the sky is empty and the field size is in the plan. It arrives with walls, in 2-1.
 - **8-way moves** would change every ticks histogram in the act and add crossing rules on top of the lessons. They arrive with Act 3's quadcopters (see open question 4).
-- **`swarm.join`/`leave`** would be natural sugar for "performer" and "spare" in 1-10, but that level already has its new idea. It arrives in 2-5.
+- **`swarm.join`/`leave`** would be natural sugar for "performer" and "spare" in 1-10, but that level already has its new idea. It was later cut from Act 2 as well (review, 2026-12-18): a role is a `let role` and a broadcast.
 - **Clock sync** is not a level of its own; it is the optimisation path of 1-9.
 
 ---
 
 ## 3. Act 2: Warehouse (outline)
 
-**Carried library (shelved 2026-12-18):** a lib tab that travels between levels was designed and shelved for Act 1; reconsider it here, with program groups. See `docs/lib-design.md`.
+**Carried library (shelved 2026-12-18):** a lib tab that travels between levels was designed and shelved for Act 1; reconsider it here. See `docs/lib-design.md`. If program groups come back into Act 2 (open question 14), the two belong together.
 
-**Chassis:** wheeled lifters on the same grid, 4-way. Three rules make the act:
+**Act 2 review (2026-12-18):** an independent review of the Act 2 outline was accepted by the designer. Its key findings, and what was decided:
 
-1. **Under and around.** An unladen robot may drive *under* a shelf. A robot carrying a shelf may not enter a cell that holds another shelf. So the way in and the way out are different routes.
-2. **Wrecks stay.** A robot that dies from a level cause (empty battery, breakdown) stays in its cell as an obstacle, visible to `sense()` and not to `neighbors()`.
-3. **The job never ends.** Goals are "deliver K within T ticks", and the new histogram is throughput (deliveries per 100 ticks). A gridlocked warehouse doesn't crash; it just stops, which is a new and very recognisable way to fail.
+- *The quotas could be met without the lesson.* Several stations and parallel aisles let one robot, or a fixed split of the floor by id, reach most goals with hardly any traffic, and nothing measured it. Decided: every level ships the decoys `one-robot`, `zones-by-id` and the previous level's reference, and the quota is at least 1.5 times the best of them, measured. Maps have one station cell with one approach, and the orders cross every aisle.
+- *Delivery was never defined.* Decided: orders are named; a shelf goes to the station and back to its home cell, so robots are laden both ways.
+- *The gridlock report promised something the engine can't see.* A waiting robot simply doesn't call `move()`, so there is no "waiting for" to find a cycle in. And most jams are not polite: a robot that moves into a cell whose occupant stays is a `blocked` crash. Decided: a **stall report** ("no delivery for N ticks", highlighting the robots that haven't moved for N ticks) replaces the cycle report.
+- *Runs were too long to debug.* With 800- and 1,200-tick runs on a 24 x 16 floor, the bug shows at tick 500. Decided: about 400 ticks at most per level, with floors, fleets and batteries small enough that each level's failure shows by about tick 100.
+- *Three levels didn't hold.* 2-2 never needed the under rule: every ordered shelf faced an aisle, so the aisles worked both ways. 2-1's text (four robots, two-cell aisles) disagreed with its map (three robots, three-cell aisles). The Board had a "taxi rank" bypass: park every robot by the station, which heard the orders, and no board is needed. All three are rebuilt below.
+- *Shelves needed a model.* Decided: three layers (fixtures, objects, robots), one new collision rule, and a move transaction that asserts its invariants (roadmap item 10). The under rule stays (open question 8: yes), and 2-2 and 2-8 are built so it is needed.
+- *Cuts.* Bucket brigade and the `swarm` API: a role is a `let role` plus a broadcast, so the API teaches nothing. Two uniforms: the radio outruns a belt that moves one cell per tick, and one script with `if (sorter)` does everything two scripts do; it is out of the level list until open question 14 is settled. The CPU budget as a cliff in the finale: kept as a scored metric instead. The gridlock cycle report: replaced by the stall report.
+- *Additions.* Three new levels: Standing order (the loop and the throughput goal, with no traffic), Orderly queue (a bottleneck station) and Back of the cupboard (digging a shelf out, the one puzzle only the under rule creates). Low battery gains a test where every robot starts with the same charge.
 
-The client for the act is Brickyard Fulfilment, whose briefings are written by an operations manager with a dashboard.
+**Chassis:** wheeled lifters on the same grid, 4-way. The client for the act is Brickyard Fulfilment, whose briefings are written by an operations manager with a dashboard. Four rules make the act:
 
-Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `r` robot, `=` conveyor, `x` pallet or wreck.
+1. **Under and around.** An unladen robot may drive *under* a resting shelf. A laden robot that moves into a cell holding a resting shelf crashes, as if into a wall (`obstacle`). So the way in and the way out are often different routes. Everything else is Act 1's collision rules unchanged (`src/engine/resolve.ts`): edge, obstacle, contest, swap, and `blocked` when the target's occupant stays put; following into a cell vacated in the same tick is allowed, and so are rotations of three or more. A carried shelf travels with its robot and never collides on its own, so a laden robot may follow another laden robot into the cell it is leaving: a column of robots can back out of the stacks together (2-8).
+2. **Delivery.** Every order names a shelf. It is done when that shelf has stood on the station for the order's pick time (one tick unless a level says otherwise) and has then been dropped back in its home cell. Robots are laden both ways. 2-2's briefing says this in plain words.
+3. **Wrecks stay (from 2-7).** A robot that runs flat, or breaks down, stays in its cell as a wreck: an obstacle to every robot, visible to `sense()`, absent from `neighbors()`. A wreck under a shelf, or one that was carrying a shelf, pins it: that shelf can't be lifted again.
+4. **The job never ends.** Goals are "K orders by tick T", and the new histogram is throughput (orders per 100 ticks). Most jams are crashes: a robot that drives into a queue whose head has stopped is a `blocked` crash, and the hints expect that. A careful swarm that waits instead can stop without crashing, and the **stall report** catches it: "no delivery for N ticks" ends the run and highlights the robots that haven't moved for N ticks. It doesn't try to say who waits for whom; the engine can't see intent.
+
+**Quotas and decoys.** Every level with a quota ships at least three decoys as well as its own naive failures: `one-robot` (the reference, with only one robot working), `zones-by-id` (a fixed split of the floor and stations by id, each robot keeping to its zone, with the previous level's movement code) and the previous level's reference. The quota is set at 1.5 times the best of them or more, measured in the engine, never guessed. Maps have one station cell with one approach, and every test has orders in every aisle, so no split of the floor avoids sharing. Where a standard decoy is the level's own shape (one robot per aisle in 2-1, one per lane in 2-3), the level says so and says what stands in for it. **Every throughput number below is an estimate, to be measured.**
+
+**Run length.** About 400 ticks at most per level. Floors, fleets and batteries are sized so that each level's typical failure shows by about tick 100, where the debugger reaches it quickly.
+
+Legend: `#` wall, `S` shelf, `P` packing station, `C` charger, `D` order desk, `r` robot, `x` pallet. Stations, chargers and the desk are fixtures: they never move. Other marks are explained under each map.
+
+Summary:
+
+| # | Title | Lesson in one line | Diff. |
+|---|---|---|---|
+| 2-1 | Night shift | `sense()`: the floor isn't in the plan, so look before you move. | 2 |
+| 2-2 | Pick and place | `lift()` and `drop()`: empty, cut under the stacks; laden, use the aisles. | 2 |
+| 2-3 | Standing order | The job never ends: a loop of states, and a rate as the goal. | 2 |
+| 2-4 | Rush hour | One-way aisles beat negotiation. | 3 |
+| 2-5 | Orderly queue | Wait for a busy station without stopping everyone behind you. | 3 |
+| 2-6 | The board | Orders arrive far away; exactly one robot, a near one, must take each. | 4 |
+| 2-7 | Low battery | Charge before you must, not all at once, and count the way home. | 4 |
+| 2-8 | Back of the cupboard | Dig a buried shelf out, and put the cupboard back. | 4 |
+| 2-9 | Peak season | Everything at once, while robots break down. | 5 |
 
 ### 2-1 Night shift
-- **Lesson:** `sense()`: the floor is not in the plan. Look at what is physically next to you before you move.
-- **New:** `sense()` (walls, shelves, pallets, map edge within sensor range 2); the ground chassis. Randomness step 3: pallets are left in different places in each test.
-- **Goal:** four robots drive from the dock to their charging bays, each along its own aisle.
-- **Core puzzle:** each aisle is two cells wide with pallets left in it. The robot has to go around what it finds. Robots never share an aisle, so the only new thing is sensing. The aha is that `neighbors()` never showed walls.
+- **Lesson:** `sense()`: the floor is not in the plan. Look at what is physically next to you before you move. The aha is that `neighbors()` never showed walls.
+- **New:** `sense()` (walls, pallets, fixtures and the map edge within sensor range 2); the ground chassis. Randomness step 3: the pallets stand in different places in each test.
+- **Goal:** four robots each drive from the dock to the charging bay at the far end of their own aisle. The bays are only parking here; the battery arrives in 2-7.
+- **Core puzzle:** each aisle is two cells wide, with pallets left in it. Driving straight ahead hits one. The robot looks ahead with `sense()` and sidesteps into the other lane of its aisle. Pallets in one aisle stand at least two rows apart, so there is always a way round (two pallets in neighbouring rows, one in each lane, would close the aisle). Robots never share an aisle, so the only new thing is sensing: a breather after Encore. Pallets are this level's only obstacle; wrecks wait for 2-7.
+- **Starter and hints:** the starter drives forward; the first hint states the approach (before each move, look at the cell ahead; if a pallet is there, step into the other lane).
+```
+   0 1 2 3 4 5 6 7 8 9 0 1 2
+ 7 # # # # # # # # # # # # #
+ 6 # C . # . C # C . # . C #      C = charging bay, one per aisle
+ 5 # . x # . . # . . # x . #
+ 4 # . . # x . # . x # . . #
+ 3 # x . # . . # . . # . x #
+ 2 # . . # . x # x . # . . #
+ 1 # r . # r . # . r # . r #      the dock: one robot at the foot of each aisle
+ 0 # # # # # # # # # # # # #
+```
+- **Plan:** the four bays. Nothing about pallets.
+- **Decoys:** `crash-straight-ahead` (every test, by tick 4); `crash-test-1-route` (test 1's detours written out: passes test 1, crashes in the others). The goal has no quota, so the standard three don't apply: `one-robot` leaves three bays empty, and `zones-by-id` is the level's own shape.
+- **Run:** about 10 ticks for the reference; time limit 60.
 - **Sandbox follow-up:** when `sense()` ships, switch the Walls sandbox scene (`scripts/walls.js`) from reading the walls out of `plan()` to finding the gap by sensing. It reads the map today only because Act 1 has no sensing. (Decided 2026-12-16.)
-```
-# # # # # # # # # # # # #
-# C . . # C . . # C . . #
-# . x . # . . . # . . x #
-# . . . # . x . # . . . #
-# . . x # . . . # x . . #
-# r . . # r . . # r . . #
-# # # # # # # # # # # # #
-```
-- **Features:** NEW ground chassis, `sense()`, wrecks.
+- **Features:** NEW ground chassis, `sense()`, pallets.
 
 ### 2-2 Pick and place
-- **Lesson:** `lift()` and `drop()`, and the under/around rule: empty, you cut straight through the stacks; loaded, you need the aisles.
-- **New:** `lift`, `drop`, shelves, stations. One fixed test (a new verb gets a calm level).
-- **Goal:** bring four named shelves to the packing station and put each one back where it came from.
-- **Core puzzle:** the plan lists shelf-to-robot jobs. The short way in goes under the stack; the same way out is a crash into the neighbouring shelf. The player writes two route rules and switches on "am I carrying?".
+- **Lesson:** `lift()` and `drop()`, and the under rule: empty, you drive straight under the stacks; laden, you need the aisles.
+- **New:** `lift()`, `drop()`, `carrying()`, shelves, the station. One fixed test (randomness step 1: a new verb gets a calm level). The briefing defines delivery in plain words: "bring it to packing, then put it back where it lives".
+- **Goal:** four named orders, A to D, each brought to the station and dropped back in its home cell.
+- **Core puzzle:** every order is in the back row. Each robot starts parked under the front shelf of its own column, and its order is at the back of that column. The natural way in is straight forward under the stack, which is allowed because the robot is empty. The same way out, laden, crashes into the first shelf it backs into. The way out is forward into the far aisle and round the side, by column 6 to the station, and home the same way. The player writes two route rules and switches between them on `carrying()`. The station has one approach, so the robots take turns at it; 1-2's turns by id are enough here.
 ```
-# # # # # # # # # # # #
-# . . . . . . . . . . #
-# . S S . S S . S S . #
-# . S S . S S . S S . #
-# . . . . . . . . . . #
-# r r r r . . . . P P #
-# # # # # # # # # # # #
+   0 1 2 3 4 5 6 7
+ 7 # # # # # # # #
+ 6 # . . . . . . #      the far aisle
+ 5 # . A B C D . #      the back row: the four ordered shelves
+ 4 # . S S S S . #
+ 3 # . S S S S . #
+ 2 # . R R R R . #      R = a robot parked under a shelf, one per column
+ 1 # . . . . . . #      the front aisle
+ 0 # # # # # # P #      P = packing station, entered from (6, 1) only
 ```
-- **Features:** NEW shelves and carrying, delivery goals.
+- **Plan:** `plan().orders[id()]`: the robot's own order, the shelf's name and home cell.
+- **Decoys:** `crash-straight-back` (in under the stack, out the way it came: all four crash by tick 5); `turns-by-id` (1-2's answer as written: in turn, by the shortest route; it crashes the same way). Two things pass, and both are accepted in a calm level: `turns-by-id` with the right two routes, which is the intended way to share the station (sharing is the subject of 2-3 to 2-5); and `one-robot`, one robot doing all four orders. There is no quota yet; the ticks histogram is where they lose.
+- **Optimisation (ticks):** overlap the jobs. Column 6 then carries robots both ways, so overlapping needs a loop: out by the far aisle and column 6, home by the front aisle and column 1. A preview of Rush hour.
+- **Run:** about 120 ticks in turns (estimate); time limit 300.
+- **Features:** NEW object layer, shelves and carrying, stations, named orders.
 
-### 2-3 Rush hour
-- **Lesson:** rules of the road. In a one-cell aisle two robots facing each other can't pass, and neither can know the other will back up. Make every aisle one-way and the problem disappears: a convention beats a negotiation.
-- **New:** the throughput goal and histogram; gridlock as a failure ("no delivery for 60 ticks" ends the run with a gridlock report that highlights the cycle of robots waiting on each other).
-- **Goal:** 20 deliveries in 400 ticks with six robots.
-- **Core puzzle:** the natural code (shortest path to the shelf, 1-7's reservation at each step) is perfectly safe and locks solid within 50 ticks. The fix is a loop: odd aisles northbound, even aisles southbound, clockwise round the outside. The histogram fight is then about how many robots the loop can carry.
+### 2-3 Standing order
+- **Lesson:** the job never ends. `step()` becomes a loop of states (fetch, lift, deliver, wait for the pick, take it home, drop, next order), and the goal is a rate.
+- **New:** the throughput goal and histogram; the stall report ("no delivery for 40 ticks"). Randomness step 2: ids are shuffled, so a robot finds its lane by where it stands (1-3's lesson).
+- **Goal:** 24 orders by tick 240 with three robots (estimates: the reference about 36, `one-robot` about 12).
+- **Core puzzle:** each lane has its own robot and its own standing order, a list of that lane's shelves to bring over and over. The lanes don't touch, so there is no traffic. The only shared cells are the station and its mouth, the one cell in front of it, which has three doors. A robot goes in only when the mouth and the station are empty and no lower id is waiting at another door: 1-7's dibs, an old skill (the three doors are within range 2 of each other). The new part is the state machine. The first attempt usually forgets to take the shelf home, or takes it home and stops; the stall report then names the robot that is standing still.
 ```
-# # # # # # # # # # # # #
-# . . . . . . . . . . . #
-# . S . S . S . S . S . #
-# . S . S . S . S . S . #
-# . S . S . S . S . S . #
-# . . . . . . . . . . . #
-# r r r r r r . . P P P #
-# # # # # # # # # # # # #
+   0 1 2 3 4 5 6 7 8 9 0 1 2
+ 7 # # # # # # # # # # # # #
+ 6 # S S S S # P # S S S S #      P = packing station, entered from the mouth (6, 5) only
+ 5 # r . . . . . . . . . r #      the doors to the mouth: (5, 5), (7, 5) and (6, 4)
+ 4 # S S S S # . # S S S S #
+ 3 # # # # # S . S # # # # #
+ 2 # # # # # S . S # # # # #
+ 1 # # # # # S r S # # # # #      three lanes: left, right, and the middle column
+ 0 # # # # # # # # # # # # #
 ```
-- **Features:** NEW throughput goal and metric, gridlock detection and report.
+- **Plan:** `plan().lanes`: for each lane, keyed by its door, the list of shelves to repeat.
+- **Decoys:** `one-robot`; `pick-and-place` (2-2's reference: each robot does one order and parks, so the stall report fires at about tick 70; its first appearance); `zones-by-id`, which here is the lane chosen by id instead of by position (the lanes are the zones, so this is what stands in for the standard decoy): with shuffled ids, robots cross the mouth into other lanes and crash by about tick 10 in every test whose shuffle moves a robot; `crash-no-dibs` (right lanes, no turns at the mouth: two robots meet in it by about tick 30).
+- **Run:** stall after 40 ticks without a delivery; time limit 240.
+- **Features:** NEW throughput metric and histogram, stall report.
 
-### 2-4 The board
-- **Lesson:** task allocation with `stigmergy`. Orders arrive over time; every order must be fetched exactly once. The shared board is only eventually consistent, so two robots *will* claim the same order, and the code has to notice and let one stand down.
-- **New:** `stigmergy.put/get`; **fixtures that transmit** (the station announces orders to robots in range). Randomness step 4a: order timing and order mix differ between tests.
-- **Goal:** fulfil 16 orders; a shelf delivered twice counts as a wasted trip, not a delivery.
-- **Core puzzle:** only robots near the station hear an order. They write it on the board; the board spreads hop by hop; a robot in the far stacks claims it with its id; two far-apart robots claim at once and each sees its own claim first. The rule "lowest id keeps it, the other re-reads the board" resolves it. The energy histogram punishes every duplicated trip.
+### 2-4 Rush hour
+- **Lesson:** rules of the road. In a one-cell aisle, two robots facing each other can't pass, and neither can know the other will back up. Make every aisle one-way and the problem disappears: a convention beats a negotiation.
+- **New:** nothing in the API; only traffic. The orders are one shared stream spread over every aisle, and the mix differs between tests (even, left-heavy, one busy aisle). Randomness step 2.
+- **Goal:** 30 orders by tick 300 with six robots (estimates).
+- **Core puzzle:** the natural code (shortest path, 1-7's dibs on the next cell) mostly crashes: two robots step into the same free cell (`contest`), or one moves into a cell whose occupant had to stop (`blocked`). The careful version, which waits whenever the next cell is taken, locks solid instead: two robots nose to nose in an aisle, and the stall report fires at about tick 60. The fix is a loop: the front aisle runs left, the far aisle right, and the aisles alternate forward and back (1, 5 and 9 forward; 3, 7 and 11 back). Where an aisle or the station joins a corridor, the corridor has right of way: a robot about to join waits if a corridor robot is next to the cell it wants. That rival is at Manhattan distance 2, inside range 2, so the rule is local. The station sits on the front aisle; turn in only if it is empty, otherwise go round again (waiting for it is 2-5's subject). The histogram fight is then about how many robots the loop can carry.
+- **Hints expect crashes:** the first hint explains `contest` and `blocked` from the crash report, not deadlock; the stall report gets the second.
 ```
-# # # # # # # # # # # # # #
-# . . . . . . . . . . . . #
-# . S S S . S S S . S S . #
-# . S S S . S S S . S S . #
-# . . . . . . . . . . . . #
-# . S S S . S S S . S S . #
-# . . . r . . r . . r . P #      P announces: "order 7: shelf (6, 3)"
-# # # # # # # # # # # # # #
+   0 1 2 3 4 5 6 7 8 9 0 1 2
+ 6 # # # # # # # # # # # # #
+ 5 # . . . . . . . . . . . #      the far aisle
+ 4 # . S . S . S . S . S . #
+ 3 # . S . S . S . S . S . #
+ 2 # r S r S r S r S r S r #      six one-cell aisles, a robot parked in each
+ 1 # . . . . . . . . . . . #      the front aisle
+ 0 # # # # # # P # # # # # #      P = packing station, entered from (6, 1) only
 ```
-- **Features:** NEW `stigmergy`, transmitting fixtures, order stream in tests.
+- **Plan:** `plan().orders`: the stream, with each shelf's name and home cell. The starter gives order *k* to robot *k* mod 6.
+- **Decoys:** `one-robot` (about 12 orders by tick 300, estimate); `zones-by-id` (the shelf columns split by id, each robot taking the orders in its own columns, with 2-3's movement: crashes on the front aisle, and starves on the busy-aisle test); `standing-order` (2-3's reference: there are no lanes here, so it crashes by about tick 20); `crash-shortest-path`; `stall-polite` (the careful version above).
+- **Run:** stall after 40 ticks; time limit 300.
+- **Features:** none new (items 10 to 12).
 
-### 2-5 Bucket brigade
-- **Lesson:** roles inside one program with `swarm.join`/`leave`. A long warehouse works best when some robots shuttle along the highway and others work the stacks, handing shelves over at transfer cells. Who does which must adapt as the orders shift.
-- **New:** `swarm.join/leave/in_group`, with group membership visible in `neighbors()`.
-- **Goal:** 24 deliveries in 500 ticks; the tests differ in where demand sits (near stacks, far stacks, or moving from one to the other halfway through).
-- **Core puzzle:** everyone-does-everything jams the highway. A fixed split by id works for one test and starves in the next. The aha is a local rule for changing role: "if I've waited at the transfer cell too long and I can see three other runners, become a picker."
+### 2-5 Orderly queue
+- **Lesson:** a bottleneck. The station is slower than the fleet, so robots must wait for it, and a robot waiting in the corridor stops everyone behind it. Queue in the holding lane, in order, and keep the loop moving.
+- **New:** pick times: each order says how long the picker needs the shelf on the station (1 to 6 ticks), so a turn at the station no longer has a fixed length. A holding lane beside the station's mouth. Randomness step 2.
+- **Goal:** 30 orders by tick 300 with eight robots (estimates: kept busy, the station manages about 13 orders per 100 ticks; the quota needs about 80% of that).
+- **Core puzzle:** 2-4's answer ("busy? go round again") loses here: a lap takes about 30 ticks, so the station stands idle while robots circle. Waiting on the front aisle in front of the mouth blocks the loop, and the robot leaving the station can't get out: a crash, or a stall by about tick 60. The intended rules: join the holding lane at its tail, only if the tail cell is free (otherwise do one more lap); creep left whenever the robot in front moves (following into a vacated cell is allowed); the head enters the mouth only when the mouth and the station are both empty; leaving, merge into the front aisle with the corridor's right of way.
 ```
-# # # # # # # # # # # # # # # # # #
-# S S . S S . S S . S S . S S . . #
-# S S . S S . S S . S S . S S . . #
-# . . t . . t . . t . . t . . . . #      t = transfer cell
-# . . . . . . . . . . . . . . . P #      the highway
-# r r r r r r r r . . . . . . . P #
-# # # # # # # # # # # # # # # # # #
+   0 1 2 3 4 5 6 7 8 9 0 1 2
+ 7 # # # # # # # # # # # # #
+ 6 # . . r r r r r r r r . #      the far aisle; eight robots start here
+ 5 # . S . S . S . S . S . #
+ 4 # . S . S . S . S . S . #
+ 3 # . S . S . S . S . S . #
+ 2 # . . . . . . . . . . . #      the front aisle (runs left)
+ 1 # # # # m q q q q q # # #      m = the mouth; q = holding lane, joined at its right-hand end
+ 0 # # # # P # # # # # # # #      P = packing station, entered from the mouth (4, 1) only
 ```
-- **Features:** NEW `swarm` API.
+- **Plan:** `plan().orders`, with pick times.
+- **Decoys:** `one-robot`; `zones-by-id` (shelf columns split by id, with 2-4's movement); `rush-hour` (2-4's reference: about 18 orders by tick 300, estimate); `stall-wait-at-the-mouth` (queues on the front aisle).
+- **Run:** stall after 40 ticks; time limit 300.
+- **Features:** pick times on orders (part of item 11).
 
-### 2-6 Low battery
-- **Lesson:** a resource with a cliff. A robot that runs flat becomes a wreck in an aisle for the rest of the run. Go and charge before you must, and don't all go at once.
-- **New:** the limit **battery** (`battery()`, a cost per move and per lift, chargers). Randomness step 3: starting charge differs per robot and per test.
-- **Goal:** 30 deliveries in 800 ticks, long enough that every robot must charge at least twice.
-- **Core puzzle:** two chargers, eight robots. "Charge below 20%" sends the whole fleet to the chargers together; the queue blocks the main aisle and the last robots in it die there. The fixes are staggered thresholds (by id, or by what the charger's queue looks like) and working out the distance home. One wreck in the wrong aisle turns the rest of the run into 2-3 again.
+### 2-6 The board
+- **Lesson:** task allocation. Orders arrive over time at a desk far from the station. Each must be taken by exactly one robot, preferably one near its shelf, before its deadline.
+- **New:** **order deadlines**; **fixtures that transmit** (the desk announces each order to robots within range 2); a shared memory for the swarm, either floor marks or a gossip board (open question 13). Randomness step 4a: when orders arrive, and in what bursts, differs between tests.
+- **Goal:** 40 of the 60 orders picked within 40 ticks of being announced (and then put back), by tick 300, with eight robots (estimates).
+- **Core puzzle:** the taxi rank (park by the desk, take the next order, come back for another) is the obvious answer, and the level is built against it. The desk is 19 cells from the station, so every order costs the trip back to the desk as well as the job; the orders arrive faster than a rank can serve them (estimates: about 24 orders per 100 ticks, against about 18 for a rank and about 27 for robots that stay out on the floor), and they come in bursts, so the rank is empty when a burst lands and those orders miss their deadlines. The robots have to stay out on the floor, so the news has to travel to them: by radio relay (1-5's lesson), which is faster than driving. The hard part is claiming: two robots that both hear an order must not both fetch it, and the nearer one should. How a claim is made depends on open question 13:
+  - *Floor marks (the designer's lean):* `mark(n)` writes a small number on the cell the robot stands on (one robot per cell, so two writes never meet), and `sense()` reads marks within range 2. News travels by broadcast; a claim is a mark on the shelf's home cell, made by the first robot to arrive under it, and a robot that sees someone else's mark from two cells away turns back. Claims are exact and permanent, but they only exist once a robot gets there, so the lesson is "send the nearest, and turn back early". A duplicate trip costs energy, never a double delivery.
+  - *Gossip board:* `board.put(k, v)` and `board.get(k)`, merged with neighbours each tick (highest version wins, ties by lowest id), with a size limit. Orders and claims spread at radio speed; two robots far apart claim the same order before either sees the other's claim, and "lowest id keeps it, the other re-reads the board" resolves it. That is 1-11 Encore's hand-written gossip, handed over as an API.
 ```
-# # # # # # # # # # # # #
-# C . . . . . . . . . . #
-# C . S S . S S . S S . #
-# . . S S . S S . S S . #
-# . . . . . . . . . . . #
-# r r r r r r r r . . P #
-# # # # # # # # # # # # #
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4
+ 8 # # # # # # # # # # # # # # #
+ 7 # D . . . . . . . . . . . . #      D = order desk: announces each order to robots within range 2
+ 6 # . S . S . S . S . S . S . #
+ 5 # . S . S . S . S . S . S . #
+ 4 # r r r r r r r r . . . . . #      the middle aisle; eight robots start here
+ 3 # . S . S . S . S . S . S . #
+ 2 # . S . S . S . S . S . S . #
+ 1 # . . . . . . . . . . . . . #
+ 0 # # # # # # # # # # # # # P #      P = packing station, entered from (13, 1) only
 ```
-- **Features:** NEW battery model, chargers, death by empty battery.
+- **Plan:** nothing about orders; they arrive by radio from the desk.
+- **Decoys:** `taxi-rank` (the quota is at least 1.5 times its on-time count); `one-robot`; `zones-by-id` (each robot takes the relayed orders whose shelves are in its zone: far zones miss deadlines in the bursty tests); `orderly-queue` (2-5's reference: reads orders from `plan()`, finds none and parks, so the stall report fires at tick 60); `crash-everyone-goes` (every robot that hears an order fetches it: two meet under one shelf).
+- **Run:** stall after 60 ticks; time limit 300.
+- **Features:** NEW transmitting fixture (the desk), order streams with deadlines, floor marks or a gossip board.
 
-### 2-7 Two uniforms
-- **Lesson:** program groups. Two different scripts, written by the player, that have to agree on a protocol: a contract between programs instead of a rule shared by clones.
-- **New:** **program groups** (two editor tabs, each assigned to a group of robots before the run); conveyors and chutes as fixtures.
-- **Goal:** lifters bring shelves to an induction point; totes ride a conveyor; three small sorter robots standing by the belt push each tote into the chute for its colour. 30 correctly sorted totes.
-- **Core puzzle:** a sorter can't see what is coming far enough ahead to react (sensor range 2, belt speed one cell per tick). The lifter that loaded the tote knows its colour. The player designs the message: what the lifters say, when, and how it gets down the belt to the right sorter in time. The first attempt usually sorts the previous tote's colour.
+### 2-7 Low battery
+- **Lesson:** a resource with a cliff. Go and charge before you must, don't all go at once, and count the way home.
+- **New:** the limit **battery**: `battery()`, chargers, a cost per move (more when laden), per lift and per drop, and a small drain every tick even standing still. (Decided: yes, idle drain; otherwise a robot stuck in a queue never runs down and parking is free.) **Wrecks** arrive here. Randomness step 3: the starting charge differs per robot and per test, and one test starts every robot with the same charge.
+- **Goal:** 30 orders by tick 400 with eight robots and two chargers (estimates). A full battery lasts about 80 ticks of work, so every robot charges at least three times.
+- **Core puzzle:** "charge below 20%" sends the robots to the chargers as a herd: the queue blocks the front aisle and the last robots in it run flat there. In the test where everyone starts equal it happens to all eight at once, at about tick 60. The fixes are a threshold that counts the distance to the chargers (a robot in the right-hand aisles needs more in hand than one next to them), staggering (by id, or by what the charger queue looks like: 2-5's holding lane again) and topping up when a charger is free. One wreck in the wrong aisle turns the rest of the run into Rush hour on a broken map: `sense()` shows it, and the loop has to route round it.
+- **The first wreck:** proposed: the run goes on. The first wreck raises a toast and a timeline notch ("robot 4 ran flat at (7, 3), tick 86"), so the debugger can jump straight to it, and the Results count wrecks. Ending the run would make a wreck just another crash; going on is what makes it the lesson. The quota is set so that a wreck in an aisle usually costs it.
+- **Numbers (estimates):** capacity 100; a move costs 1 (2 laden), a lift or a drop 2, standing still 0.1 per tick; a charger adds 5 per tick.
 ```
-# # # # # # # # # # # # # # #
-# S S . S S . . . . . . . . #
-# S S . S S . . 1 . 2 . 3 . #      1 2 3 = chutes
-# . . . . . . . s . s . s . #      s = sorter robots (second program)
-# r r r . . I = = = = = = = #      I = induction; = belt, moving right
-# # # # # # # # # # # # # # #
+   0 1 2 3 4 5 6 7 8 9 0 1 2
+ 6 # # # # # # # # # # # # #
+ 5 # r r r r r r r r . . . #      the far aisle; eight robots start here
+ 4 # . S . S . S . S . S . #
+ 3 # . S . S . S . S . S . #
+ 2 # . S . S . S . S . S . #
+ 1 # . . . . . . . . . . . #      the front aisle
+ 0 # C C # # # # # # # # P #      C = charger, P = packing station; each entered from the cell in front of it
 ```
-- **Features:** NEW program groups (engine and editor), conveyors, chutes, tote colours.
+- **Plan:** `plan().orders` (from the stream, as in 2-4) and the charger cells.
+- **Decoys:** `one-robot`; `zones-by-id`; `the-board` (2-6's reference, reading its orders from the plan: no battery code, so the fleet runs flat between ticks 60 and 100); `herd-at-20` (threshold 20, no stagger: wrecks in the queue in every test, worst when everyone starts equal).
+- **Run:** stall after 60 ticks; time limit 400.
+- **Features:** NEW battery model, chargers, wrecks, the wreck toast.
 
-### 2-8 Peak season (act finale)
-- **Lesson:** thinking has a price. On a large floor with random breakdowns, a robot that plans a full route every tick runs out of CPU and falls behind. Cheap local rules win, or planning shared across the swarm.
-- **New:** the limit **CPU budget** as a puzzle (a small per-tick budget in "think slower" mode: an over-budget `step()` carries on next tick and the robot stands still meanwhile). Randomness step 4b: robots break down at seeded times and leave wrecks.
-- **Goal:** 60 deliveries in 1,200 ticks with twelve robots on a 24 x 16 floor.
-- **Core puzzle:** a breadth-first search per tick is the obvious way round a wreck, and it costs four ticks of thought per move. The intended idea is a flow field: robots that are already at the station flood "distance to station" outward through `stigmergy`, and everyone else just steps downhill. A wreck is a robot that stopped relaying; the field heals around it. It is 1-10's lesson returning as infrastructure.
+### 2-8 Back of the cupboard
+- **Lesson:** digging out. In dense storage there are no aisles: a robot can drive under to any shelf, but laden it can only leave into a cell with no resting shelf. To get a shelf out of the back, the ones in front have to come out first, and everything has to go back.
+- **New:** dense storage. Nothing in the API. Randomness step 2, and the orders differ between tests.
+- **Goal:** eight orders, all in the back two rows, by tick 300, with every shelf in its home cell at the end (estimates).
+- **Core puzzle:** one robot can dig alone: carry the front shelf out, drop it in the aisle, go back under for the next, and afterwards put them all back in reverse order. It is slow. The aha is the train: robots under every shelf of a column lift on the same tick and back out together, each following into the cell the one in front has just left (allowed: that cell's shelf is moving with its robot, not resting). The train snakes along the aisle, its last car (the order) leaves for the station, comes back and rejoins, and the train backs in along the same path, which puts every shelf back in its own cell. Shallow orders need short trains; the aisle has room for only a few.
 ```
-(24 x 16: the 2-5 layout doubled, two stations, two chargers, wrecks appearing over time)
+   0 1 2 3 4 5 6 7 8 9
+ 7 # # # # # # # # # #
+ 6 # S S S S S S S S #      dense storage: four deep, no aisles
+ 5 # S S S S S S S S #
+ 4 # S S S S S S S S #
+ 3 # S S S S S S S S #
+ 2 # . . . . . . . . #      the only aisle
+ 1 # r r r r r r . . #      six robots
+ 0 # # # # # # # # P #      P = packing station, entered from (8, 1) only
 ```
-- **Features:** per-level CPU budget in yield mode (the VM supports it; it needs a level setting and UI), scheduled breakdowns (reuses 1-10's failures, plus wrecks).
+- **Plan:** the orders (shelf names and home cells); every shelf's home is the cell it starts in.
+- **Decoys:** `one-robot` (about 4 orders by tick 300, estimate); `zones-by-id` (each robot digs its own columns alone, sharing the aisle); `low-battery` (2-7's reference: it drives out laden the way it came in and crashes by about tick 10); `wrong-cells` (backs the train in front car first, so shelves end in the wrong cells: fails the goal at the end).
+- **Run:** time limit 300.
+- **Features:** none new. The train is the content test that proves item 10's rule: a laden robot may follow a laden robot.
+
+### 2-9 Peak season (act finale)
+- **Lesson:** nothing new. Like Encore, it is an exam: the loop, the holding lane, the desk and its claims, the battery and a small cupboard, on one floor, while robots break down.
+- **New:** randomness step 4b: robots break down at seeded times and leave wrecks (1-10's failures, now with wrecks). **CPU becomes a scored metric** (instructions per robot per tick, averaged over the run) with its own histogram, not a limit: today's default stays the only cap.
+- **Goal:** 40 orders by tick 400 with ten robots, and three breakdowns in each test (estimates).
+- **Core puzzle:** a wreck changes the map mid-run. A breadth-first search round it every tick works, now that CPU is a score rather than a cliff, and scores badly on the CPU histogram. The elegant answer is a flow field: robots near the station write "distance to the station" on the floor (natural with floor marks, clumsier with a gossip board), everyone else steps downhill, and the field heals round a wreck because nobody refreshes the marks through it. It is 1-10's lesson returning as infrastructure.
+```
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6
+ 9 # # # # # # # # # # # # # # # # #
+ 8 # D . . . . . . . . . . . . . . #      the far aisle; D = order desk
+ 7 # . S S S S . S . S . S . S . . #
+ 6 # . S S S S . S . S . S . S . . #      left: a small cupboard; right: shelf columns and aisles
+ 5 # . S S S S . S . S . S . S . . #
+ 4 # . . . . . . S . S . S . S . . #
+ 3 # . r r r r r r r r r r . . . . #      ten robots
+ 2 # . . . . . . . . . . . . . . . #      the front aisle
+ 1 # C C # # # # # m q q q q # . . #      C = chargers; m = the mouth; q = holding lane
+ 0 # # # # # # # # P # # # # # # # #      P = packing station, entered from the mouth (8, 1) only
+```
+- **Decoys:** `one-robot`; `zones-by-id`; `back-of-the-cupboard` (2-8's reference); `ignore-breakdowns` (the reference without wreck handling: it drives into the first wreck on its route, by about tick 100).
+- **Run:** stall after 60 ticks; time limit 400.
+- **Features:** scheduled breakdowns with wrecks (items 6 and 8), the CPU metric (item 19).
+
+### Act 2: what was cut, and why
+
+- **Bucket brigade and the `swarm` API** (cut 2026-12-18). A role is a `let role` and a broadcast; an API for it teaches nothing the player can't write in two lines.
+- **Two uniforms** (out of the level list, 2026-12-18). Sorters by a belt were to need a message from the lifters because they can't see far enough up the belt. But the radio outruns a belt that moves one cell per tick, so the message arrives in time without any design, and one script with `if (sorter)` does everything two scripts do: program groups taught nothing. Open question 14 has the two ways forward.
+- **The CPU budget as a cliff** (2026-12-18). A robot that stands still because it thought too long is a puzzling failure with no story; CPU is a scored metric in 2-9 instead.
+- **The gridlock cycle report** (2026-12-18). Replaced by the stall report: the engine can't see what a waiting robot is waiting for.
 
 ---
 
@@ -908,18 +1018,18 @@ Every NEW feature the plan needs, in the order the levels need it. Size: S is a 
 
 | # | Feature | First needed | Spec | Size |
 |---|---|---|---|---|
-| 8 | Ground chassis and wrecks | 2-1 | A chassis field per level. Ground robots that die from a level cause stay as obstacle cells. | M |
-| 9 | `sense()` | 2-1 | Returns `{kind, dx, dy}` for walls, shelves, wrecks, fixtures and the map edge within sensor range (at least 2, Chebyshev). Level validation checks sensor range against the avoidability rule. | M |
-| 10 | Shelves, `lift()`, `drop()` | 2-2 | Shelves are movable objects, one per cell. Unladen robots pass under; a laden robot entering a shelf cell crashes. `lift()` under a shelf attaches it; `drop()` sets it down. | M |
-| 11 | Stations and delivery goals | 2-2 | Station fixtures; a `deliver` predicate (named shelves, or a count); the throughput metric and histogram. | M |
-| 12 | Gridlock detection | 2-3 | A lose condition "no delivery for N ticks", with a report that finds and highlights the cycle of robots waiting on each other. | S-M |
-| 13 | Transmitting fixtures and order streams | 2-4 | A fixture appears in `neighbors()` with `kind = "station"` and `data` set by a per-test script of timed messages. | M |
-| 14 | `stigmergy` | 2-4 | Per-robot key-value store with version stamps, merged with neighbours each tick (highest version wins, ties by id). Counted against a size limit. | M |
-| 15 | `swarm` API | 2-5 | `join`, `leave`, `in_group`; a robot's groups appear in its `neighbors()` entry. | S |
-| 16 | Battery | 2-6 | A charge per robot, costs per move, lift and tick, charger fixtures, death at zero (a level cause, leaves a wreck). `battery()` exists in the API list. | M |
-| 17 | Program groups | 2-7 | Several scripts per level, each bound to a group of robots; editor tabs; code size summed across scripts; progress storage per script. The largest single item before Act 3. | L |
-| 18 | Conveyors and chutes | 2-7 | Belt cells move the object on them one cell per tick, after robot moves resolve. Chutes consume objects and count them by colour. | M |
-| 19 | CPU budget as a level limit | 2-8 | The yield mode exists in the VM. Needs: a per-level setting, a visible "thinking" state in the view, and the budget shown in the inspector. | S |
+| 8 | Ground chassis and wrecks | 2-1 (chassis), 2-7 (wrecks) | A chassis field per level. A ground robot that dies (an empty battery, or a breakdown through item 6) stays as a wreck: an obstacle cell for every robot, reported by `sense()`, absent from `neighbors()`. A wreck under a shelf, or one that was carrying a shelf, pins it: the shelf can't be lifted again. The first wreck of a run raises a toast and a timeline notch, and the run goes on; the Results count wrecks. | M |
+| 9 | `sense()` | 2-1 | Returns `{kind, dx, dy}` for everything within sensor range (at least 2, Chebyshev), the robot's own cell included: `wall`, `edge`, `pallet`, `station`, `charger`, `desk`, `wreck`, and `shelf` (resting shelves only, with their `name`). A robot under a resting shelf sees it at `dx = 0, dy = 0`; it may lift it. A carried shelf is never reported, the robot's own included: it is on a robot, not on the floor, and robots are seen through `neighbors()`, whose entries gain `carrying` (true or false). A robot's own load is `carrying()` (item 10). Floor marks too, if open question 13 picks them. Level validation checks sensor range against the avoidability rule. | M |
+| 10 | Object layer, shelves, `lift()`, `drop()` | 2-2 | **Three layers:** fixtures (walls, stations, chargers, the desk; never move), objects (shelves and pallets; Act 3's flags later) and robots. Every shelf is an object with a cell and `carriedBy` (a robot or none), carried shelves included. Pallets never move, so they join the walls in the resolver's obstacle grid. **Collisions** are decided by the robot resolver (`resolve.ts`) plus one new rule: a laden robot whose target cell holds a resting shelf crashes (`obstacle`); unladen robots ignore resting shelves. There is no separate pass for shelves: a carried shelf is always on its carrier's cell, so it could only repeat a robot crash. **Move transaction:** before resolving, assert that every carried shelf is on its carrier's from-cell and that its carrier is alive and carrying it; after resolving, put each carried shelf on its carrier's final cell (a crashed or stationary carrier leaves it where it is); then apply `lift()` and `drop()`. Each is the robot's action for the tick, like `move()` (the last call in a tick wins), so that robot did not move: `lift()` asserts a resting shelf is in the robot's cell and sets `carriedBy`; `drop()` asserts the robot carries a shelf and clears it. A broken assertion is an internal engine error, reported loudly (an engine-error toast, a failed content test), never a player crash. **Player errors** are checked when the call is made and end the run like any runtime error (the strict option, matching the VM): `lift()` with no resting shelf in the cell, or while already carrying; `drop()` while carrying nothing, or on a station or charger. `drop()` is otherwise legal wherever the robot stands; a resting shelf can never be there, because a laden robot can't enter its cell. `carrying()` returns the carried shelf's name or `null`. | M |
+| 11 | Stations and order goals | 2-2 (named orders), 2-3 (throughput) | Station fixtures with one approach. An order names a shelf; it is done when the shelf has stood on the station for the order's pick time (1 tick by default, set per order from 2-5) and has then been dropped in its home cell. Goals "these orders" and "K orders by tick T"; the throughput metric (orders per 100 ticks) and its histogram. | M |
+| 12 | Stall report | 2-3 | A lose condition "no delivery for N ticks" (N per level, 40 or 60). The report highlights the robots that haven't moved for N ticks and says how long each has stood. It doesn't look for a cycle: a waiting robot simply doesn't call `move()`, so there is no "waiting for" to find. Replaces the gridlock cycle report (cut 2026-12-18). | S |
+| 13 | Transmitting fixtures and order streams | 2-6 | A fixture (the desk) appears in `neighbors()` with `kind = "desk"` and `data` set by a per-test script of timed orders, each with a deadline. | M |
+| 14 | Floor marks or a gossip board | 2-6 | Open question 13. Marks: `mark(n)` writes a small number on the robot's own cell (one robot per cell, so writes never conflict); marks persist, are drawn on the floor and are read through `sense()`. Board: a per-robot key-value store with version stamps, merged with neighbours each tick (highest version wins, ties by lowest id), counted against a size limit. | M |
+| 15 | ~~`swarm` API~~ **Cut (2026-12-18)** | | A role is a `let role` and a broadcast. Bucket brigade went with it. | |
+| 16 | Battery | 2-7 | A charge per robot; costs per move (more when laden), per lift and drop, and a small drain every tick standing still; charger fixtures; a robot at zero becomes a wreck (item 8). `battery()` in the API list. | M |
+| 17 | Program groups | 3-2 (or an Act 2 level: open question 14) | Several scripts per level, each bound to a group of robots; editor tabs; code size summed across scripts; progress storage per script. Out of Act 2's level list since Two uniforms was cut. The largest single item before Act 3. | L |
+| 18 | ~~Conveyors and chutes~~ **Cut (2026-12-18)** | | Only Two uniforms needed them; they return only if open question 14 brings it back in a form that uses them. | |
+| 19 | CPU as a scored metric | 2-9 | Instructions per robot per tick, averaged over the run, as a score with a histogram. Not a level limit: the "think slower" cliff (the VM's yield mode as a puzzle) is cut from Act 2. | S |
 
 ### For Act 3
 
@@ -951,9 +1061,11 @@ Each has a suggested default; the plan above assumes the defaults.
 4. **When do 8-way moves arrive?** In Act 1 they would redraw every ticks histogram and add crossing rules to levels that are about something else. *Default: Act 3, level 3-1, where diagonals matter because vision is Chebyshev.* The warehouse stays 4-way, which suits wheeled robots in aisles.
 5. **Should the Drones histogram mean anything in Act 1?** Today it is the level's fixed count, so it is one bar in every level. Option: count only drones that ever moved or lit, and let a level supply more drones than pixels (as 1-10 does). It then becomes meaningful in 1-10 (how few spares did you need?) and wherever placement exists. *Default: leave it fixed in Act 1, hide the histogram on levels where it can't vary, and make it real in Act 2 (fleet size as a choice) and 3-4 (placed sentries).*
 6. **Is ten the right length for Act 1?** If it must be shorter, 1-3 can merge into 1-4 (lose the breather) and 1-8 can move to Act 2 as a warehouse radio limit. *Default: keep ten;* 1-3 is what lets a beginner recover from 1-2.
-7. **Where does `swarm.join` first appear?** It would fit 1-10 (performers and spares) as optional sugar. *Default: 2-5, where roles are the lesson.*
-8. **May unladen robots drive under shelves?** It is what makes 2-2 a puzzle, and it is how real lifter robots work, but it is a second passability rule to explain and draw. *Default: yes.*
+7. **Where does `swarm.join` first appear?** It would fit 1-10 (performers and spares) as optional sugar. *Default: 2-5, where roles are the lesson.* **Decided (Act 2 review, 2026-12-18): nowhere.** The `swarm` API and its level are cut: a role is a `let role` and a broadcast.
+8. **May unladen robots drive under shelves?** It is what makes 2-2 a puzzle, and it is how real lifter robots work, but it is a second passability rule to explain and draw. *Default: yes.* **Decided (Act 2 review, 2026-12-18): yes.** 2-2 is rebuilt so the rule is needed (the way in is under the stack, the same way out is a crash), and 2-8 is built on it. The shelf model is roadmap item 10.
 9. **Is the enemy's source visible?** Visible turns Act 3 into "exploit this program", which suits the audience. Hidden turns it into experiment and inference, which is slower and vaguer. *Default: visible from 3-2; 3-1's cameras are simple enough not to need it.*
 10. **Who pays for a collision between teams?** *Default: the mover.* A player drone flying into a guard is a crash and ends the run; guards never fly into intruders, they tag. This keeps "collisions are bugs" true in Act 3.
 11. **Should 1-11's hint promise that the greedy approach fails?** The gossip solution is certain to work; whether "nearest free pixel plus reservations" reliably fails on the clock-face picture was argued, not tested. *Default: build the level, run the greedy decoy, and adjust the picture (a closed ring is the point) until it fails on at least two tests.*
 12. **How much starter code in the late Act 1 levels?** 1-9 to 1-11 are hard for a beginner even with helpers. *Default: starters contain movement helpers and the data lookups, never the protocol; hints unlock one at a time after failed submits.*
+13. **How does the swarm share what it knows in The board (2-6)?** (a) **Floor marks:** `mark(n)` writes a small number on the cell a robot stands on, and `sense()` reads marks within range 2. Claims are physical and exact (one robot per cell, so two writes never meet), and 2-9's flow field is naturally marks on the floor. Marks only spread as fast as robots drive, so the news of an order still travels by radio relay (1-5's skill); the marks hold the claims. (b) **A gossip board:** `board.put/get`, merged with neighbours each tick. Claims spread at radio speed and duplicates are resolved by a stand-down rule; but it is 1-11 Encore's hand-written gossip handed over as an API, which takes away what the player has just built. *Default: floor marks (the designer's lean).* Either way the level is built against the taxi rank: the desk far from the station, deadlines, eight robots.
+14. **Two programs in Act 2, or not until Act 3?** Two uniforms is out of the level list. Its premise failed twice: the sorters were to need a message from the lifters because they can't see far enough up the belt, but the radio outruns a belt that moves one cell per tick, so the message arrives in time without any design; and one script with `if (sorter)` does everything two scripts do, so program groups taught nothing. (a) **Bring it back** with sorter firmware that is given, read-only and documented with its protocol, and have the player write only the lifters. The contract becomes real (the other side can't be changed to suit you), and it rehearses Act 3's captured firmware (3-2). (b) **Move program groups to Act 3,** where the enemy is one anyway (roadmap items 17 and 22). *Default: (a), the designer's slight lean;* it would need its own place in the level list and its fixtures back (item 18).
