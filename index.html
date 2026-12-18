@@ -4,7 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SwarmGoals</title>
-    <link rel="icon" href="data:," />
+    <!-- Link previews. %SITE_URL% is the deployed site's absolute URL, with a
+         trailing slash (vite.config.ts siteUrlPlugin). Routing is by hash, so
+         crawlers only ever see this page: one set of tags for the whole site.
+         og.png and apple-touch-icon.png come from scripts/og-image.sh. -->
+    <meta name="description" content="A drone programming game" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SwarmGoals" />
+    <meta property="og:title" content="SwarmGoals: a drone programming game" />
+    <meta property="og:description" content="A drone programming game" />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The SwarmGoals title over a 3D view of a fairground at night: twelve glowing drones hover in a ring on a neon grid." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SwarmGoals: a drone programming game" />
+    <meta name="twitter:description" content="A drone programming game" />
+    <meta name="twitter:image" content="%SITE_URL%og.png" />
+    <meta name="twitter:image:alt" content="The SwarmGoals title over a 3D view of a fairground at night: twelve glowing drones hover in a ring on a neon grid." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#241457" />
     <link rel="preload" href="/fonts/outfit/Outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/fredoka/Fredoka-latin.woff2" as="font" type="font/woff2" crossorigin />

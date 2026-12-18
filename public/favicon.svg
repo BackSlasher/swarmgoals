@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A lit drone seen from above, four rotor rings, the Candy Neon Night colours (src/ui/theme/neonNight.ts). -->
+  <rect width="64" height="64" rx="14" fill="#241457"/>
+  <g fill="#1D1045" stroke="#5CF2E3" stroke-width="4">
+    <circle cx="16" cy="16" r="9"/>
+    <circle cx="48" cy="16" r="9"/>
+    <circle cx="16" cy="48" r="9"/>
+    <circle cx="48" cy="48" r="9"/>
+  </g>
+  <rect x="21" y="21" width="22" height="22" rx="6" fill="#FF6AD5"/>
+  <rect x="26" y="26" width="12" height="12" rx="3" fill="#FFE66D"/>
+</svg>
