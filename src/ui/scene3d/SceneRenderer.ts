@@ -17,6 +17,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   ColorManagement,
+  CylinderGeometry,
   DoubleSide,
   Group,
   LinearSRGBColorSpace,
@@ -48,6 +49,9 @@ import {
   DRONE_HOVER,
   DRONE_SIZE,
   DRONE_TOP,
+  GROUND_BODY,
+  GROUND_HOVER,
+  WHEEL_RADIUS,
   fitFrustum,
   type Frustum,
   frustumFromCamera,
@@ -158,6 +162,10 @@ export class SceneRenderer implements Renderer {
   // instanced layers
   private readonly tiles: InstancePool;
   private readonly obstacles: InstancePool;
+  /** Pallets (Act 2's object layer): low wooden crates on a base board. */
+  private readonly pallets: InstancePool;
+  /** Ground robots' wheels: four per robot, merged into one geometry. */
+  private readonly wheels: InstancePool;
   private readonly bodies: InstancePool;
   private readonly bodyMat: ReturnType<typeof bodyMaterial>;
   private readonly rotors: InstancePool;
@@ -247,7 +255,17 @@ export class SceneRenderer implements Renderer {
     const body = this.bodyGeom.rounded;
     this.bodyMat = bodyMaterial(atlas, DRONE_SIZE, p.labelOnLit, p.labelOnDark);
     this.bodies = new InstancePool(this.world, body, this.bodyMat, { aColor: 3, aInfo: 2 }, 64);
-    this.obstacles = new InstancePool(this.world, this.blockGeom.rounded, bodyMaterial(null, 1, p.labelOnLit, p.labelOnDark), { aColor: 3, aInfo: 2 }, 16);
+    const plainMat = bodyMaterial(null, 1, p.labelOnLit, p.labelOnDark);
+    this.obstacles = new InstancePool(this.world, this.blockGeom.rounded, plainMat, { aColor: 3, aInfo: 2 }, 16);
+    // a pallet: a base board with a crate on it, both in the pallet colour (the shading tells them apart)
+    const flatIndex = (g: BufferGeometry) => (g.index ? g.toNonIndexed() : g); // mergeGeometries needs all indexed or none
+    const palletGeom = mergeGeometries([flatIndex(new BoxGeometry(0.84, 0.1, 0.84).translate(0, 0.05, 0)), flatIndex(new RoundedBoxGeometry(0.7, 0.36, 0.7, 2, 0.04).translate(0, 0.1 + 0.18, 0))])!;
+    this.pallets = new InstancePool(this.world, palletGeom, plainMat, { aColor: 3, aInfo: 2 }, 16);
+    // wheels: short cylinders along x at the four bottom corners of a ground robot's body
+    const wheel = (x: number, z: number) => new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.09, 16).rotateZ(Math.PI / 2).translate(x, WHEEL_RADIUS, z);
+    const wx = DRONE_SIZE / 2 + 0.03; // just outside the body, so the wheels show from above
+    const wz = DRONE_SIZE * 0.3;
+    this.wheels = new InstancePool(this.world, mergeGeometries([wheel(-wx, -wz), wheel(wx, -wz), wheel(-wx, wz), wheel(wx, wz)])!, plainMat, { aColor: 3, aInfo: 2 }, 16);
 
     // rotors: four rings above the top face, merged into one geometry (one instance per drone)
     const h = DRONE_SIZE / 2;
@@ -859,6 +877,19 @@ export class SceneRenderer implements Renderer {
       o.set("aInfo", i, 0, 0);
     }
     o.end();
+
+    const pp = this.pallets;
+    pp.begin();
+    const pc = rgb01(p.pallet);
+    const cells = s.pallets ?? [];
+    for (let k = 0; k < cells.length; k += 2) {
+      const { X, Z } = cellToWorld(cells[k]!, cells[k + 1]!, s.width, s.height);
+      const i = pp.add();
+      pp.setTS(i, X, 0, Z, 1, 1, 1);
+      pp.set("aColor", i, ...pc);
+      pp.set("aInfo", i, 0, 0);
+    }
+    pp.end();
   }
 
   /** Animals are drawn when the level assigns cells or has few drones, and cells are big enough to read them. */
@@ -874,7 +905,7 @@ export class SceneRenderer implements Renderer {
     T.begin();
     C.begin();
     if (this.animalsOn(s)) {
-      const top = DRONE_SIZE;
+      const top = s.chassis === "ground" ? DRONE_SIZE * GROUND_BODY : DRONE_SIZE;
       for (const d of s.drones) {
         const q = where.get(d.id);
         if (!q) continue; // lost: vanished
@@ -906,7 +937,12 @@ export class SceneRenderer implements Renderer {
   private buildDrones(s: WorldSnapshot, now: number, crashT: number | null): void {
     const p = this.palette;
     const k = this.frustum.k;
-    const showRotors = k >= 12;
+    // Ground robots (Act 2) drive on four wheels: a squatter body, no rotors, no hover.
+    const ground = s.chassis === "ground";
+    const showRotors = k >= 12 && !ground;
+    const bodyH = ground ? GROUND_BODY : 1;
+    const tread = rgb01(p.tread);
+    const lifter = rgb01(p.lifter);
     this.bodyMat.uniforms.uLabel!.value = Math.min(1, Math.max(0, (k - 13) / 7));
     const body = rgb01(p.droneBody);
     const dead = rgb01(p.droneDead);
@@ -920,7 +956,8 @@ export class SceneRenderer implements Renderer {
     const Hh = this.halos;
     const P = this.pools;
     const S = this.shadows;
-    for (const pool of [B, R, Hh, P, S]) pool.begin();
+    const W = this.wheels;
+    for (const pool of [B, R, Hh, P, S, W]) pool.begin();
     const picks: PickDrone[] = [];
     const where = new Map<number, { X: number; Z: number; hover: number }>();
     for (const d of s.drones) {
@@ -930,18 +967,24 @@ export class SceneRenderer implements Renderer {
       const isCrashed = crashed?.has(d.id) ?? false;
       // fried drones, and drones that haven't booted yet, rest on the field, powered down
       const up = d.alive && !d.booting;
-      const hover = up ? DRONE_HOVER : 0.01;
+      const hover = ground ? GROUND_HOVER : up ? DRONE_HOVER : 0.01;
       where.set(d.id, { X, Z, hover });
       picks.push({ id: d.id, X, Z, hover });
       const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
       let c: [number, number, number];
       if (isCrashed) c = mix(lit ? led01(d) : body, crash, 0.55 + 0.45 * pulse);
       else if (!up) c = dead;
-      else c = lit ? led01(d) : body;
+      else c = lit ? led01(d) : ground ? lifter : body;
       const i = B.add();
-      B.setTS(i, X, hover + DRONE_SIZE / 2, Z, 1, 1, 1);
+      B.setTS(i, X, hover + (DRONE_SIZE * bodyH) / 2, Z, 1, bodyH, 1);
       B.set("aColor", i, ...c);
       B.set("aInfo", i, d.id, 1);
+      if (ground) {
+        const w = W.add();
+        W.setTS(w, X, 0, Z, 1, 1, 1);
+        W.set("aColor", w, ...(up ? tread : mix(tread, dead, 0.5)));
+        W.set("aInfo", w, 0, 0);
+      }
       if (showRotors) {
         const r = R.add();
         R.setTS(r, X, hover + DRONE_SIZE / 2, Z, 1, 1, 1);
@@ -977,7 +1020,7 @@ export class SceneRenderer implements Renderer {
       B.set("aColor", i, ...mix(c, dead, a));
       B.set("aInfo", i, f.id, 0);
     }
-    for (const pool of [B, R, Hh, P, S]) pool.end();
+    for (const pool of [B, R, Hh, P, S, W]) pool.end();
     this.picks = picks;
     this.buildRange(s, now);
     this.buildAnimals(s, where);

@@ -11,7 +11,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import type { DroneValue } from "../engine/vm";
-import { NEIGHBOR_FIELDS, POS_FIELDS } from "./apiDocs";
+import { NEIGHBOR_FIELDS, POS_FIELDS, SENSE_FIELDS } from "./apiDocs";
 
 export interface Field {
   shape: Shape;
@@ -53,6 +53,7 @@ export function fieldOf(s: Shape, name: string): Field | undefined {
 }
 
 const POS: Shape = { kind: "object", fields: fieldsOf(POS_FIELDS, () => NUMBER), indexed: true };
+const SENSED: Shape = { kind: "object", fields: fieldsOf(SENSE_FIELDS, (f) => (f === "kind" ? STRING : NUMBER)) };
 
 /** Combine two possibilities: optimistic (unknown or null gives way to what is known). */
 export function mergeShapes(a: Shape, b: Shape, depth = 0): Shape {
@@ -412,6 +413,8 @@ class Analysis {
         return POS;
       case "neighbors":
         return arrayOf(this.neighbor());
+      case "sense":
+        return arrayOf(SENSED);
       case "plan":
         return planShape(this.env.plan);
       case "String":

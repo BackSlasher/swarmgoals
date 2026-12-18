@@ -98,7 +98,7 @@ export class Box {
   constructor(public v: unknown) {}
 }
 
-const READ_ONLY = "this value is read-only: it comes from plan(), pos() or a neighbour's broadcast; copy it into a new object to change it";
+const READ_ONLY = "this value is read-only: it comes from plan(), pos(), sense() or a neighbour's broadcast; copy it into a new object to change it";
 
 /** Own keys of an array that are not element indexes (`x` and `y` on a pos() result). */
 function namedKeys(a: unknown[]): string[] {
@@ -244,6 +244,8 @@ interface SharedCaches {
   programs: Map<string, Program | CompileError>;
   plans: WeakMap<object, unknown>;
   hostData: HostDataMode;
+  /** sense() entries by "kind dx dy" (bounded: kinds x (2 * range + 1)^2). */
+  senses: Map<string, unknown>;
 }
 
 /** How neighbours' `data` reaches a script. "share" (the default): the engine's deep-frozen inbox
@@ -377,7 +379,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     this.rng = Xoshiro128ss.fromSeed(opts.seed >>> 0);
     this.cap = Math.max(0, Math.floor(opts.limits.memoryCap));
     this.allocLimit = this.cap;
-    this.shared = opts.shared ?? { programs: new Map(), plans: new WeakMap(), hostData: "share" };
+    this.shared = opts.shared ?? { programs: new Map(), plans: new WeakMap(), hostData: "share", senses: new Map() };
     const h = this.host,
       d = this.drone;
     this.api = {
@@ -406,6 +408,11 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           return o;
         });
       },
+      sense: () => {
+        const es = h.sense(d);
+        this.alloc(arrBytes(es.length)); // the array is the drone's own; the entries are shared and frozen
+        return es.map((e) => this.senseEntry(e.kind, e.dx, e.dy));
+      },
       broadcast: (key, value) => {
         if (containsFunction(value)) this.fail("functions cannot be broadcast");
         // bound the text before the engine serialises it (shared sub-arrays can multiply its size)
@@ -422,6 +429,22 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         h.callSite?.(d, f ? f.proto.lines[this.nativeAt]! || null : null, fn);
       },
     };
+  }
+
+  /** A frozen {kind, dx, dy} script object, one per distinct entry, shared by every
+   *  drone of the runtime (so `===` on two sense() entries for the same thing is true). */
+  private senseEntry(kind: string, dx: number, dy: number): unknown {
+    const key = `${kind} ${dx} ${dy}`;
+    let o = this.shared.senses.get(key);
+    if (o === undefined) {
+      const e = newObject();
+      e.kind = kind;
+      e.dx = dx;
+      e.dy = dy;
+      o = Object.freeze(e);
+      this.shared.senses.set(key, o);
+    }
+    return o;
   }
 
   private frozenHostData(v: unknown): unknown {
@@ -2280,7 +2303,7 @@ export class JsRuntime implements DroneRuntime {
   readonly vms: JsDroneVM[] = [];
 
   constructor(opts: { hostData?: HostDataMode } = {}) {
-    this.shared = { programs: new Map(), plans: new WeakMap(), hostData: opts.hostData ?? "share" };
+    this.shared = { programs: new Map(), plans: new WeakMap(), hostData: opts.hostData ?? "share", senses: new Map() };
   }
 
   createDroneVM(opts: DroneVMOptions): DroneVM {

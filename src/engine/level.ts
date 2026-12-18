@@ -1,7 +1,7 @@
 // Level validation and normalisation, plus spawn placement.
 
 import { apiConfigError } from "./api";
-import type { Cell, LevelConfig, OnError, Rect } from "./types";
+import type { Cell, Chassis, LevelConfig, OnError, Rect } from "./types";
 import { keyframesOf, validateGoal } from "./goals";
 import { validatePlan } from "./plan";
 import { Xoshiro128ss } from "./prng";
@@ -11,6 +11,12 @@ export class LevelError extends Error {}
 export const DEFAULT_MAX_KEY_LENGTH = 32;
 export const DEFAULT_MAX_VALUE_BYTES = 256;
 export const DEFAULT_MAX_KEYS = 16;
+/** sense()'s default range (Chebyshev radius). */
+export const DEFAULT_SENSOR_RANGE = 2;
+
+/** Codes of NormalizedLevel.blocked: what stands in a cell that no robot may enter. */
+export const CELL_WALL = 1;
+export const CELL_PALLET = 2;
 
 /** Map geometry. All cell <-> index maths lives here so a z layer is a local change. */
 export class Grid {
@@ -35,10 +41,18 @@ export class Grid {
 export interface NormalizedLevel {
   config: LevelConfig;
   grid: Grid;
-  /** 1 = obstacle, indexed by grid.index. */
+  /** Cells no robot may enter, indexed by grid.index: 0 = free, CELL_WALL (the
+   *  fixture layer: obstacles and walls) or CELL_PALLET (the object layer). The
+   *  move resolver treats any non-zero as an obstacle. */
   blocked: Uint8Array;
-  /** Obstacle cells in ascending index order. */
+  /** Obstacle (fixture) cells in ascending index order. */
   obstacleCells: Cell[];
+  /** Pallet cells (the object layer) in ascending index order. */
+  palletCells: Cell[];
+  /** config.chassis with its default ("air") applied. */
+  chassis: Chassis;
+  /** config.sensorRange with its default applied. */
+  sensorRange: number;
   maxKeyLength: number;
   maxValueBytes: number;
   maxKeys: number;
@@ -116,31 +130,64 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
     for (const [i, t] of b.entries()) if (!isInt(t) || t < 1) throw new LevelError(`boot[${i}] must be an integer tick >= 1 (1: boots before tick 1, as usual)`);
   }
 
-  if (config.failures !== undefined) validateFailures(config, grid);
+  const chassis = config.chassis ?? "air";
+  if (chassis !== "air" && chassis !== "ground") throw new LevelError(`chassis must be "air" or "ground", not ${JSON.stringify(chassis)}`);
+
+  if (config.failures !== undefined) {
+    validateFailures(config, grid);
+    // The hook for wrecks (roadmap item 8): a ground robot that dies stays in its
+    // cell as a wreck, which isn't built yet. Until it is, ground levels can't
+    // schedule failures (a quadcopter's vanishing would be the wrong rule).
+    if (chassis === "ground" && config.failures.length > 0) throw new LevelError("failures: ground robots leave wrecks when they fail, and wrecks aren't built yet (they arrive with 2-7 Low battery)");
+  }
 
   if (config.api !== undefined) {
     const err = apiConfigError(config.api);
     if (err) throw new LevelError(err);
   }
 
+  // The avoidability rule (docs/design.md, "Movement and conflicts"): a robot must
+  // see every cell it could reach next tick, and every cell a robot next to it could.
+  const sensorRange = config.sensorRange ?? DEFAULT_SENSOR_RANGE;
+  if (!isInt(sensorRange) || sensorRange < 2) throw new LevelError("sensorRange must be an integer >= 2 (collisions must be avoidable with local information)");
+
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {
     if (!isInt(c.x) || !isInt(c.y) || !grid.inBounds(c.x, c.y)) throw new LevelError(`obstacle (${c.x}, ${c.y}) is off the map`);
-    blocked[grid.index(c.x, c.y)] = 1;
+    blocked[grid.index(c.x, c.y)] = CELL_WALL;
   }
   for (const r of config.walls ?? []) {
     checkRect(r, "wall");
     for (let y = r.y; y < r.y + r.h; y++) {
       for (let x = r.x; x < r.x + r.w; x++) {
         if (!grid.inBounds(x, y)) throw new LevelError(`wall cell (${x}, ${y}) is off the map`);
-        blocked[grid.index(x, y)] = 1;
+        blocked[grid.index(x, y)] = CELL_WALL;
       }
     }
   }
+  if (config.pallets !== undefined) {
+    if (!Array.isArray(config.pallets)) throw new LevelError("pallets must be an array of cells, such as [{\"x\": 2, \"y\": 3}]");
+    for (const [i, c] of config.pallets.entries()) {
+      if (!c || typeof c !== "object" || !isInt(c.x) || !isInt(c.y)) throw new LevelError(`pallets[${i}] must be a cell {x, y} with integer coordinates`);
+      if (!grid.inBounds(c.x, c.y)) throw new LevelError(`pallets[${i}]: (${c.x}, ${c.y}) is off the map`);
+      const k = grid.index(c.x, c.y);
+      if (blocked[k] === CELL_WALL) throw new LevelError(`pallets[${i}]: (${c.x}, ${c.y}) is a wall`);
+      if (blocked[k] === CELL_PALLET) throw new LevelError(`pallets[${i}]: (${c.x}, ${c.y}) already has a pallet`);
+      blocked[k] = CELL_PALLET;
+    }
+    // Pallets aren't in the plan: a robot can only avoid one it can see.
+    if (config.pallets.length > 0 && config.api !== undefined && !config.api.includes("sense")) {
+      throw new LevelError('pallets: these robots have no sense(), so they can\'t see the pallets; add "sense" to api (collisions must be avoidable with local information)');
+    }
+  }
   const obstacleCells: Cell[] = [];
-  for (let i = 0; i < blocked.length; i++) if (blocked[i]) obstacleCells.push(grid.cellOf(i));
+  const palletCells: Cell[] = [];
+  for (let i = 0; i < blocked.length; i++) {
+    if (blocked[i] === CELL_WALL) obstacleCells.push(grid.cellOf(i));
+    else if (blocked[i] === CELL_PALLET) palletCells.push(grid.cellOf(i));
+  }
 
-  return { config, grid, blocked, obstacleCells, maxKeyLength, maxValueBytes, maxKeys, onError };
+  return { config, grid, blocked, obstacleCells, palletCells, chassis, sensorRange, maxKeyLength, maxValueBytes, maxKeys, onError };
 }
 
 /** Longest FailureConfig.cause, in characters. */
@@ -221,7 +268,7 @@ export function placeSpawns(level: NormalizedLevel, rng: Xoshiro128ss): Cell[] {
     return spawn.cells.map((c) => {
       if (!isInt(c.x) || !isInt(c.y) || !grid.inBounds(c.x, c.y)) throw new LevelError(`spawn (${c.x}, ${c.y}) is off the map`);
       const i = grid.index(c.x, c.y);
-      if (blocked[i]) throw new LevelError(`spawn (${c.x}, ${c.y}) is an obstacle`);
+      if (blocked[i]) throw new LevelError(`spawn (${c.x}, ${c.y}) is ${blocked[i] === CELL_PALLET ? "a pallet" : "an obstacle"}`);
       if (used[i]) throw new LevelError(`spawn (${c.x}, ${c.y}) is used twice`);
       used[i] = 1;
       return { x: c.x, y: c.y };

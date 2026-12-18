@@ -4,6 +4,7 @@
 
 import { runInNewContext } from "node:vm";
 import type { HostBridge, DroneValue, Neighbor, StepResult, VMLimits } from "../engine/vm";
+import type { SenseEntry } from "../engine/types";
 import { CompileError, compileProgram } from "./compile";
 import { STRICT_API, STRICT_SETUP, strictTransform } from "./strictv8";
 import { Fn } from "./values";
@@ -16,6 +17,7 @@ export interface TestHost extends HostBridge {
   moves: [number, number][];
   broadcasts: [string, DroneValue][];
   neighborList: Neighbor[];
+  senseList: SenseEntry[];
   position: [number, number];
 }
 
@@ -26,12 +28,14 @@ export function testHost(overrides: Partial<HostBridge> = {}): TestHost {
     moves: [],
     broadcasts: [],
     neighborList: [],
+    senseList: [],
     position: [3, 4],
     id: (drone) => 100 + drone,
     pos: () => h.position,
     move: (_d, dx, dy) => void h.moves.push([dx, dy]),
     stop: () => {},
     neighbors: () => h.neighborList,
+    sense: () => h.senseList,
     broadcast: (_d, key, value) => void h.broadcasts.push([key, value]),
     light: () => {},
     status: () => {},

@@ -49,6 +49,12 @@ describe("shapes: built-ins", () => {
     expect(fields(at("neighbors().forEach((n, i) => i.|"))).toBe("number");
   });
 
+  it("a sense() entry offers kind, dx and dy; only where the level has sense()", () => {
+    expect(fields(at("sense().filter((s) => s.|"))).toEqual(["kind", "dx", "dy"]);
+    expect(fields(at("const seen = sense();\nfor (const e of seen) e.|"))).toEqual(["kind", "dx", "dy"]);
+    expect(at("sense()[0].|", { api: ["id", "pos", "neighbors"] })?.kind).toBe("unknown");
+  });
+
   it("the neighbour's docs are the reference's", () => {
     const s = at("neighbors()[0].|");
     expect(s?.kind === "object" && s.fields.dx!.doc).toContain("column offset");

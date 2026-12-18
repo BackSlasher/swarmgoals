@@ -3,7 +3,7 @@
 // broadcasts, errors with clickable line links, neighbours and the log.
 
 import { isSilentStay, moveText } from "./diagnostics";
-import type { DroneEvent, DroneInspect, WorldSnapshot } from "../engine/types";
+import type { DroneEvent, DroneInspect, SenseEntry, WorldSnapshot } from "../engine/types";
 import type { DroneValue } from "../engine/vm";
 import { animalOf, mascotLabel } from "./animals";
 import { orderFields } from "./planView";
@@ -162,6 +162,16 @@ function neighbours(id: number, snap: WorldSnapshot | null): number[] {
   return out.sort((a, b) => a - b);
 }
 
+/** What a robot senses, in a line: "pallet ahead (0, 1); wall (1, 0); 5 edge cells". Edge cells
+ *  are counted, not listed (a robot in a corner has many). */
+export function describeSensed(sensed: readonly SenseEntry[]): string {
+  if (sensed.length === 0) return "nothing: no wall, pallet or edge in range";
+  const parts = sensed.filter((e) => e.kind !== "edge").map((e) => `${e.kind}${e.dx === 0 && e.dy === 1 ? " ahead" : ""} (${e.dx}, ${e.dy})`);
+  const edges = sensed.length - parts.length;
+  if (edges) parts.push(`${edges} edge cell${edges === 1 ? "" : "s"}`);
+  return parts.join("; ");
+}
+
 /** Render a drone into the Drone tab. Order: the head (LED, id, position, state, mascot); while
  *  paused the call stack and locals come first, then neighbours and top-level variables side by side, then
  *  this tick (action, status, LED, instructions, memory) and the rest; otherwise this tick first. */
@@ -243,6 +253,13 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
 
   if (d.paused && stackSec) el.append(stackSec, cols, thisTick, ...notes);
   else el.append(thisTick, ...notes, ...(stackSec ? [stackSec] : []), cols);
+
+  if (d.sensed) {
+    const r = ctx.snapshot?.sensorRange ?? 2;
+    const sec = section(`sense() (within ${r} cells)`, h("div", { class: d.sensed.length ? "" : "muted" }, describeSensed(d.sensed)));
+    sec.title = "What sense() returns for this robot now: walls, pallets and the map's edge, as {kind, dx, dy}";
+    el.append(sec);
+  }
 
   const bk = Object.keys(d.broadcasts);
   if (bk.length) el.append(section("Broadcasting (delivered next tick)", kv(bk.map((k) => [k, formatValue(d.broadcasts[k]!)]))));

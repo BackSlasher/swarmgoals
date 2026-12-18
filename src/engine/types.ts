@@ -30,6 +30,25 @@ export type SpawnConfig =
 
 export type MoveMode = "4way" | "8way";
 
+/** What the robots are. "air" (Act 1's quadcopters, the default) or "ground"
+ *  (Act 2's wheeled lifters). Today the two differ only in how they are drawn;
+ *  later a ground robot that dies stays as a wreck (docs/levels-plan.md roadmap
+ *  item 8), so a ground level may not schedule `failures` until wrecks exist. */
+export type Chassis = "air" | "ground";
+
+/** What sense() reports, one kind per cell. Three layers (docs/levels-plan.md
+ *  roadmap item 10): fixtures never move ("wall"; later stations, chargers, the
+ *  desk), objects stand on the floor ("pallet"; later resting shelves) and robots
+ *  (never in sense(): neighbors() lists them). "edge" is a cell beyond the map. */
+export type SenseKind = "wall" | "edge" | "pallet";
+
+/** One sense() entry: what is at (x + dx, y + dy). */
+export interface SenseEntry {
+  kind: SenseKind;
+  dx: number;
+  dy: number;
+}
+
 /** What a runtime error in a drone's step() does. Memory deaths follow the
  *  same setting ("end": the run ends; otherwise the drone dies and the run goes on). */
 export type OnError =
@@ -155,8 +174,20 @@ export interface LevelConfig {
   width: number;
   height: number;
   obstacles?: Cell[];
-  /** Filled rectangles of obstacle cells (convenience). */
+  /** Filled rectangles of obstacle cells (convenience). Obstacles and walls are
+   *  the fixture layer: they never move, and sense() reports them as "wall". */
   walls?: Rect[];
+  /** The object layer: pallets left on the floor (Act 2). An obstacle to every
+   *  robot; sense() reports each as "pallet". Replaced per test (randomness step
+   *  3: the pallets stand somewhere else in each test). A level whose robots lack
+   *  sense() may not have pallets: collisions must be avoidable with local
+   *  information. */
+  pallets?: Cell[];
+  /** Default "air" (quadcopters). See Chassis. */
+  chassis?: Chassis;
+  /** sense()'s Chebyshev radius, an integer >= 2 (default 2): a robot sees every
+   *  cell it could reach next tick, and the cells a neighbour could. */
+  sensorRange?: number;
   droneCount: number;
   spawn: SpawnConfig;
   comm: CommConfig;
@@ -203,6 +234,9 @@ export interface CrashReport {
    *  for "error" and "memory" the drone's cell. */
   cells: Cell[];
   reason: CrashReason;
+  /** "obstacle": present when the robot hit a pallet (the object layer) rather
+   *  than a wall. */
+  hit?: "pallet";
   /** "error" and "memory": the VM's message (with its "chunk:line:" prefix) and the source line. */
   message?: string;
   line?: number | null;
@@ -305,8 +339,14 @@ export interface WorldSnapshot {
   tick: number;
   width: number;
   height: number;
-  /** Flattened obstacle cells: [x0, y0, x1, y1, ...]. */
+  /** Flattened obstacle (fixture) cells: [x0, y0, x1, y1, ...]. */
   obstacles: number[];
+  /** Flattened pallet cells (the object layer), when the level has any. */
+  pallets?: number[];
+  /** Present for ground robots (LevelConfig.chassis "ground"); absent means "air". */
+  chassis?: "ground";
+  /** sense()'s range, when the level's robots have sense(). */
+  sensorRange?: number;
   drones: DroneSnapshot[];
   /** Flattened id pairs [a0, b0, a1, b1, ...], a < b, in range. */
   links: number[];
@@ -348,6 +388,8 @@ export interface DroneInspect {
   booting?: boolean;
   /** Present once the level took it out of the show (LevelConfig.failures). */
   lost?: LostInfo;
+  /** What sense() returns for it now, when the level's robots have sense(). */
+  sensed?: SenseEntry[];
   lastError: DroneEvent | null;
   events: DroneEvent[];
   log: LogLine[];

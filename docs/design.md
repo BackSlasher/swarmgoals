@@ -168,7 +168,7 @@ move(dx, dy)  stop()                   // one cell per tick on the horizontal pl
 neighbors()                            // live robots in comm range (radio): [{id, dx, dy, dist, data}]; dead robots don't transmit
 plan()                                 // the level's read-only data, the same for every robot; plan()[id()] where rows are per robot
 broadcast(key, value)  listen(key, fn) // delivered next tick; size-limited
-sense()                                // physical sensing in sensor range: walls, trees, map edge, wrecks, targets
+sense()                                // physical sensing in sensor range (built for Act 2): [{kind, dx, dy}], kind "wall", "pallet" or "edge"; later wrecks, shelves, stations
 stigmergy.put(k, v) / stigmergy.get(k) // spreads hop by hop, eventually consistent
 swarm.join(g) / swarm.leave(g) / swarm.in_group(g)
 log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
@@ -195,7 +195,9 @@ log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
   - Longer rotations (A→B→C→A), since no two robots pass through each other.
 - The rules are symmetric and don't depend on id order: there is never a "winner" in a conflict.
 - **A crash is a debugging moment, not just a fail screen.** The UI should name the tick and the robots involved, show where they were heading, and offer to rewind a few ticks and jump to each robot's code.
-- **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this. Live robots are seen through `neighbors()`; static things (walls, trees, the map edge, wrecks) through `sense()`.
+- **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this (`comm.range` and `sensorRange` are integers >= 2, and a level with pallets must give its robots `sense()`). Live robots are seen through `neighbors()`; static things (walls, pallets, the map edge, later wrecks) through `sense()`.
+- **`sense()` (built 2026-12-19, roadmap item 9):** returns a fresh array of frozen `{kind, dx, dy}` entries for every cell within `sensorRange` (Chebyshev, level setting, default 2) of the robot, its own cell included, that holds something: `"wall"` (the fixture layer: `obstacles` and `walls`), `"pallet"` (the object layer: `pallets`, replaced per test) or `"edge"` (a cell beyond the map, one entry per cell, so `blocked(dx, dy)` treats the edge like a wall). Free cells and robots aren't listed. Sorted by `dy`, then `dx`. It is a read, so it works in top-level code too. Cost: 1 instruction for the call plus 1 per entry; the array is charged to memory, the entries are shared. Gated per level (`api`); it arrives in 2-1 Night shift. A pallet is an obstacle to every robot: driving into one is an `obstacle` crash with `hit: "pallet"` ("drone 0 hit a pallet at (1,3)").
+- **Chassis (built 2026-12-19):** `chassis: "air" | "ground"` (default `"air"`). Ground robots are drawn as wheeled lifters (2D: four wheels at the sides; 3D: a squat body on four wheels, no rotors, no hover); the rules are the same. A ground level may not schedule `failures` yet: a ground robot that dies must leave a wreck (roadmap item 8), which arrives with 2-7 Low battery.
 
 ### Robot deaths
 - **Deaths caused by the player's code end the run.** These are bugs: collisions, runtime errors and hitting the memory cap. Going over the CPU budget is not a death: the robot skips the tick or continues on the next one, depending on the level.
@@ -215,7 +217,7 @@ Neighbour queries use a spatial hash grid. All randomness comes from one world P
 ### Level format (draft JSON)
 Map size, obstacles, spawn mode and zones, chassis and count for each program group, targets, physics, comms parameters (range, latency, loss, bandwidth), budgets (CPU, memory, battery), goal predicate with hold duration, checkpoints, time limit and test cases.
 
-A test case (`src/engine/testcase.ts`) may replace the level's `spawn`, `seed`, `boot`, `droneCount`, `goal` and `plan`; `applyTestCase` builds the config it runs with, and the level file validator normalises every test's config and places its spawn, naming the test in any error (a test with its own drone count needs a spawn and boot list of that size). The live view (its pad, Plan tab and ghost) follows the shown test. Broadcast limits are comm options, `maxKeys` (default 16 per tick) and `maxValueBytes` (default 256 bytes of JSON per value); a level that sets smaller ones lists them in the Brief's technical line, and a refused broadcast's error names the limit ("...this level's radios carry 1 key per tick, and `l` was already sent, so `r` can't go too...", "...carry at most 3 bytes per value: a whole number up to 999, or down to -99").
+A test case (`src/engine/testcase.ts`) may replace the level's `spawn`, `seed`, `boot`, `droneCount`, `goal`, `plan`, `failures` and `pallets`; `applyTestCase` builds the config it runs with, and the level file validator normalises every test's config and places its spawn, naming the test in any error (a test with its own drone count needs a spawn and boot list of that size). The live view (its pad, Plan tab and ghost) follows the shown test. Broadcast limits are comm options, `maxKeys` (default 16 per tick) and `maxValueBytes` (default 256 bytes of JSON per value); a level that sets smaller ones lists them in the Brief's technical line, and a refused broadcast's error names the limit ("...this level's radios carry 1 key per tick, and `l` was already sent, so `r` can't go too...", "...carry at most 3 bytes per value: a whole number up to 999, or down to -99").
 
 ## 10. Open questions
 
@@ -264,7 +266,7 @@ A test case (`src/engine/testcase.ts`) may replace the level's `spawn`, `seed`, 
   - Not yet tested in Firefox or Safari.
 - **Spike decisions:**
   - ~~Drone ids start at 1 (confirmed).~~ Superseded with the switch to JS (2026-12-16): ids start at 0, like JS arrays, so `plan()[id()]` works.
-  - ~~Fried drones appear in `neighbors()`.~~ Superseded by *Robot deaths*. Errors and memory deaths now end the run (done), and `neighbors()` lists only live robots (done, 2026-12-16). Still to do: `sense()`.
+  - ~~Fried drones appear in `neighbors()`.~~ Superseded by *Robot deaths*. Errors and memory deaths now end the run (done), and `neighbors()` lists only live robots (done, 2026-12-16). `sense()` is done too (2026-12-19).
   - Still awaiting review:
     - In yield budget mode, a pending move applies on the tick `step()` completes.
     - `random_in_zone` spawns have an opt-in `connected` flag that redraws them deterministically until the swarm starts comm-connected.

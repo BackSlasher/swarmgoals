@@ -900,7 +900,7 @@ function load(): void {
   send({ type: "setBreakpoints", lines: editor.breakpoints });
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
   const run = applyTestCase(cfg, test).level;
-  renderer.setPad(padFor(run.spawn, run.goal, run.width));
+  renderer.setPad(run.chassis === "ground" ? [] : padFor(run.spawn, run.goal, run.width)); // ground robots start at a dock, not a launch pad
   send({ type: "load", level: cfg, source, test, runtime: runtimeKind() });
   send({ type: "setSpeed", ticksPerSecond: speedFromSlider() });
   if (state.selected !== null) send({ type: "inspect", droneId: state.selected });

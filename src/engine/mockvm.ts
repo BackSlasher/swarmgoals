@@ -14,6 +14,7 @@ import type {
   StepResult,
 } from "./vm";
 import { HostError } from "./vm";
+import type { SenseEntry } from "./types";
 import { Xoshiro128ss } from "./prng";
 
 /** Mirror of the drone API, bound to one drone. */
@@ -23,6 +24,7 @@ export interface MockApi {
   move(dx: number, dy: number): void;
   stop(): void;
   neighbors(): Neighbor[];
+  sense(): SenseEntry[];
   broadcast(key: string, value: DroneValue): void;
   light(r: number, g: number, b: number): void;
   status(label: string): void;
@@ -66,6 +68,7 @@ class MockDroneVM implements DroneVM {
       move: (dx, dy) => host.move(i, dx, dy),
       stop: () => host.stop(i),
       neighbors: () => host.neighbors(i),
+      sense: () => host.sense(i),
       broadcast: (k, v) => host.broadcast(i, k, v),
       light: (r, g, b) => host.light(i, r, g, b),
       status: (s) => host.status(i, s),

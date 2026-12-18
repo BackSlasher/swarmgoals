@@ -38,6 +38,8 @@ export interface DroneApi {
   move(dx: number, dy: number): void;
   stop(): void;
   neighbors(): unknown[];
+  /** Fresh array of frozen {kind, dx, dy} entries. */
+  sense(): unknown[];
   broadcast(key: string, value: unknown): void;
   light(r: number, g: number, b: number): void;
   status(label: string): void;
@@ -279,6 +281,15 @@ export const NATIVES: readonly NativeDef[] = [
   },
   { name: "stop", host: true, impl: (c) => (c.api.stop(), undefined) },
   { name: "neighbors", host: true, impl: (c) => c.api.neighbors() },
+  {
+    name: "sense",
+    host: true,
+    impl: (c) => {
+      const r = c.api.sense();
+      c.charge(r.length); // 1 per entry, like an array method touching it
+      return r;
+    },
+  },
   {
     name: "broadcast",
     host: true,

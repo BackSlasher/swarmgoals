@@ -46,7 +46,7 @@ Expressions:
 - `typeof`, and `in` on objects and arrays.
 
 Library:
-- **Drone API:** `id`, `pos`, `move`, `stop`, `neighbors`, `broadcast`, `light`, `status`, `log`, `plan`, `random`. Ids are 0-based.
+- **Drone API:** `id`, `pos`, `move`, `stop`, `neighbors`, `sense`, `broadcast`, `light`, `status`, `log`, `plan`, `random`. Ids are 0-based.
 - **Math:** `floor`, `ceil`, `round`, `trunc`, `abs`, `sign`, `sqrt`, `min`, `max`, `hypot`, `pow`, `PI`, `E`.
 - **Object:** `keys`, `values`, `entries`.
 - **Array:** `Array.isArray`.
@@ -66,7 +66,7 @@ Library:
 - statements: `try`/`throw`, `for…in`, `delete`;
 - operators: `==`/`!=`, bitwise operators, `instanceof`, the comma operator, `||=`/`&&=`/`??=`, regular expressions;
 - semantic checks: assigning to a `const`, use before declaration (textually, in the same function), array holes, destructuring into anything but variables, and `let x;` without a starting value (section 2, "Missing values");
-- shadowing: a declaration (`let`, `const`, a function name, a function or arrow parameter, a `for`/`for…of` loop variable, a destructured name) whose name is visible from an enclosing scope, top level included, wherever in that scope it is declared: `` `rank` is already declared on line 3, in an enclosing scope. Give this one a different name. `` A declaration may not take a builtin's name either (`id`, `pos`, `move`, `stop`, `neighbors`, `broadcast`, `light`, `status`, `log`, `plan`, `random`, `Number`, `String`, `parseInt`, `parseFloat`, `same`, `Math`, `Object`, `Array`, `JSON`): `` `pos` is a built-in; pick another name, like `p` or `here` ``. Sibling scopes may reuse a name (two functions each with a local `x`, two loops each with `i`). A named function expression's own name is not a binding here and is not checked. The prelude (section 3) is exempt;
+- shadowing: a declaration (`let`, `const`, a function name, a function or arrow parameter, a `for`/`for…of` loop variable, a destructured name) whose name is visible from an enclosing scope, top level included, wherever in that scope it is declared: `` `rank` is already declared on line 3, in an enclosing scope. Give this one a different name. `` A declaration may not take a builtin's name either (`id`, `pos`, `move`, `stop`, `neighbors`, `sense`, `broadcast`, `light`, `status`, `log`, `plan`, `random`, `Number`, `String`, `parseInt`, `parseFloat`, `same`, `Math`, `Object`, `Array`, `JSON`): `` `pos` is a built-in; pick another name, like `p` or `here` ``. Sibling scopes may reuse a name (two functions each with a local `x`, two loops each with `i`). A named function expression's own name is not a binding here and is not checked. The prelude (section 3) is exempt;
 - unavailable globals: `globalThis`, `window`, `document`, `eval`, `Function`, `Reflect`, `Proxy`, `Symbol`, `Map`, `Set`, `WeakMap`, `BigInt`, `Intl`, `Date`, `console`, `setTimeout`, `fetch`, `require`, `Math.random`, `Math.sin` and the like;
 - namespaces used as values (`const M = Math`);
 - game built-ins the level's robots lack (`LevelConfig.api`, `src/engine/api.ts`; omitted, every one is there). Any mention of one is refused, not only a call: a reference, an assignment, `{ random }` and also `typeof random` (unlike an undeclared name, whose `typeof` is `"undefined"`: a drone can't test for a built-in it will never have, so the strict answer is the helpful one). The message names the level that brings it in Act 1, `` `random()` isn't available yet: it arrives in 1-7 Dibs ``, and otherwise says `` `light()` isn't available here: these drones don't have it ``. The name stays reserved: declaring it is refused with `` `random` is the name of a drone built-in (it arrives in 1-7 Dibs); pick another name, like `r` or `roll` `` (code carried forward to the level that has it would break there). "Did you mean" suggestions never offer one, and `Math.random` stops pointing at `random()`. Language built-ins (`Math`, `Object`, `Array`, `Number`, `String`, `JSON`, `parseInt`, `parseFloat`, `same`) are never gated;
@@ -178,7 +178,8 @@ Template literals, `String(x)`, `Number(x)`, `parseInt` and the other explicit c
   - `Math.min`, `max` and `hypot` with many arguments;
   - `same(a, b)`, per array element and object key compared; and `===`/`!==` on two different objects, which walk them the same way (section 2, "Comparing contents");
   - spreads (`SPREADA`, `CALLV`, `OBJSPREAD`, `RESTA`, `RESTO`);
-  - `JSON.stringify` and `JSON.parse`, per value.
+  - `JSON.stringify` and `JSON.parse`, per value;
+  - `sense()`, per entry it returns.
 - **String builtins** cost 1 more per 16 characters they scan or produce, rounded up: `indexOf`, `includes`, `split` (plus 1 per part), `toUpperCase`, `trim`, `padStart`, `repeat`, `slice`, `join`, `log`, and so on. `+` and template literals cost 1 instruction whatever the length: their cost is in memory (section 4).
 - **Callback methods** (`map`, `filter`, `find`, `findIndex`, `some`, `every`, `forEach`, `reduce`, `sort`) are bytecode from `prelude.ts`. Their loops and the callbacks count instruction by instruction, and a budget can run out inside a callback and resume there.
 - **Superinstructions** cost 1 like any other instruction:
@@ -248,7 +249,7 @@ No script value is or leads to a host object, function or prototype:
 
 ### Engine data: share frozen, or copy?
 
-`plan()` data is copied once per runtime into frozen script-prototype objects and shared by all drones. `neighbors()` returns fresh wrapper objects on each call (`{id, dx, dy, dist, data}`, writable, the drone's own). `data` is the engine's frozen inbox itself. `pos()` returns a fresh frozen array with `x` and `y` properties. A write to frozen data throws ``this value is read-only: it comes from plan() or a neighbour's broadcast; copy it …`` (also from `push`, `sort`, `splice`, `fill`, `reverse` and `length =`). So engine values cannot be changed by a script, and players get a clear error instead of a silent copy.
+`plan()` data is copied once per runtime into frozen script-prototype objects and shared by all drones. `neighbors()` returns fresh wrapper objects on each call (`{id, dx, dy, dist, data}`, writable, the drone's own). `data` is the engine's frozen inbox itself. `pos()` returns a fresh frozen array with `x` and `y` properties. `sense()` returns a fresh array (the drone's own, charged to its memory) of frozen `{kind, dx, dy}` entries, one script object per distinct entry, cached by the runtime and shared by every drone (so the entries cost no memory, and two reads of the same thing are `===`). A write to frozen data throws ``this value is read-only: it comes from plan(), pos(), sense() or a neighbour's broadcast; copy it …`` (also from `push`, `sort`, `splice`, `fill`, `reverse` and `length =`). So engine values cannot be changed by a script, and players get a clear error instead of a silent copy.
 
 The alternative, a fresh mutable copy on each `neighbors()` call, is available as `new JsRuntime({ hostData: "copy" })`. It is charged to the drone's memory and gives identical results (same state hash). It costs about 30% more per tick on gather-500:
 

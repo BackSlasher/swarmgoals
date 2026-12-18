@@ -12,6 +12,11 @@ export type V3 = [number, number, number];
 /** Drone body: a cube of side DRONE_SIZE whose bottom hovers at DRONE_HOVER above the field. */
 export const DRONE_SIZE = 0.72;
 export const DRONE_HOVER = 0.18;
+/** Ground robots (Act 2): wheel radius (the body's clearance) and the body's height as a share of DRONE_SIZE. */
+export const GROUND_HOVER = 0.1;
+/** Ground robots' wheel radius: a little more than the clearance, so the wheels show at the sides. */
+export const WHEEL_RADIUS = 0.12;
+export const GROUND_BODY = 0.62;
 /** Top of the drone including the rotor discs. */
 export const DRONE_TOP = DRONE_HOVER + DRONE_SIZE + 0.04;
 

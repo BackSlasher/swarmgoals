@@ -29,8 +29,9 @@ describe("level registry", () => {
     }
   });
 
-  it("loads Act 1 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore"]);
+  it("loads Act 1 and then Act 2 in order, all marked as drafts, with plan data and no per-level view", () => {
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore", "night-shift"]);
+    expect(LEVELS.map((l) => `${l.act}-${l.order}`).at(-1)).toBe("2-1");
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -40,9 +41,9 @@ describe("level registry", () => {
     }
   });
 
-  it("launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
+  it("Act 1 launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
     // Right of way and Dibs are the exceptions: the wind left the drones over the water, and row 0 is where they land.
-    for (const l of LEVELS.filter((x) => x.id !== "right-of-way" && x.id !== "dibs")) {
+    for (const l of LEVELS.filter((x) => x.act === 1 && x.id !== "right-of-way" && x.id !== "dibs")) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;
         const lo = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y);
@@ -123,7 +124,7 @@ describe("level registry", () => {
   });
 
   it("planIndex \"id\" marks the levels where plan()[id()] is each drone's own row", () => {
-    expect(LEVELS.filter((l) => l.planIndex === "id").map((l) => l.id)).toEqual(["first-light", "crossing-paths", "dibs"]);
+    expect(LEVELS.filter((l) => l.planIndex === "id").map((l) => l.id)).toEqual(["first-light", "crossing-paths", "dibs", "night-shift"]);
   });
 
   it("validation names the file and the problem", () => {
@@ -182,7 +183,7 @@ describe("level registry", () => {
   });
 });
 
-describe("Act 1 on the JS runtime", () => {
+describe("Campaign levels on the JS runtime", () => {
   it("every reference solution passes on every test case", () => {
     for (const l of LEVELS) {
       const r = verify(l, solutionFor(l));
@@ -207,6 +208,7 @@ describe("Act 1 on the JS runtime", () => {
       dibs: { codeSize: 287, ticks: 46, drones: 8, energy: 94 },
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
+      "night-shift": { codeSize: 144, ticks: 10, drones: 4, energy: 30 },
     });
   });
 

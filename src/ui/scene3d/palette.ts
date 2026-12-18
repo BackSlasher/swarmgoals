@@ -40,6 +40,11 @@ export interface ScenePalette3D {
   crash2: string;
   spark: string;
   obstacle: string;
+  /** A pallet on the floor (a wooden crate), and a ground robot's wheels. */
+  pallet: string;
+  tread: string;
+  /** A ground robot's body with its LED off. */
+  lifter: string;
   /** Coordinate axes beside the field: the x / y arrows and the "(0, 0)" label (drawn faint). */
   axis: string;
   /** Lit things glow (halos, glow pools, rim halo). */
@@ -88,6 +93,9 @@ export const NEON_NIGHT: ScenePalette3D = {
   crash2: "#ff6ad5",
   spark: "#ffd27a",
   obstacle: "#4a3a8c",
+  pallet: "#e89a5b",
+  tread: "#1a0f3a",
+  lifter: "#4fd1c5",
   axis: "#bbaeea",
   glow: true,
   fieldFar: "#221552",
@@ -129,6 +137,9 @@ export interface ThemeScene {
   crash2?: string;
   spark?: string;
   obstacle?: string;
+  pallet?: string;
+  tread?: string;
+  lifter?: string;
   axis?: string;
   glow?: boolean;
 }
@@ -151,6 +162,9 @@ const SHARED = [
   "crash2",
   "spark",
   "obstacle",
+  "pallet",
+  "tread",
+  "lifter",
   "axis",
 ] as const;
 

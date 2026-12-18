@@ -7,7 +7,7 @@
 
 /** Every game built-in, in the order the reference lists them. Must match the
  *  host natives of src/jsvm/builtins.ts (a test checks). */
-export const GAME_API = ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"] as const;
+export const GAME_API = ["id", "pos", "move", "stop", "neighbors", "sense", "broadcast", "light", "status", "log", "plan", "random"] as const;
 
 export type GameApi = (typeof GAME_API)[number];
 
@@ -17,13 +17,14 @@ export function isGameApi(name: string): name is GameApi {
   return GAME_API_SET.has(name);
 }
 
-/** Act 1's built-ins that arrive after 1-1, with the level that introduces each
+/** The built-ins that arrive after 1-1, with the level that introduces each
  *  (docs/levels-plan.md section 1.4). Once introduced an API stays: later levels
  *  that lack it would need their own reason, and get the generic one. */
 export const API_ARRIVES: Readonly<Partial<Record<GameApi, string>>> = {
   neighbors: "1-4 Head count",
   broadcast: "1-5 Count off",
   random: "1-7 Right of way",
+  sense: "2-1 Night shift",
 };
 
 /** Why `name` (a game built-in) isn't there, in the game's words: "it arrives in 1-7 Right of way". */

@@ -48,15 +48,16 @@ export const PREMADES: readonly Premade[] = [
     label: "Walls (20)",
     description: "Two groups split by a wall meet through the gap.",
     codeKey: "walls:js",
-    make: () => withMapPlan(sandboxLevel(20)),
+    make: () => withFieldPlan(sandboxLevel(20)),
     program: "chaos",
     script: "walls",
   },
 ];
 
-/** The level with plan() set to its map (width, height and walls), so drones know where the walls are. */
-function withMapPlan(level: LevelConfig): LevelConfig {
-  return { ...level, plan: { width: level.width, height: level.height, walls: (level.walls ?? []).map((r) => ({ ...r })) } };
+/** The level with plan() set to the field's size. Where the walls are is not in
+ *  the plan: drones find them (and the gap) with sense(). */
+function withFieldPlan(level: LevelConfig): LevelConfig {
+  return { ...level, plan: { width: level.width, height: level.height } };
 }
 
 export function premadeById(id: string | null | undefined): Premade | undefined {

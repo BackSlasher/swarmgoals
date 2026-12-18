@@ -1,6 +1,6 @@
 // Content tests for per-level API gating (LevelConfig.api, src/engine/api.ts):
 // every script a level ships (reference solution, starter, decoys) loads with
-// the built-ins that level's robots have, and Act 1 brings each API where
+// the built-ins that level's robots have, and each level brings each API where
 // docs/levels-plan.md section 1.4 says. Decoys may still fail at run time, as
 // designed (test/levels/decoys.test.ts).
 
@@ -27,22 +27,22 @@ describe.each(LEVELS.map((l) => [l.id, l] as const))("%s", (_id, level) => {
     expect(() => compileProgram(src, { api }), name).not.toThrow();
   });
 
-  if (level.act === 1) {
-    it("lists its API as the plan says (section 1.4)", () => {
-      expect(api, "Act 1 levels list their api explicitly").toBeDefined();
-      const want = GAME_API.filter((n) => {
-        const at = API_ARRIVES[n];
-        return !at || Number(/^1-(\d+) /.exec(at)![1]) <= level.order;
-      });
-      expect([...api!].sort()).toEqual([...want].sort());
+  it("lists its API as the plan says (section 1.4): everything that has arrived by this level", () => {
+    expect(api, "campaign levels list their api explicitly").toBeDefined();
+    const want = GAME_API.filter((n) => {
+      const at = API_ARRIVES[n];
+      if (!at) return true;
+      const [, act, order] = /^(\d+)-(\d+) /.exec(at)!.map(Number);
+      return act! < level.act || (act === level.act && order! <= level.order);
     });
-  }
+    expect([...api!].sort()).toEqual([...want].sort());
+  });
 });
 
-describe("API_ARRIVES names real Act 1 levels", () => {
+describe("API_ARRIVES names real levels", () => {
   it.each(Object.entries(API_ARRIVES))("%s: %s", (_name, at) => {
-    const [, order, title] = /^1-(\d+) (.+)$/.exec(at!)!;
-    const l = LEVELS.find((x) => x.act === 1 && x.order === Number(order));
+    const [, act, order, title] = /^(\d+)-(\d+) (.+)$/.exec(at!)!;
+    const l = LEVELS.find((x) => x.act === Number(act) && x.order === Number(order));
     expect(l?.title).toBe(title);
   });
 });

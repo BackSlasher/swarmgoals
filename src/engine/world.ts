@@ -7,7 +7,7 @@ import { type Breakpoint, breakpointLinesFor, normalizeBreakpoints } from "./bre
 import type { DroneVM, HostBridge, DroneRuntime, DroneValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
 import { GoalTracker, type GoalView, isDark, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
-import { type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
+import { CELL_PALLET, CELL_WALL, type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
 import { resolveMoves } from "./resolve";
 import { SpatialHash } from "./spatial";
@@ -28,6 +28,7 @@ import type {
   PauseInfo,
   RGB,
   RunOutcome,
+  SenseEntry,
   StepEnd,
   WorldSnapshot,
 } from "./types";
@@ -233,7 +234,10 @@ export class World implements HostBridge {
   private readonly ys: Int32Array;
   private readonly hash: SpatialHash;
   private readonly obstaclesFlat: number[];
+  private readonly palletsFlat: number[];
   private readonly maxLinks: number;
+  /** The level's robots have sense() (LevelConfig.api lists it, or has no list). */
+  private readonly hasSense: boolean;
   private readonly goal: GoalTracker | null;
   private readonly goalView: GoalView;
   private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0, moves: 0, ledTicks: 0 };
@@ -249,6 +253,7 @@ export class World implements HostBridge {
     this.seed = opts.seed >>> 0;
     this.runtime = opts.runtime;
     this.maxLinks = opts.maxLinks ?? 4000;
+    this.hasSense = !this.level.config.api || this.level.config.api.includes("sense");
     const { grid, config } = this.level;
     const rng = Xoshiro128ss.fromSeed(this.seed);
     const spawns = placeSpawns(this.level, rng);
@@ -257,6 +262,7 @@ export class World implements HostBridge {
     this.ys = new Int32Array(n);
     this.hash = new SpatialHash(grid.width, grid.height, config.comm.range);
     this.obstaclesFlat = this.level.obstacleCells.flatMap((c) => [c.x, c.y]);
+    this.palletsFlat = this.level.palletCells.flatMap((c) => [c.x, c.y]);
     const seeds: number[] = [];
     for (let i = 0; i < n; i++) {
       this.xs[i] = spawns[i]!.x;
@@ -1030,6 +1036,32 @@ export class World implements HostBridge {
     });
   }
 
+  /** sense(): what is physically within sensorRange (Chebyshev) of the robot, its
+   *  own cell included: a "wall" for each fixture cell, a "pallet" for each pallet,
+   *  an "edge" for each cell beyond the map. Free cells and robots aren't listed
+   *  (neighbors() is how robots see each other). Sorted by dy, then dx, from
+   *  (-r, -r) to (r, r): the order of the grid's rows. A read, so it works in setup too. */
+  sense(drone: number): SenseEntry[] {
+    this.drone(drone);
+    const x = this.xs[drone]!;
+    const y = this.ys[drone]!;
+    const { grid, blocked, sensorRange: r } = this.level;
+    const out: SenseEntry[] = [];
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const cx = x + dx;
+        const cy = y + dy;
+        if (!grid.inBounds(cx, cy)) out.push({ kind: "edge", dx, dy });
+        else {
+          const b = blocked[grid.index(cx, cy)];
+          if (b === CELL_WALL) out.push({ kind: "wall", dx, dy });
+          else if (b === CELL_PALLET) out.push({ kind: "pallet", dx, dy });
+        }
+      }
+    }
+    return out;
+  }
+
   broadcast(drone: number, key: string, value: DroneValue): void {
     const d = this.drone(drone);
     this.noActionInSetup("broadcast", drone);
@@ -1144,6 +1176,9 @@ export class World implements HostBridge {
       width: grid.width,
       height: grid.height,
       obstacles: this.obstaclesFlat,
+      ...(this.palletsFlat.length ? { pallets: this.palletsFlat } : {}),
+      ...(this.level.chassis === "ground" ? { chassis: "ground" as const } : {}),
+      ...(this.hasSense ? { sensorRange: this.level.sensorRange } : {}),
       drones,
       links,
       linksTruncated: truncated,
@@ -1181,6 +1216,7 @@ export class World implements HostBridge {
       vmState: d.state,
       ...(d.bootTick > 1 ? { bootTick: d.bootTick, booting: !d.booted } : {}),
       ...(d.lost ? { lost: { ...d.lost } } : {}),
+      ...(this.hasSense && !d.lost ? { sensed: this.sense(i) } : {}),
       lastError: d.lastError,
       events: d.events.toArray(),
       log: d.log.toArray(),

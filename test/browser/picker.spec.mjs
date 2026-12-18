@@ -15,7 +15,8 @@ test("the title opens the level picker; a level row navigates and closes it", as
   await where.click();
   await expect(picker).toBeVisible();
   await expect(where).toHaveAttribute("aria-expanded", "true");
-  await expect(picker.locator(".picker-act")).toContainText("Act 1 · Light shows");
+  await expect(picker.locator(".picker-act").first()).toContainText("Act 1 · Light shows");
+  await expect(picker.locator(".picker-act").nth(1)).toContainText("Act 2 · Warehouse");
   await expect(picker.locator("[data-level]")).toHaveCount(await page.evaluate(() => window.swarm.puzzles.length)); // every registered level
   await expect(picker.locator('[data-level="crossing-paths"]')).toHaveClass(/active/);
   await expect(picker.locator('[data-level="crossing-paths"]')).toBeFocused();

@@ -12,12 +12,13 @@
 //             propagated to a fixed point (a stopped head crashes the queue behind it).
 // Allowed: following into a cell vacated in the same tick; rotations of length >= 3.
 
+import { CELL_PALLET } from "./level";
 import type { Cell, CrashReason, CrashReport } from "./types";
 
 export interface ResolveInput {
   width: number;
   height: number;
-  /** 1 = obstacle, indexed y * width + x. */
+  /** Non-zero = obstacle (CELL_WALL or CELL_PALLET), indexed y * width + x. */
   blocked: Uint8Array;
   /** Per drone (any order): */
   ids: readonly number[];
@@ -70,7 +71,7 @@ export function resolveMoves(input: ResolveInput): ResolveResult {
       crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "edge" });
     } else if (blocked[toIdx[i]!]) {
       crashed[i] = true;
-      crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "obstacle" });
+      crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "obstacle", ...(blocked[toIdx[i]!] === CELL_PALLET ? { hit: "pallet" as const } : {}) });
     }
   }
 

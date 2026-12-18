@@ -39,7 +39,7 @@ export function crashSentence(c: CrashReport): string {
     case "edge":
       return `drone ${d[0]} flew off the map at ${at[0]}`;
     case "obstacle":
-      return `drone ${d[0]} hit an obstacle at ${at[0]}`;
+      return `drone ${d[0]} hit ${c.hit === "pallet" ? "a pallet" : "an obstacle"} at ${at[0]}`;
     case "error":
       return `drone ${d[0]}'s code failed${atLine(c)}: ${stripLocation(c.message ?? "runtime error")}`;
     case "memory":

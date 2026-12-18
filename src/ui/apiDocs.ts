@@ -88,6 +88,21 @@ export const DRONE_API: readonly ApiDoc[] = [
     apply: "neighbors()",
   },
   {
+    name: "sense",
+    signature: "sense()",
+    summary: "What is physically around this robot: walls, pallets and the edge of the map within sensor range (2 cells, Chebyshev distance), its own cell included.",
+    returns: "an array of {kind, dx, dy}; kind is \"wall\", \"pallet\" or \"edge\"",
+    notes: [
+      "dx, dy: the thing's cell offset from this robot, so it is on cell (x + dx, y + dy). Free cells aren't listed.",
+      "\"edge\" is a cell beyond the map: driving into it is a crash, like driving into a wall.",
+      "Robots aren't in it: neighbors() lists them. It doesn't see through the plan either: it shows what is there now.",
+      "Sorted by dy, then dx. The array is your own; its entries are read-only.",
+      "Costs 1 instruction per entry.",
+      "Example: `const blocked = (dx, dy) => sense().some((s) => s.dx === dx && s.dy === dy)`",
+    ],
+    apply: "sense()",
+  },
+  {
     name: "broadcast",
     signature: "broadcast(key, value)",
     summary: "Publish a value under a key. Neighbours read it next tick in neighbors()[i].data[key].",
@@ -158,6 +173,13 @@ export const NEIGHBOR_FIELDS: readonly { name: string; doc: string }[] = [
 ];
 
 /** The fields of a pos() result. */
+/** The fields of a sense() entry (editor completion and hover). */
+export const SENSE_FIELDS: readonly { name: string; doc: string }[] = [
+  { name: "kind", doc: 'What is there: "wall", "pallet" or "edge" (a cell beyond the map).' },
+  { name: "dx", doc: "Its column offset from this robot: -1 is one cell to the left." },
+  { name: "dy", doc: "Its row offset from this robot: 1 is one cell forward." },
+];
+
 export const POS_FIELDS: readonly { name: string; doc: string }[] = [
   { name: "x", doc: "This drone's column: x grows to the right." },
   { name: "y", doc: "This drone's row: y grows forward, away from the pad (up on screen)." },

@@ -126,6 +126,12 @@ export interface ScenePalette {
   crash2: string;
   spark: string;
   obstacle: string;
+  /** A pallet left on the floor (Act 2's object layer): a wooden crate, warm against the walls. */
+  pallet: string;
+  /** Wheels of a ground robot (Act 2's lifters), at the sides of the body. */
+  tread: string;
+  /** A ground robot's body with its LED off: lifters are painted, so they stand out from the walls. */
+  lifter: string;
   /** Coordinate axes around the field: the x / y arrows and the "(0, 0)" label (the renderers draw them faint; give it opaque). */
   axis: string;
   /** Goal progress text on the field: normal, goal met (holding), done. */

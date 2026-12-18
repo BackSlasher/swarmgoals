@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatValue } from "./inspectorView";
+import { describeSensed, formatValue } from "./inspectorView";
 
 describe("formatValue", () => {
   it("writes values as JavaScript", () => {
@@ -34,5 +34,19 @@ describe("describeAction", () => {
     };
     expect(describeAction(d)).toMatch(/^lost: battery failure at tick 21\. The level took it out of the show \(not your code\)/);
     expect(formatInspect(d).split("\n")[0]).toBe("drone #4  was at (9, 7)  LOST: battery failure at tick 21");
+  });
+});
+
+describe("describeSensed", () => {
+  it("lists walls and pallets, marks the cell ahead, and counts edge cells", () => {
+    expect(describeSensed([])).toBe("nothing: no wall, pallet or edge in range");
+    expect(
+      describeSensed([
+        { kind: "edge", dx: -1, dy: -2 },
+        { kind: "edge", dx: 0, dy: -2 },
+        { kind: "wall", dx: 1, dy: 0 },
+        { kind: "pallet", dx: 0, dy: 1 },
+      ]),
+    ).toBe("wall (1, 0); pallet ahead (0, 1); 2 edge cells");
   });
 });

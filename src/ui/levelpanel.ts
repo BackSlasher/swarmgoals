@@ -10,7 +10,7 @@ import type { LevelProgress, ProgressMap } from "../levels/progress";
 import { referencePanel } from "./referencePanel";
 import { appStore, type JsonStore } from "../storage";
 import { droneCountRange } from "../engine/testcase";
-import { DEFAULT_MAX_KEYS, DEFAULT_MAX_VALUE_BYTES } from "../engine/level";
+import { DEFAULT_MAX_KEYS, DEFAULT_MAX_VALUE_BYTES, DEFAULT_SENSOR_RANGE } from "../engine/level";
 
 export const NUDGES_KEY = "swarmgoals.nudges.v1";
 
@@ -59,11 +59,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export function limitsLine(l: Pick<Level, "config" | "tests">): string {
   const c = l.config;
   const { min, max } = droneCountRange(c, l.tests);
-  const drones = min === max ? `${min} drones` : `${min} to ${max} drones (it varies by test)`;
+  const noun = c.chassis === "ground" ? "robot" : "drone";
+  const drones = min === max ? `${min} ${noun}s` : `${min} to ${max} ${noun}s (it varies by test)`;
+  // the sensor range, in campaign levels whose robots have sense()
+  const sensor = c.api?.includes("sense") ? `, sensor range ${c.sensorRange ?? DEFAULT_SENSOR_RANGE}` : "";
   const keys = c.comm.maxKeys ?? DEFAULT_MAX_KEYS;
   const bytes = c.comm.maxValueBytes ?? DEFAULT_MAX_VALUE_BYTES;
   const radio = keys !== DEFAULT_MAX_KEYS || bytes !== DEFAULT_MAX_VALUE_BYTES ? `, radios carry ${keys} broadcast key${keys === 1 ? "" : "s"} per tick of at most ${bytes} byte${bytes === 1 ? "" : "s"} each` : "";
-  return `${drones}, comm range ${c.comm.range}${radio}, time limit ${c.maxTicks} ticks, ${c.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(c.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`;
+  return `${drones}, comm range ${c.comm.range}${radio}${sensor}, time limit ${c.maxTicks} ticks, ${c.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(c.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`;
 }
 
 function scoreLine(s: Scores | null): string {

@@ -379,6 +379,8 @@ export class GridRenderer implements Renderer {
       this.rr(ox + s.obstacles[i]! * cell + oi, top(s.obstacles[i + 1]!) + oi, cell - 2 * oi, cell - 2 * oi, cell * 0.18);
       ctx.fill();
     }
+    // pallets (the object layer): wooden crates, slats across
+    if (s.pallets) this.drawPallets(s.pallets, top, pal);
 
     // the goal's ghost pixels and frame
     this.drawGoal(s, top, pal);
@@ -422,7 +424,9 @@ export class GridRenderer implements Renderer {
     ctx.stroke();
     }
 
-    // drones: LEDs as glowing rounded squares; dark bodies when the LED is off
+    // drones: LEDs as glowing rounded squares; dark bodies when the LED is off.
+    // Ground robots (Act 2) sit on four wheels that peek out at the sides.
+    const ground = s.chassis === "ground";
     const pad = Math.max(1, Math.floor(cell * 0.12));
     const r = cell * 0.2;
     for (const d of s.drones) {
@@ -433,6 +437,7 @@ export class GridRenderer implements Renderer {
       const w = cell - 2 * pad;
       const crashed = this.crashFx?.drones.has(d.id) ?? false;
       const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
+      if (ground) this.drawWheels(x, y, w, pal);
       this.rr(x, y, w, w, r);
       if (crashed) {
         const pulse = this.still ? 1 : 0.55 + 0.45 * Math.sin((now - this.crashFx!.start) / 140);
@@ -458,7 +463,7 @@ export class GridRenderer implements Renderer {
       } else {
         // a booting drone (not started yet) is drawn powered down: the dead body colour, a dashed edge
         const off = !d.alive || d.booting;
-        ctx.fillStyle = off ? pal.droneDead : pal.droneBody;
+        ctx.fillStyle = off ? pal.droneDead : ground ? pal.lifter : pal.droneBody;
         ctx.fill();
         ctx.strokeStyle = off ? withAlpha(pal.droneEdge, 0.5) : pal.droneEdge;
         ctx.lineWidth = 1.5;
@@ -527,8 +532,51 @@ export class GridRenderer implements Renderer {
         if (d.lost) continue;
         const [cx, cy] = center(d.id);
         const lit = d.alive && d.led[0] + d.led[1] + d.led[2] >= 30;
-        ctx.fillStyle = lit && brightness(d.led) > 110 ? pal.labelOnLit : pal.labelOnDark;
+        const painted = s.chassis === "ground" && d.alive && !d.booting; // a lifter's body is light
+        ctx.fillStyle = (lit && brightness(d.led) > 110) || (!lit && painted) ? pal.labelOnLit : pal.labelOnDark;
         ctx.fillText(String(d.id), cx, cy + cell * 0.03);
+      }
+    }
+  }
+
+  /** Pallets: warm wooden crates, a little smaller than a wall block, with two slats across. */
+  private drawPallets(cells: number[], top: (y: number) => number, pal: ScenePalette): void {
+    const { ctx, cell, ox } = this;
+    const inset = Math.max(1, cell * 0.12);
+    const w = cell - 2 * inset;
+    for (let i = 0; i < cells.length; i += 2) {
+      const x = ox + cells[i]! * cell + inset;
+      const y = top(cells[i + 1]!) + inset;
+      ctx.fillStyle = pal.pallet;
+      this.rr(x, y, w, w, cell * 0.1);
+      ctx.fill();
+      if (cell < 10) continue;
+      ctx.strokeStyle = withAlpha(pal.tread, 0.55);
+      ctx.lineWidth = Math.max(1, cell * 0.05);
+      ctx.beginPath();
+      for (const f of [1 / 3, 2 / 3]) {
+        ctx.moveTo(x + w * 0.12, y + w * f);
+        ctx.lineTo(x + w * 0.88, y + w * f);
+      }
+      ctx.stroke();
+      this.rr(x + 0.5, y + 0.5, w - 1, w - 1, cell * 0.1);
+      ctx.stroke();
+    }
+  }
+
+  /** A ground robot's four wheels, drawn before its body so they peek out at the left and right. */
+  private drawWheels(x: number, y: number, w: number, pal: ScenePalette): void {
+    const { ctx } = this;
+    const ww = Math.max(2, w * 0.2);
+    const wh = Math.max(3, w * 0.3);
+    ctx.fillStyle = pal.tread;
+    ctx.strokeStyle = pal.droneEdge; // a light rim, so the dark wheels show on the dark floor
+    ctx.lineWidth = 1;
+    for (const wx of [x - ww * 0.6, x + w - ww * 0.4]) {
+      for (const wy of [y + w * 0.08, y + w * 0.92 - wh]) {
+        this.rr(wx, wy, ww, wh, ww * 0.35);
+        ctx.fill();
+        ctx.stroke();
       }
     }
   }

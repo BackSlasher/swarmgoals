@@ -8,7 +8,7 @@ import type { WorldSnapshot } from "../../src/engine/types";
 import { EXAMPLE_SCRIPTS, premadeById } from "../../src/sandbox/premades";
 import { createJsRuntime } from "../../src/worker/jsRuntime";
 
-const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
+const SEEDS = Array.from({ length: Number(process.env.WALLS_SEEDS ?? 40) }, (_, i) => i + 1);
 /** Largest bounding box side counted as compact for 20 drones. */
 const COMPACT = 7;
 
