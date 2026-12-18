@@ -13,7 +13,7 @@ import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, hover
 import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
 import { type FormatResult, formatCode, textChanges } from "./format";
-import { API_DOCS, type ApiDoc, apiNameAt, METHOD_DOCS, NAMESPACES } from "./apiDocs";
+import { type ApiDoc, apiDocsFor, apiNameAt, METHOD_DOCS, NAMESPACES } from "./apiDocs";
 import type { ErrorGroup } from "./diagnostics";
 import { type Breakpoint, breakpointDrone, breakpointLine, normalizeBreakpoints } from "../engine/breakpoints";
 
@@ -351,9 +351,20 @@ function inCommentOrString(state: EditorState, pos: number): boolean {
   return /comment|string/i.test(name);
 }
 
+// ---------------------------------------------------------------- the level's API
+// The game built-ins the level's robots have (LevelConfig.api; undefined: all).
+// Completion, hover and the live load check follow it: a built-in the level
+// lacks is neither offered nor documented, and naming it doesn't load.
+
+const setApiEffect = StateEffect.define<readonly string[] | undefined>();
+const apiState = StateField.define<readonly string[] | undefined>({
+  create: () => undefined,
+  update: (v, tr) => tr.effects.reduce((a, e) => (e.is(setApiEffect) ? e.value : a), v),
+});
+
 const apiHover = hoverTooltip((view, pos) => {
   const line = view.state.doc.lineAt(pos);
-  const hit = apiNameAt(line.text, pos - line.from);
+  const hit = apiNameAt(line.text, pos - line.from, view.state.field(apiState));
   if (!hit || inCommentOrString(view.state, pos)) return null;
   return { pos: line.from + hit.from, end: line.from + hit.to, above: true, create: () => ({ dom: docDom(hit.doc) }) };
 });
@@ -383,7 +394,7 @@ function completeApi(ctx: CompletionContext): CompletionResult | null {
   if (!word || (word.from === word.to && !ctx.explicit)) return null;
   const before = word.from > 0 ? ctx.state.sliceDoc(word.from - 1, word.from) : "";
   if (before === "." || before === "$") return null;
-  return { from: word.from, options: API_DOCS.map(completionOf), validFor: /^[\w.]*$/ };
+  return { from: word.from, options: apiDocsFor(ctx.state.field(apiState)).map(completionOf), validFor: /^[\w.]*$/ };
 }
 
 // ---------------------------------------------------------------- diagnostics: drone errors and live load errors
@@ -422,11 +433,11 @@ let compiler: Promise<Compiler> | null = null;
 
 /** The live check while typing (JS): the subset compiler's first load error, if any. The
  *  compiler (and acorn) load on first use, so they stay out of the page's first download. */
-async function compileDiagnostics(doc: Doc): Promise<Diagnostic[]> {
+async function compileDiagnostics(doc: Doc, api: readonly string[] | undefined): Promise<Diagnostic[]> {
   compiler ??= import("../jsvm/compile");
   const { CompileError, compileProgram } = await compiler;
   try {
-    compileProgram(doc.toString());
+    compileProgram(doc.toString(), { api });
     return [];
   } catch (e) {
     if (!(e instanceof CompileError)) return [];
@@ -594,11 +605,12 @@ export class CodeEditor {
         const doc = view.state.doc;
         const { groups, onSelectDrone } = this.runErrors;
         const run = runDiagnostics(doc, groups, onSelectDrone);
-        const live = (await compileDiagnostics(doc)).filter((d) => !groups.some((g) => g.kind === "load" && g.message === d.message));
-        if (view.state.doc !== doc) return run; // edited meanwhile: the next pass checks again
+        const api = view.state.field(apiState);
+        const live = (await compileDiagnostics(doc, api)).filter((d) => !groups.some((g) => g.kind === "load" && g.message === d.message));
+        if (view.state.doc !== doc || view.state.field(apiState) !== api) return run; // changed meanwhile: the next pass checks again
         return [...run, ...live];
       },
-      { delay: 400, needsRefresh: (u) => u.transactions.some((tr) => tr.effects.some((e) => e.is(runErrorsEffect))) },
+      { delay: 400, needsRefresh: (u) => u.transactions.some((tr) => tr.effects.some((e) => e.is(runErrorsEffect) || e.is(setApiEffect))) },
     );
     this.view = new EditorView({
       parent: opts.parent,
@@ -606,6 +618,7 @@ export class CodeEditor {
         doc: opts.doc,
         extensions: [
           breakpointGutter(this.selectedDrone),
+          apiState,
           basicSetup,
           lintGutter(),
           lint,
@@ -625,6 +638,13 @@ export class CodeEditor {
 
   get code(): string {
     return this.view.state.doc.toString();
+  }
+
+  /** The game built-ins the level's robots have (LevelConfig.api; undefined: all of them), for
+   *  completion, hover and the live load check. */
+  setApi(api: readonly string[] | undefined): void {
+    if (this.view.state.field(apiState) === api) return;
+    this.view.dispatch({ effects: setApiEffect.of(api) });
   }
 
   /** Replace the whole document (clears breakpoints, diagnostics and the debug line). */

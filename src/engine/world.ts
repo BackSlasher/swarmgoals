@@ -268,7 +268,7 @@ export class World implements HostBridge {
     // Create every drone record before loading any script: init() may call neighbors().
     for (let i = 0; i < n; i++) {
       const bootTick = config.boot?.[i] ?? 1;
-      const vm = opts.runtime.createDroneVM({ drone: i, seed: seeds[i]!, limits: config.vm, host: this });
+      const vm = opts.runtime.createDroneVM({ drone: i, seed: seeds[i]!, limits: config.vm, host: this, api: config.api });
       this.drones.push({
         id: i,
         vm,

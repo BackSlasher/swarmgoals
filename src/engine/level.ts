@@ -1,5 +1,6 @@
 // Level validation and normalisation, plus spawn placement.
 
+import { apiConfigError } from "./api";
 import type { Cell, LevelConfig, OnError, Rect } from "./types";
 import { keyframesOf, validateGoal } from "./goals";
 import { validatePlan } from "./plan";
@@ -116,6 +117,11 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
   }
 
   if (config.failures !== undefined) validateFailures(config, grid);
+
+  if (config.api !== undefined) {
+    const err = apiConfigError(config.api);
+    if (err) throw new LevelError(err);
+  }
 
   const blocked = new Uint8Array(grid.cellCount);
   for (const c of config.obstacles ?? []) {

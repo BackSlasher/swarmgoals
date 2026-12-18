@@ -82,7 +82,7 @@ describe.each(LEVELS.map((l) => [l.id, l] as const))("%s", (_id, level) => {
   const decoys = DECOYS.filter((d) => d.level === level.id);
   it.each(decoys.map((d) => [d.name, d] as const))("decoy %s fails", (_name, d) => {
     const mustCrash = d.name.startsWith("crash-");
-    expect(() => compileProgram(d.source), `${d.path} must compile`).not.toThrow();
+    expect(() => compileProgram(d.source, { api: level.config.api }), `${d.path} must compile (with the level's api)`).not.toThrow();
     const seen: TestResult[] = [];
     for (const t of level.tests) {
       const r = verifyTest(level.config, d.source, t, runtime);

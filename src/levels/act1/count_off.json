@@ -63,6 +63,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "Count off",
+    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan"],
     "width": 18,
     "height": 10,
     "droneCount": 12,

@@ -30,6 +30,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, scatters and numbers await designer review."},
   "config": {
     "name": "Dibs",
+    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
     "width": 16,
     "height": 10,
     "droneCount": 8,

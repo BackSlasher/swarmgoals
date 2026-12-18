@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NATIVES } from "../jsvm/builtins";
-import { API_DOCS, apiDoc, apiDocText, apiNameAt, LANGUAGE, METHOD_DOCS } from "./apiDocs";
+import { API_DOCS, apiDoc, apiDocsFor, apiDocText, apiNameAt, droneApiFor, LANGUAGE, languageRejected, METHOD_DOCS } from "./apiDocs";
 
 describe("API docs", () => {
   it("documents every builtin the JS VM registers", () => {
@@ -32,5 +32,23 @@ describe("API docs", () => {
     expect(apiNameAt(line, line.indexOf("map") + 1)?.doc.signature).toContain("arr.map");
     expect(apiNameAt(line, line.indexOf("length"))?.name).toBe("length");
     expect(apiNameAt("me.push", 4)).toBeNull(); // a field, not a call
+  });
+
+  it("hides the drone built-ins a level lacks (LevelConfig.api), never the helpers", () => {
+    const early = ["id", "pos", "move", "stop", "light", "status", "log", "plan"];
+    expect(droneApiFor(early).map((d) => d.name)).toEqual(early);
+    expect(droneApiFor(undefined).map((d) => d.name)).toContain("random");
+    const names = apiDocsFor(early).map((d) => d.name);
+    expect(names).not.toContain("random");
+    expect(names).not.toContain("neighbors");
+    expect(names).toContain("Math.floor");
+    expect(apiDoc("random", early)).toBeUndefined();
+    expect(apiDoc("Math.floor", early)).toBeDefined();
+    expect(apiNameAt("const r = random();", 11, early)).toBeNull();
+    expect(apiNameAt("const r = random();", 11)?.name).toBe("random");
+    expect(languageRejected(early).join("\n")).not.toMatch(/`random`/);
+    expect(languageRejected(undefined)).toBe(LANGUAGE.rejected);
+    // the shared notes don't point at a gated API
+    for (const d of droneApiFor(early)) expect(apiDocText(d), d.name).not.toMatch(/neighbors\(\)|broadcast\(|random\(\)/);
   });
 });

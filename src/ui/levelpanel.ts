@@ -195,7 +195,7 @@ export class LevelPanel {
         textContent: limitsLine(l),
       }),
     );
-    parts.push(referencePanel(this.referenceOpen, (open) => (this.referenceOpen = open)));
+    parts.push(referencePanel(this.referenceOpen, (open) => (this.referenceOpen = open), l.config.api));
     this.briefEl.replaceChildren(...parts);
   }
 

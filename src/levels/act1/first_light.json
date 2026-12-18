@@ -23,6 +23,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "First light",
+    "api": ["id", "pos", "move", "stop", "light", "status", "log", "plan"],
     "width": 16,
     "height": 12,
     "droneCount": 8,

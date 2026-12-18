@@ -176,6 +176,12 @@ export interface LevelConfig {
   boot?: number[];
   /** Level-caused failures, replaced per test like `boot` (see FailureConfig). */
   failures?: FailureConfig[];
+  /** The game built-ins the level's robots have (src/engine/api.ts GAME_API:
+   *  "id", "pos", "move", "neighbors", "random", ...). A script naming one that
+   *  isn't listed doesn't load ("`random()` isn't available yet: it arrives in
+   *  1-7 Dibs"). Language built-ins (Math, Object, JSON, ...) are never gated.
+   *  Omitted: every game built-in (the sandbox). */
+  api?: string[];
 }
 
 export type CrashReason =

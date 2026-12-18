@@ -531,15 +531,18 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   compile(source: string, chunkName: string): LoadResult {
     if (this.disposed || this.dead) return { ok: false, error: { message: "drone VM is not usable", line: null } };
     this.chunk = chunkName;
-    let prog = this.shared.programs.get(source);
+    // Keyed by the level's api too: the same source can load in one level and not in another.
+    const api = this.opts.api;
+    const key = api === undefined ? source : `${[...api].sort().join(",")}\0${source}`;
+    let prog = this.shared.programs.get(key);
     if (prog === undefined) {
       try {
-        prog = compileProgram(source);
+        prog = compileProgram(source, { api });
       } catch (e) {
         if (!(e instanceof CompileError)) throw e;
         prog = e;
       }
-      this.shared.programs.set(source, prog);
+      this.shared.programs.set(key, prog);
     }
     if (prog instanceof CompileError) {
       return { ok: false, error: { message: `${chunkName}:${prog.line}: ${prog.message} (column ${prog.column})`, line: prog.line } };

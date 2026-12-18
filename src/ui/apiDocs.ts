@@ -60,7 +60,7 @@ export const DRONE_API: readonly ApiDoc[] = [
       "The last move() or stop() in a tick wins. A drone that calls neither stays put.",
       "Two drones moving into the same cell, swapping cells, moving into a drone that stays, or leaving the map is a crash, and ends the run.",
       "An error in step() or running out of memory also ends the run, like a crash. Going over the instruction budget does not.",
-      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
+      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos() and plan() work anywhere.",
     ],
     apply: "move(",
   },
@@ -69,7 +69,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "stop()",
     summary: "Cancel this tick's move: the drone stays in its cell.",
     returns: "nothing",
-    notes: ["Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
+    notes: ["Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos() and plan() work anywhere."],
     apply: "stop()",
   },
   {
@@ -96,7 +96,7 @@ export const DRONE_API: readonly ApiDoc[] = [
       "Delivered next tick, never in the same tick.",
       "key: a string. value: null, a boolean, number, string, or an array or object of those (no functions). NaN, Infinity and -Infinity are refused: JSON would send them as null.",
       "Default limits: key 1-32 characters, value at most 256 bytes as JSON, at most 16 keys per tick. Some levels have smaller radios: the last line of the Brief says so. Broadcasting a key again in the same tick replaces it.",
-      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere.",
+      "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos() and plan() work anywhere.",
     ],
     apply: "broadcast(",
   },
@@ -105,7 +105,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "light(r, g, b)",
     summary: "Set the drone's LED colour. It stays until changed.",
     returns: "nothing",
-    notes: ["Each channel is clamped to 0-255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
+    notes: ["Each channel is clamped to 0-255. light(0, 0, 0) is off.", "Lit LEDs count towards the Energy score.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos() and plan() work anywhere."],
     apply: "light(",
   },
   {
@@ -113,7 +113,7 @@ export const DRONE_API: readonly ApiDoc[] = [
     signature: "status(label)",
     summary: 'Set a short label shown in the inspector and crash reports, e.g. status("heading out").',
     returns: "nothing",
-    notes: ["Kept until changed; at most 40 characters are shown. status() clears it.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos(), neighbors() and plan() work anywhere."],
+    notes: ["Kept until changed; at most 40 characters are shown. status() clears it.", "Only inside step(): top-level code runs once, before tick 1, and calling it there is a load error. Reads such as id(), pos() and plan() work anywhere."],
     apply: "status(",
   },
   {
@@ -182,6 +182,25 @@ export const HELPER_API: readonly ApiDoc[] = [
 /** Everything callable by name, for hover and completion. */
 export const API_DOCS: readonly ApiDoc[] = [...DRONE_API, ...HELPER_API];
 
+/** The drone API a level's robots have (LevelConfig.api; omitted: all of it). The
+ *  helpers are the language's and are always there. */
+export function droneApiFor(api: readonly string[] | undefined): readonly ApiDoc[] {
+  if (api === undefined) return DRONE_API;
+  const have = new Set(api);
+  return DRONE_API.filter((d) => have.has(d.name));
+}
+
+/** Everything callable by name in a level, for hover and completion. */
+export function apiDocsFor(api: readonly string[] | undefined): readonly ApiDoc[] {
+  return api === undefined ? API_DOCS : [...droneApiFor(api), ...HELPER_API];
+}
+
+/** LANGUAGE.rejected for a level: without random() it doesn't point at it. */
+export function languageRejected(api: readonly string[] | undefined): readonly string[] {
+  if (api === undefined || api.includes("random")) return LANGUAGE.rejected;
+  return LANGUAGE.rejected.map((t) => t.replace(" (use `random`)", ""));
+}
+
 const method = (name: string, signature: string, summary: string, returns: string, notes?: string[]): ApiDoc => ({ name, signature, summary, returns, notes, apply: `${name}(`, kind: "method" });
 
 /** What arrays have (strings have only `length` and `s[i]`). Offered after a dot. */
@@ -232,7 +251,7 @@ export const LANGUAGE = {
     "Ids and plan() rows start at 0.",
     "Strings have only `.length` and `s[i]`.",
     "plan() data, neighbours' broadcasts and pos() are read-only.",
-    "Top-level code runs once per drone, before tick 1: it can read (id(), pos(), neighbors(), plan(), random()) and log(), but actions (move, stop, broadcast, light, status) only work inside step().",
+    "Top-level code runs once per drone, before tick 1: it can read (id(), pos(), plan() and the other reads) and log(), but actions (move, stop, light, status and the like) only work inside step().",
   ],
   /** Missing values: the strict reads of src/jsvm (docs/jsvm.md, "Missing values"). */
   missing: [
@@ -257,11 +276,14 @@ export const LANGUAGE = {
 } as const;
 
 const BY_NAME = new Map(API_DOCS.map((d) => [d.name, d]));
+const DRONE_NAMES: ReadonlySet<string> = new Set(DRONE_API.map((d) => d.name));
 const METHOD_BY_NAME = new Map(METHOD_DOCS.map((d) => [d.name, d]));
 
-/** The doc for a name as written in code ("move", "Math.floor"), if any. */
-export function apiDoc(name: string): ApiDoc | undefined {
-  return BY_NAME.get(name);
+/** The doc for a name as written in code ("move", "Math.floor"), if any. With `api` (a level's
+ *  LevelConfig.api), a drone built-in the level lacks has none. */
+export function apiDoc(name: string, api?: readonly string[]): ApiDoc | undefined {
+  const d = BY_NAME.get(name);
+  return d && api !== undefined && DRONE_NAMES.has(name) && !api.includes(name) ? undefined : d;
 }
 
 /** The doc for an array method or `length`, if any. */
@@ -276,8 +298,9 @@ export function apiDocText(d: ApiDoc): string {
 
 /** The documented name at `offset` in a line of code and its extent: an API function
  *  (`move`), a namespace member (`Math.floor`, either half) or a method after a dot (`ns.map`).
- *  `doc` is the entry to show. Fields of the player's own objects (`me.x`) are not matched. */
-export function apiNameAt(text: string, offset: number): { name: string; from: number; to: number; doc: ApiDoc } | null {
+ *  `doc` is the entry to show. Fields of the player's own objects (`me.x`) are not matched, nor
+ *  drone built-ins missing from `api` (the level's LevelConfig.api). */
+export function apiNameAt(text: string, offset: number, api?: readonly string[]): { name: string; from: number; to: number; doc: ApiDoc } | null {
   const isIdent = (c: string | undefined) => !!c && /[\w$]/.test(c);
   let a = offset;
   let b = offset;
@@ -306,6 +329,6 @@ export function apiNameAt(text: string, offset: number): { name: string; from: n
     const d = NAMESPACES.has(ident) ? apiDoc(`${ident}.${dotAfter[1]}`) : undefined;
     return d ? { name: d.name, from: a, to: b + dotAfter[0].length, doc: d } : null;
   }
-  const d = apiDoc(ident);
+  const d = apiDoc(ident, api);
   return d ? { name: ident, from: a, to: b, doc: d } : null;
 }

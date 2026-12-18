@@ -63,6 +63,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, picture and numbers await designer review."},
   "config": {
     "name": "Head count",
+    "api": ["id", "pos", "move", "stop", "neighbors", "light", "status", "log", "plan"],
     "width": 16,
     "height": 12,
     "droneCount": 8,

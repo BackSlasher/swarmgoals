@@ -165,6 +165,9 @@ export interface DroneVMOptions {
   seed: number; // uint32 seed for this drone's math.random
   limits: VMLimits;
   host: HostBridge;
+  /** The game built-ins this level's robots have (LevelConfig.api); a script naming
+   *  another doesn't load. Omitted: all of them. */
+  api?: readonly string[];
 }
 
 /** Opaque copy of a runtime's VM state (M2 rewind checkpoints). */

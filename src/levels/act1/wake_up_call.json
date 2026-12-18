@@ -68,6 +68,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, frames and numbers await designer review."},
   "config": {
     "name": "Wake-up call",
+    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
     "width": 14,
     "height": 10,
     "droneCount": 10,

@@ -3,7 +3,7 @@
 // by default. The text is apiDocs.ts's, shared with the editor's hover and
 // completion. Styles: src/ui/style/app.css (.lp-ref).
 
-import { type ApiDoc, DRONE_API, HELPER_API, LANGUAGE, METHOD_DOCS } from "./apiDocs";
+import { type ApiDoc, droneApiFor, HELPER_API, LANGUAGE, languageRejected, METHOD_DOCS } from "./apiDocs";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -22,8 +22,9 @@ function entry(d: ApiDoc): HTMLElement {
   return el("div", "lp-ref-entry", el("code", "lp-ref-sig", d.signature), el("span", "lp-ref-ret", ` → ${d.returns}`), el("div", "", d.summary), ...(notes ? [notes] : []));
 }
 
-/** The reference as a folded <details>; `open` remembers the player's choice in the session. */
-export function referencePanel(open = false, onToggle?: (open: boolean) => void): HTMLDetailsElement {
+/** The reference as a folded <details>; `open` remembers the player's choice in the session.
+ *  `api` is the level's LevelConfig.api: drone built-ins it lacks aren't listed. */
+export function referencePanel(open = false, onToggle?: (open: boolean) => void, api?: readonly string[]): HTMLDetailsElement {
   const root = el("details", "lp-story lp-ref");
   root.open = open;
   root.dataset.role = "reference";
@@ -37,7 +38,7 @@ export function referencePanel(open = false, onToggle?: (open: boolean) => void)
     el("div", "lp-ref-label", "You can use"),
     el("ul", "", ...LANGUAGE.allowed.map((t) => el("li", "", ...withCode(t)))),
     el("div", "lp-ref-label", "Not available"),
-    el("ul", "", ...LANGUAGE.rejected.map((t) => el("li", "", ...withCode(t)))),
+    el("ul", "", ...languageRejected(api).map((t) => el("li", "", ...withCode(t)))),
     el("ul", "", ...LANGUAGE.notes.map((t) => el("li", "", ...withCode(t)))),
     el("div", "lp-ref-label", "Missing values"),
     el("ul", "", ...LANGUAGE.missing.map((t) => el("li", "", ...withCode(t)))),
@@ -46,7 +47,7 @@ export function referencePanel(open = false, onToggle?: (open: boolean) => void)
   );
   const methods = el("div", "lp-ref-methods", ...METHOD_DOCS.map((d) => el("div", "", el("code", "", d.signature), ` ${d.summary}`)));
   root.append(
-    el("div", "lp-ref-sec", el("div", "sub-head", "Drone API"), ...DRONE_API.map(entry)),
+    el("div", "lp-ref-sec", el("div", "sub-head", "Drone API"), ...droneApiFor(api).map(entry)),
     el("div", "lp-ref-sec", el("div", "sub-head", "Math and helpers"), ...HELPER_API.map((d) => el("div", "", el("code", "", d.signature), ` ${d.summary}`))),
     el("div", "lp-ref-sec", el("div", "sub-head", "Arrays"), methods),
     lang,

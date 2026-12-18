@@ -295,7 +295,7 @@ async function hintSetupBreakpoint(added: number[]): Promise<void> {
   const { compileProgram } = await import("./jsvm/compile");
   let top: Set<number>;
   try {
-    top = new Set(compileProgram(state.loaded.source).main.lines);
+    top = new Set(compileProgram(state.loaded.source, { api: currentConfig().api }).main.lines);
   } catch {
     return; // doesn't compile: nothing ran
   }
@@ -348,6 +348,7 @@ function setEditorCode(code: string, bps: Breakpoint[]): void {
 /** Put the context's saved code (or its starter / example code) into the editor. */
 function showContextCode(): void {
   const c = ctx;
+  editor.setApi(currentConfig().api);
   if (c.kind === "level") return setEditorCode(codes.loadCode(codeKey(c.level.id)) ?? starterOf(c.level), codes.loadBreakpoints(codeKey(c.level.id)));
   if (c.kind === "premade") {
     setEditorCode(codes.loadCode(c.premade.codeKey) ?? EXAMPLE_SCRIPTS[c.premade.script]!, codes.loadBreakpoints(c.premade.codeKey));

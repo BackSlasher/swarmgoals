@@ -273,7 +273,8 @@ describe("debugging the setup phase (top-level code)", () => {
         'log("set up", me, x0, y0, nb);',
         "function step() {}",
       ].join("\n");
-      const w = world(hc.level, hc.seed, src, false);
+      // every game built-in: Head count's own api has no random() (it arrives in 1-7)
+      const w = world({ ...hc.level, api: undefined }, hc.seed, src, false);
       expect(w.loadErrors()).toEqual([]);
       const d = w.inspect(2)!;
       expect(d.globals).toMatchObject({ me: 2, nb: hc.level.droneCount - 1 });

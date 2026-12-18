@@ -22,6 +22,7 @@ import { parse, type Node as AcornNode } from "acorn";
 import { FORBIDDEN_GLOBALS, GLOBAL_FUNCTIONS, NAMESPACE_CONSTANTS, NAMESPACES, NATIVE_ID, NATIVES } from "./builtins";
 import { MATH_ARITY, mathArgMessage } from "./values";
 import * as O from "./opcodes";
+import { apiMissingMessage, apiMissingReason, GAME_API } from "../engine/api";
 
 // acorn's ESTree types are loose; the compiler reads nodes structurally.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -138,6 +139,8 @@ const BINARY_REJECT: Record<string, string> = {
 };
 
 const COMPOUND: Record<string, number> = { "+=": O.ADD, "-=": O.SUB, "*=": O.MUL, "/=": O.DIV, "%=": O.MOD, "**=": O.POW };
+
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 const MATH_FUNCS = NATIVES.filter((d) => d.name.startsWith("Math.")).map((d) => d.name.slice(5));
 
@@ -266,6 +269,8 @@ class Analyzer {
   constructor(
     private readonly src: string,
     private readonly prelude = false,
+    /** Game built-ins the level's robots lack (LevelConfig.api): naming one is a load error. */
+    private readonly gated: ReadonlySet<string> = NO_NAMES,
   ) {
     this.scope = { vars: new Map(), fn: this.fn, global: true, parent: null };
   }
@@ -314,7 +319,10 @@ class Analyzer {
       const b = s.vars.get(name);
       if (b) fail(id, `\`${name}\` is already declared on line ${b.node.loc.start.line}, in an enclosing scope. Give this one a different name.`);
     }
-    if (GLOBAL_FUNCTIONS.has(name) || NAMESPACES.has(name)) fail(id, `\`${name}\` is a built-in; pick another name, like ${BUILTIN_RENAMES[name] ?? `\`my${name[0]!.toUpperCase()}${name.slice(1)}\``}`);
+    const rename = BUILTIN_RENAMES[name] ?? `\`my${name[0]!.toUpperCase()}${name.slice(1)}\``;
+    // A built-in this level lacks keeps its name: code carried to the level that has it would break there.
+    if (this.gated.has(name)) fail(id, `\`${name}\` is the name of a drone built-in (${apiMissingReason(name)}); pick another name, like ${rename}`);
+    if (GLOBAL_FUNCTIONS.has(name) || NAMESPACES.has(name)) fail(id, `\`${name}\` is a built-in; pick another name, like ${rename}`);
   }
 
   private withScope(fn: () => void, body?: N[], onHoist?: (bs: ABinding[]) => void): void {
@@ -344,6 +352,7 @@ class Analyzer {
     const b = this.resolve(name);
     if (!b) {
       if (FORBIDDEN_GLOBALS.has(name)) fail(id, `\`${name}\` is not available: ${FORBIDDEN_GLOBALS.get(name)}`);
+      if (this.gated.has(name)) fail(id, apiMissingMessage(name));
       return; // builtin, or undefined (a runtime ReferenceError, as in JS)
     }
     if (b.fn !== this.fn) {
@@ -357,6 +366,7 @@ class Analyzer {
     if (t.type === "Identifier") {
       const b = this.resolve(t.name);
       if (!b) {
+        if (this.gated.has(t.name)) fail(t, apiMissingMessage(t.name));
         if (GLOBAL_FUNCTIONS.has(t.name) || NAMESPACES.has(t.name)) fail(t, `\`${t.name}\` is built in and cannot be assigned`);
         if (t.name === "undefined" || t.name === "NaN" || t.name === "Infinity") fail(t, `\`${t.name}\` cannot be assigned`);
       } else if (b.kind === "const") fail(t, `\`${t.name}\` is a constant: declare it with \`let\` to change it`);
@@ -602,7 +612,9 @@ class Analyzer {
         if (e.operator === "delete") fail(e, "`delete` is not supported: set the field to `null`, or build a new object");
         if (e.operator === "void") fail(e, "`void` is not supported: use `undefined`");
         if (e.operator === "~") fail(e, "bitwise operators are not supported");
-        if (e.operator === "typeof" && e.argument.type === "Identifier" && !this.resolve(e.argument.name)) return;
+        // `typeof random` where the level lacks random() is a load error like any other mention (the strict choice:
+        // a drone can't test for a built-in it will never have). Other undeclared names are "undefined", as in JS.
+        if (e.operator === "typeof" && e.argument.type === "Identifier" && !this.resolve(e.argument.name) && !this.gated.has(e.argument.name)) return;
         return this.expr(e.argument);
       case "BinaryExpression":
         if (BINARY_REJECT[e.operator]) fail(e, BINARY_REJECT[e.operator]!);
@@ -711,7 +723,10 @@ class Analyzer {
 
   private namespaceMember(m: N, call: boolean): void {
     const full = `${m.object.name}.${m.property.name}`;
-    if (full === "Math.random") fail(m, "`Math.random()` is not available: use `random()`, which is seeded per drone so every run repeats exactly");
+    if (full === "Math.random") {
+      if (this.gated.has("random")) fail(m, `\`Math.random()\` is not available, and neither is \`random()\` here: ${apiMissingReason("random")}`);
+      fail(m, "`Math.random()` is not available: use `random()`, which is seeded per drone so every run repeats exactly");
+    }
     if (NATIVE_ID.has(full)) return;
     if (!call && NAMESPACE_CONSTANTS.has(full)) return;
     if (m.object.name === "Math") fail(m, `\`${full}\` is not available. Math has: ${MATH_FUNCS.join(", ")}, PI and E (they give exactly the same result on every machine)`);
@@ -935,6 +950,7 @@ class Compiler {
     private readonly src: string,
     private readonly captured: Set<N>,
     private readonly prelude: boolean,
+    private readonly gated: ReadonlySet<string> = NO_NAMES,
   ) {}
 
   program(ast: N): FuncProto {
@@ -1108,7 +1124,7 @@ class Compiler {
   }
 
   private visibleNames(): Set<string> {
-    const names = new Set<string>([...GLOBAL_FUNCTIONS, ...NAMESPACES]);
+    const names = new Set<string>([...GLOBAL_FUNCTIONS, ...NAMESPACES].filter((n) => !this.gated.has(n)));
     for (let fs: FnState | null = this.fs; fs; fs = fs.parent)
       for (let s: CScope | null = fs.scope; s; s = s.parent) for (const k of s.vars.keys()) names.add(k);
     for (const k of this.globalScope.vars.keys()) names.add(k);
@@ -1977,8 +1993,23 @@ class Compiler {
   }
 }
 
+export interface CompileOptions {
+  /** The built-in prelude (prelude.ts): exempt from the player-code rules. */
+  prelude?: boolean;
+  /** The game built-ins the level's robots have (LevelConfig.api). Naming any other game
+   *  built-in (GAME_API) doesn't load. Omitted: all of them. */
+  api?: Iterable<string>;
+}
+
+/** Game built-ins missing from an `api` list (none when it is omitted). */
+export function gatedNames(api: Iterable<string> | undefined): ReadonlySet<string> {
+  if (api === undefined) return NO_NAMES;
+  const have = new Set(api);
+  return new Set(GAME_API.filter((n) => !have.has(n)));
+}
+
 /** Parse, validate and compile a drone script. Throws CompileError. */
-export function compileProgram(source: string, opts: { prelude?: boolean } = {}): Program {
+export function compileProgram(source: string, opts: CompileOptions = {}): Program {
   let ast: AcornNode;
   try {
     ast = parse(source, { ecmaVersion: 2022, sourceType: "script", locations: true, allowHashBang: false });
@@ -1987,9 +2018,10 @@ export function compileProgram(source: string, opts: { prelude?: boolean } = {})
     const msg = err.message.replace(/\s*\(\d+:\d+\)$/, "");
     throw new CompileError(`syntax error: ${msg}`, err.loc?.line ?? 1, (err.loc?.column ?? 0) + 1);
   }
-  const an = new Analyzer(source, !!opts.prelude);
+  const gated = gatedNames(opts.api);
+  const an = new Analyzer(source, !!opts.prelude, gated);
   an.program(ast);
-  const c = new Compiler(source, an.captured, !!opts.prelude);
+  const c = new Compiler(source, an.captured, !!opts.prelude, gated);
   const main = c.program(ast);
   return { main, protos: c.protos, globals: c.globals, globalKinds: c.globalKinds };
 }
