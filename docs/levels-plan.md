@@ -630,6 +630,8 @@ Summary:
 
 ## 3. Act 2: Warehouse (outline)
 
+**Carried library (shelved 2026-12-18):** a lib tab that travels between levels was designed and shelved for Act 1; reconsider it here, with program groups. See `docs/lib-design.md`.
+
 **Chassis:** wheeled lifters on the same grid, 4-way. Three rules make the act:
 
 1. **Under and around.** An unladen robot may drive *under* a shelf. A robot carrying a shelf may not enter a cell that holds another shelf. So the way in and the way out are different routes.
