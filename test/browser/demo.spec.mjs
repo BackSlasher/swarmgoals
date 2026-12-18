@@ -21,7 +21,7 @@ test.describe("demo mode on a phone", () => {
     await openDemo(page, "?demoCycle=3000");
     await expect(page.locator("#demo")).toBeVisible();
     await expect(page.locator(".demo-title")).toHaveText("SwarmGoals");
-    await expect(page.locator(".demo-pitch")).toHaveText("Program a swarm of drones in JavaScript. Best on a bigger screen.");
+    await expect(page.locator(".demo-pitch")).toHaveText("A drone programming game. Best on a bigger screen.");
     expect(await page.evaluate(() => window.swarmDemo.view)).toBe("3d");
     // none of the game: no editor, no top bar, no game code loaded
     await expect(page.locator("#editorPane")).toBeHidden();
@@ -51,6 +51,25 @@ test.describe("demo mode on a phone", () => {
     await page.reload();
     await page.waitForFunction(() => !!window.swarm?.editor);
     await expect(page.locator("#demo")).toHaveCount(0);
+  });
+
+  test("the camera is the player's: a drag or the wheel stops the sway; the page itself doesn't zoom over the field", async ({ page }) => {
+    await openDemo(page);
+    const canvas = page.locator(".demo-canvas");
+    expect(await canvas.evaluate((c) => getComputedStyle(c).touchAction)).toBe("none");
+    expect(await page.locator(".demo-escape").evaluate((e) => getComputedStyle(e).pointerEvents)).toBe("auto");
+    expect(await page.evaluate(() => window.swarmDemo.interacting)).toBe(false);
+    const box = await canvas.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
+    expect(await page.evaluate(() => window.swarmDemo.interacting)).toBe(true);
+    await page.mouse.up();
+    await page.mouse.wheel(0, -200);
+    expect(await page.evaluate(() => window.swarmDemo.interacting)).toBe(true);
+    // a new scene hands the camera back to the sway at once
+    await page.evaluate(() => window.swarmDemo.next());
+    await expect.poll(() => page.evaluate(() => window.swarmDemo.interacting)).toBe(false);
   });
 
   test("pauses while the tab is hidden", async ({ page }) => {

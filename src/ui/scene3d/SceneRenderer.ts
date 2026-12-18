@@ -103,6 +103,13 @@ export interface FrameStats {
   avgMs: number;
 }
 
+/** A camera pose (SceneRenderer.cameraPose): unit direction from the target, the target, the zoom. */
+export interface CameraPose {
+  dir: V3;
+  target: V3;
+  zoom: number;
+}
+
 export class SceneRenderer implements Renderer {
   private readonly gl: WebGLRenderer;
   private readonly scene = new Scene();
@@ -193,6 +200,8 @@ export class SceneRenderer implements Renderer {
   private pad: Cell[] = [];
   /** Render every frame regardless (perf measurement). */
   forceContinuous = false;
+  /** The x / y arrows and the "(0, 0)" label (off in demo mode). Set before the first frame. */
+  showAxes = true;
   readonly stats: FrameStats = { frames: 0, rendered: 0, lastMs: 0, avgMs: 0 };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -338,22 +347,44 @@ export class SceneRenderer implements Renderer {
     return Math.abs(cam.zoom - 1) > 1e-6 || (!!t && t.length() > 1e-6) || off > 1e-6 * D;
   }
 
+  /** Where the camera is: its direction from the orbit target (unit), the target and the zoom. */
+  cameraPose(): CameraPose {
+    const cam = this.camera;
+    const t = this.controls?.target ?? new Vector3();
+    const dir = cam.position.clone().sub(t).normalize();
+    return { dir: [dir.x, dir.y, dir.z], target: [t.x, t.y, t.z], zoom: cam.zoom };
+  }
+
   /**
    * Turn the camera about the vertical axis through the field's centre, `yaw`
    * radians from the home angle, and zoom it by `zoom` (demo mode's slow sway;
    * the frustum stays the home fit, so a little zoom-out keeps the corners in).
-   * Not for use with the player's controls.
+   * With `from` and `blend` < 1, the camera goes part of the way from that pose
+   * to the swayed one (easing back after the player moved the view). The
+   * controls' orbit target follows, so a drag starts from what is shown.
    */
-  setYaw(yaw: number, zoom = 1): void {
+  setYaw(yaw: number, zoom = 1, from: CameraPose | null = null, blend = 1): void {
     const b = this.home.back;
     const D = this.camDist;
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
+    let dir: V3 = [b[0] * c + b[2] * s, b[1], b[2] * c - b[0] * s];
+    let target: V3 = [0, 0, 0];
+    let z = zoom;
+    if (from && blend < 1) {
+      const k = Math.max(0, blend);
+      const mixed = dir.map((v, i) => from.dir[i]! + (v - from.dir[i]!) * k) as V3;
+      const n = Math.hypot(...mixed) || 1;
+      dir = mixed.map((v) => v / n) as V3;
+      target = from.target.map((v) => v * (1 - k)) as V3;
+      z = from.zoom + (zoom - from.zoom) * k;
+    }
     const cam = this.camera;
-    cam.position.set((b[0] * c + b[2] * s) * D, b[1] * D, (b[2] * c - b[0] * s) * D);
-    cam.zoom = zoom;
-    cam.lookAt(0, 0, 0);
+    cam.position.set(target[0] + dir[0] * D, target[1] + dir[1] * D, target[2] + dir[2] * D);
+    cam.zoom = z;
+    cam.lookAt(target[0], target[1], target[2]);
     cam.updateProjectionMatrix();
+    this.controls?.target.set(target[0], target[1], target[2]);
     this.viewMoved();
   }
 
@@ -631,7 +662,7 @@ export class SceneRenderer implements Renderer {
     const vp = { width: W, height: H, insets: { top: this._insets.top + reserve, bottom: this._insets.bottom }, margin: 14 };
     let f = fitFrustum(pts, [0, 0, 0], this.home, vp);
     // ... and the arrows and origin label beside it, whose size is in screen px: refit until it settles (twice is plenty).
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 2 && this.showAxes; i++) {
       const a = axisLayout3d(fw, fh, Math.max(RIM, 4 / f.k), f.k, this.home);
       f = fitFrustum([...pts, ...a.extent.map(([x, z]): V3 => [x, 0, z])], [0, 0, 0], this.home, vp);
     }
@@ -736,6 +767,12 @@ export class SceneRenderer implements Renderer {
 
   /** The axis glyphs ("(0, 0)" and the x / y letters, turned to read upright from the camera) and the arrows, from a fresh layout. */
   private layAxes(a: AxisLayout3D): void {
+    this.axisArrows.visible = this.showAxes;
+    this.axisGlyphs.mesh.visible = this.showAxes;
+    if (!this.showAxes) {
+      this.axes = null;
+      return;
+    }
     this.axes = a;
     const [rx, rz] = a.right;
     const [ux, uz] = a.up;

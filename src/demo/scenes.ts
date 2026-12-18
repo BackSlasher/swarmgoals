@@ -99,6 +99,16 @@ export function carouselLevel(runTicks: number, side = 10, pad = 2): LevelConfig
   };
 }
 
+/** The firefly script with another colour between flashes (it declares `const IDLE = [r, g, b];`). */
+export function fireflyWithIdle(source: string, rgb: readonly [number, number, number]): string {
+  const re = /^const IDLE = \[\d+, \d+, \d+\];/m;
+  if (!re.test(source)) throw new Error("firefly.js: no `const IDLE = [r, g, b];` line to replace");
+  return source.replace(re, `const IDLE = [${rgb.join(", ")}];`);
+}
+
+/** Firefly's colour between flashes in the demo (a dim teal: the premade's near-black is lost on a phone, violet sinks into the floor). */
+export const DEMO_FIREFLY_IDLE = [30, 105, 125] as const;
+
 const scene = (s: Omit<DemoScene, "level"> & { base: (runTicks: number) => LevelConfig }): DemoScene => ({
   id: s.id,
   title: s.title,
@@ -142,7 +152,7 @@ export const DEMO_SCENES: readonly DemoScene[] = [
     id: "firefly",
     title: "Firefly",
     caption: "Random blinking drifts into one shared beat. Nobody leads.",
-    source: EXAMPLE_SCRIPTS.firefly!,
+    source: fireflyWithIdle(EXAMPLE_SCRIPTS.firefly!, DEMO_FIREFLY_IDLE),
     tps: 12,
     runTicks: 720,
     base: (n) => demoLevel(fireflyLevel(40), n), // the premade's world, 40 drones

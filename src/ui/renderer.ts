@@ -90,6 +90,8 @@ export class GridRenderer implements Renderer {
   drawnCommRange: CellRect | null = null;
   /** The origin label and arrows as last drawn, or null before the first frame; read by tests. */
   drawnAxes: DrawnAxes | null = null;
+  /** The x / y arrows and the "(0, 0)" label (off in demo mode). */
+  showAxes = true;
 
   // layout (CSS pixels)
   private cell = 10;
@@ -217,7 +219,7 @@ export class GridRenderer implements Renderer {
   /** Everything a still frame depends on. Mid-glide and crash pulses always redraw. */
   private signature(cssW: number, cssH: number, dpr: number): string {
     const fonts = typeof document !== "undefined" ? document.fonts?.status : "";
-    return [this.pushes, cssW, cssH, dpr, this.selected, this.pausedDrone, this.showLinks, JSON.stringify(this.highlight), this.insets.top, this.insets.bottom, this.animals, currentTheme().id, this.still, fonts].join("|");
+    return [this.pushes, cssW, cssH, dpr, this.selected, this.pausedDrone, this.showLinks, JSON.stringify(this.highlight), this.insets.top, this.insets.bottom, this.showAxes, this.animals, currentTheme().id, this.still, fonts].join("|");
   }
 
   private drawnPos(d: DroneSnapshot, now: number): { x: number; y: number } {
@@ -329,7 +331,7 @@ export class GridRenderer implements Renderer {
     const m = oob ? 2 : 0;
     const availH = Math.max(40, cssH - this.insets.top - this.insets.bottom);
     // The axes take a small gutter left of and below the board; board and gutter are centred together.
-    const gut = gutter2d();
+    const gut = this.showAxes ? gutter2d() : { left: 0, bottom: 0 };
     const cell = Math.max(2, Math.floor(Math.min((cssW - 16 - gut.left) / (s.width + m), (availH - 16 - gut.bottom) / (s.height + m))));
     this.cell = cell;
     this.ox = Math.floor((cssW - cell * s.width + gut.left) / 2);
@@ -364,7 +366,8 @@ export class GridRenderer implements Renderer {
       }
       ctx.stroke();
     }
-    this.drawAxes(s, rim, pal);
+    if (this.showAxes) this.drawAxes(s, rim, pal);
+    else this.drawnAxes = null;
 
     // the selected drone's comm range: a faint square under everything else on the field
     this.drawCommRange(s, now, top, pal);

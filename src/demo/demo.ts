@@ -16,13 +16,14 @@ import "./demo.css";
 import { GridRenderer } from "../ui/renderer";
 import type { Renderer } from "../ui/rendererApi";
 import { paletteFromTheme } from "../ui/scene3d/palette";
-import type { SceneRenderer } from "../ui/scene3d/SceneRenderer";
+import type { CameraPose, SceneRenderer } from "../ui/scene3d/SceneRenderer";
 import { applyTheme, currentTheme } from "../ui/theme/index";
 import { UiPrefsStore } from "../ui/uiPrefs";
 import { SceneCycle, scenePeriod } from "./cycle";
 import { forcedMode, startMode, withoutDemoParam } from "./detect";
 import { ScenePlayer } from "./player";
 import { DEMO_SCENES, type DemoScene } from "./scenes";
+import { BLEND_MS, CameraSway, IDLE_MS } from "./sway";
 
 /** Frame cap (battery). Drones glide between ticks, so this is plenty. */
 const FPS = 30;
@@ -34,7 +35,7 @@ const SWAY_ZOOM = 0.9;
 /** Fade out, swap the scene, fade in: each half. */
 const FADE_MS = 450;
 
-export const PITCH = "Program a swarm of drones in JavaScript. Best on a bigger screen.";
+export const PITCH = "A drone programming game. Best on a bigger screen.";
 export const ESCAPE_LABEL = "Open the full game anyway";
 
 interface DemoHooks {
@@ -42,6 +43,7 @@ interface DemoHooks {
   readonly view: "3d" | "2d" | "loading";
   readonly paused: boolean;
   readonly frames: number;
+  readonly interacting: boolean;
   /** The last snapshot shown. */
   readonly snapshot: unknown;
   next(): void;
@@ -93,6 +95,7 @@ export function startDemo(): void {
   let tickTimer: ReturnType<typeof setInterval> | null = null;
   let lastSnap: ReturnType<ScenePlayer["tick"]> | null = null;
   let stopped = false;
+  const sway = new CameraSway({ amplitude: (SWAY_DEG * Math.PI) / 180, periodMs: SWAY_MS, idleMs: IDLE_MS, blendMs: BLEND_MS });
 
   // ------------------------------------------------------------ renderer: 3D if it can, else 2D
   let renderer: Renderer | null = null;
@@ -105,6 +108,7 @@ export function startDemo(): void {
     c.className = "demo-canvas";
     stage.replaceChildren(c);
     const r2 = new GridRenderer(c);
+    r2.showAxes = false;
     renderer = r2;
     r3 = null;
     view = "2d";
@@ -120,7 +124,16 @@ export function startDemo(): void {
     try {
       const { SceneRenderer } = await import("../ui/scene3d/SceneRenderer");
       const r = new SceneRenderer(c);
+      r.showAxes = false;
       r.setPalette(palette());
+      // Touch: one finger orbits, two pinch to zoom and pan (OrbitControls); the sway waits for the player.
+      r.attachControls(c);
+      c.addEventListener("pointerdown", () => sway.pointerDown(performance.now()));
+      for (const ev of ["pointerup", "pointercancel"]) c.addEventListener(ev, () => sway.pointerUp(performance.now()));
+      c.addEventListener("pointermove", (e) => {
+        if (e.buttons || e.pointerType === "touch") sway.input(performance.now());
+      });
+      c.addEventListener("wheel", () => sway.input(performance.now()), { passive: true });
       c.addEventListener("webglcontextlost", (ev) => {
         ev.preventDefault();
         r.dispose();
@@ -178,6 +191,10 @@ export function startDemo(): void {
     sceneLine.textContent = scene.caption;
     root.dataset.scene = scene.id;
     dots.querySelectorAll("i").forEach((d, i) => d.classList.toggle("on", i === index));
+    // a new scene starts from the home view, the sway in charge
+    sway.reset();
+    swayFrom = null;
+    r3?.resetView();
     startTicking();
   }
 
@@ -198,7 +215,8 @@ export function startDemo(): void {
 
   // ------------------------------------------------------------ frames
   let lastFrame = -Infinity;
-  let swayT = 0;
+  /** The player's camera pose when the sway took over again (it eases from there). */
+  let swayFrom: CameraPose | null = null;
   let prevNow = 0;
   let frames = 0;
   let raf = 0;
@@ -209,8 +227,12 @@ export function startDemo(): void {
     prevNow = now;
     lastFrame = now;
     if (r3 && !reduced?.matches) {
-      swayT += dt;
-      r3.setYaw(((SWAY_DEG * Math.PI) / 180) * Math.sin((2 * Math.PI * swayT) / SWAY_MS), SWAY_ZOOM);
+      const f = sway.frame(now, dt);
+      if (f) {
+        if (f.resumed) swayFrom = r3.cameraPose();
+        r3.setYaw(f.yaw, SWAY_ZOOM, swayFrom, f.blend);
+        if (f.blend >= 1) swayFrom = null;
+      }
     }
     renderer?.draw(now);
     frames++;
@@ -288,6 +310,10 @@ export function startDemo(): void {
     },
     get frames() {
       return frames;
+    },
+    /** The player has the 3D camera (the sway waits). */
+    get interacting() {
+      return sway.interacting(performance.now());
     },
     get snapshot() {
       return lastSnap;

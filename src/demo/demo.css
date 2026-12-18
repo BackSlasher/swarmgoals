@@ -6,6 +6,8 @@
 
 .demo { position: fixed; inset: 0; overflow: hidden; background: var(--well); color: var(--text); font: 400 14px/1.4 var(--font-ui); }
 .demo-stage, .demo-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* the field takes touches itself (orbit, pinch to zoom): no page zoom or scroll over it; the overlay stays tappable */
+.demo-canvas { touch-action: none; }
 
 /* the fade between scenes */
 .demo-veil { position: absolute; inset: 0; background: var(--well); opacity: 0; pointer-events: none; transition: opacity 0.45s ease; z-index: 1; }

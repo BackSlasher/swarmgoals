@@ -7,15 +7,17 @@
 // Drones that are ahead do nothing and get caught up with.
 
 const PERIOD = 24;
+const FLASH = [255, 220, 60]; // the LED while flashing
+const IDLE = [20, 20, 50]; // the LED between flashes
 let phase = 0;
 let lit = 0;
 
 function show() {
   if (lit > 0) {
-    light(255, 220, 60);
+    light(FLASH[0], FLASH[1], FLASH[2]);
     status("flash");
   } else {
-    light(20, 20, 50);
+    light(IDLE[0], IDLE[1], IDLE[2]);
     status("dark");
   }
 }
