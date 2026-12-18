@@ -19,6 +19,8 @@ const STRICT_KINDS: [string, RegExp][] = [
   // docs/jsvm.md, "Numbers"
   ["non-number operand", /but arithmetic needs numbers|but `\+` adds two numbers|but comparisons need|compares a string with a number|uses (null|true|false), but/],
   ["sort comparator", /given to `sort\(\)` must return a number/],
+  // "Comparing contents"
+  ["=== on same contents", /compares identity: .* with the same contents/],
   // compile-time checks (section 1, "Certain mistakes")
   ["lint: array to Math", /^\d+:\d+: Math\.\w+ takes/],
   ["lint: always false/true", /this is always (false|true)/],

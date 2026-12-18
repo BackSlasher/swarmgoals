@@ -336,12 +336,13 @@ describe("certain mistakes are compile errors (docs/jsvm.md, section 1)", () => 
 
   it("=== and !== against an array or object literal: always false (or true)", () => {
     expect(lint(`const n = neighbors()[0]; out([n.dx, n.dy] === [1, -1]);`)).toBe(
-      "this is always false: arrays are compared by identity, not contents. Compare the elements instead, e.g. `n.dx === 1 && n.dy === -1`.",
+      "this is always false: arrays are compared by identity, not contents. Compare the elements, e.g. `n.dx === 1 && n.dy === -1`, or use `same([n.dx, n.dy], [1, -1])`.",
     );
-    expect(lint(`const d = [1, 0]; out(d === [1, 0]);`)).toBe("this is always false: arrays are compared by identity, not contents. Compare the elements instead, e.g. `d[0] === 1 && d[1] === 0`.");
-    expect(lint(`const d = [1, 0]; out([] !== d);`)).toBe("this is always true: arrays are compared by identity, not contents. Compare the elements instead, e.g. `n.dx !== 1 || n.dy !== -1`.");
-    expect(lint(`const p = { x: 1 }; out(p === { x: 1, y: 2 });`)).toBe("this is always false: objects are compared by identity, not contents. Compare the fields instead, e.g. `p.x === 1 && p.y === 2`.");
-    expect(lint(`out({} !== pos());`)).toBe("this is always true: objects are compared by identity, not contents. Compare the fields instead, e.g. `p.x !== 1 || p.y !== 2`.");
+    expect(lint(`const d = [1, 0]; out(d === [1, 0]);`)).toBe("this is always false: arrays are compared by identity, not contents. Compare the elements, e.g. `d[0] === 1 && d[1] === 0`, or use `same(d, [1, 0])`.");
+    expect(lint(`const d = [1, 0]; out([] !== d);`)).toBe("this is always true: arrays are compared by identity, not contents. Compare the elements, e.g. `n.dx !== 1 || n.dy !== -1`, or use `!same([], d)`.");
+    expect(lint(`const p = { x: 1 }; out(p === { x: 1, y: 2 });`)).toBe("this is always false: objects are compared by identity, not contents. Compare the fields, e.g. `p.x === 1 && p.y === 2`, or use `same(p, { x: 1, y: 2 })`.");
+    expect(lint(`out({} !== pos());`)).toBe("this is always true: objects are compared by identity, not contents. Compare the fields, e.g. `p.x !== 1 || p.y !== 2`, or use `!same({}, pos())`.");
+    expect(lint(`const p = { x: 1 }; out(p === { x: 1, y: 2, z: 3, w: 4, more: 5, evenMore: 6 });`)).toMatch(/or use `same\(a, b\)`\.$/);
     expect(compileError(`const d = [1, 0];\nout(1 + (d === [1, 0]));`).span).toBe("d === [1, 0]".length);
   });
 });

@@ -483,6 +483,12 @@ export class Gen {
     const e = (tt: T) => this.expr(tt);
     // against a literal: a compile error ("always false"); against a name, fine
     if (r.chance(0.01)) return `(${e(r.pick(["arr", "obj"] as const))} ${r.pick(["===", "!=="])} ${e(r.pick(["arr", "obj", "any"] as const))})`;
+    // contents: same(), and === on a copy with the same contents (a runtime error: use same())
+    if (r.chance(0.01)) return `same(${e(r.pick(["arr", "obj", "any"] as const))}, ${e(r.pick(["arr", "obj", "any"] as const))})`;
+    if (r.chance(0.005)) {
+      const v = e("arr");
+      return `(${v}.slice() ${r.pick(["===", "!=="])} ${v})`;
+    }
     switch (r.int(14)) {
       case 0:
         return this.leaf("bool");

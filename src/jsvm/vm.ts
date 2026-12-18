@@ -39,6 +39,7 @@ import {
   NATIVES,
   NUMBER_METHOD_NAMES,
   NUMBER_METHODS,
+  sameContents,
   STRING_METHOD_NAMES,
   STRING_METHODS,
   strBytes,
@@ -1214,6 +1215,25 @@ export class JsDroneVM implements DroneVM, NativeCtx {
     throw new RuntimeErr(`\`${name}\` is ${type} in \`${whole}\`, but ${need}${hint}`);
   }
 
+  /**
+   * `===` / `!==` (or a `switch` case) met two different objects: an error if they have
+   * the same contents, which `===` would quietly call different (docs/jsvm.md, "Comparing
+   * contents"). The walk is charged like same(). desc is "whole\0left\0right" ("switch" as
+   * the whole for a case).
+   */
+  private identityCheck(a: object, b: object, f: Frame, at: number): void {
+    if (!sameContents(this, a, b)) return;
+    const [whole, l, r] = (f.proto.desc[at] ?? "").split("\0");
+    const what = Array.isArray(a) ? "arrays" : "objects";
+    const named = !!l && !!r && !l.endsWith("...") && !r.endsWith("...");
+    const call = named ? `same(${l}, ${r})` : "same(a, b)";
+    if (whole === "switch") {
+      throw new RuntimeErr(`\`switch\` compares with \`===\`, which compares identity: ${named ? `\`${l}\` and the case \`${r}\`` : "the value and this case"} are different ${what} with the same contents. Use \`if (${call})\` to compare contents.`);
+    }
+    const op = f.proto.code[at] === O.SEQ || f.proto.code[at] === O.JSEQ ? "===" : "!==";
+    throw new RuntimeErr(`\`${op}\` compares identity: ${named ? `\`${l}\` and \`${r}\`` : "these"} are different ${what} with the same contents. Use \`${op === "===" ? "" : "!"}${call}\` to compare contents.`);
+  }
+
   /** An arithmetic operand (unary operators, `++`/`--`, the left of SUBI/MULI/MODI): numbers only. */
   private num(a: unknown, f: Frame, at: number): number {
     if (typeof a !== "number") this.badOperands(f, at, a, 0, "arith");
@@ -1660,14 +1680,16 @@ export class JsDroneVM implements DroneVM, NativeCtx {
             } else s[sp - 1] = this.compare(code[at]!, a, b, f, at);
             break;
           }
-          case 42: { // SEQ
-            const b = s[--sp];
-            s[sp - 1] = s[sp - 1] === b;
-            break;
-          }
+          case 42: // SEQ
           case 43: { // SNE
             const b = s[--sp];
-            s[sp - 1] = s[sp - 1] !== b;
+            const a = s[sp - 1];
+            if (a !== b && typeof a === "object" && typeof b === "object" && a !== null && b !== null) {
+              this.identityCheck(a, b, f, at);
+              left -= this.extra;
+              this.extra = 0;
+            }
+            s[sp - 1] = code[at] === 42 /* SEQ */ ? a === b : a !== b;
             break;
           }
           case 44: { // NEG
@@ -1979,14 +2001,29 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           }
           case 75: { // JSEQ
             const b = s[--sp];
-            if (s[--sp] === b) pc++;
-            else pc = code[pc]!;
+            const a = s[--sp];
+            if (a === b) pc++;
+            else {
+              if (typeof a === "object" && typeof b === "object" && a !== null && b !== null) {
+                this.identityCheck(a, b, f, at);
+                left -= this.extra;
+                this.extra = 0;
+              }
+              pc = code[pc]!;
+            }
             break;
           }
           case 76: { // JSNE
             const b = s[--sp];
-            if (s[--sp] !== b) pc++;
-            else pc = code[pc]!;
+            const a = s[--sp];
+            if (a !== b) {
+              if (typeof a === "object" && typeof b === "object" && a !== null && b !== null) {
+                this.identityCheck(a, b, f, at);
+                left -= this.extra;
+                this.extra = 0;
+              }
+              pc++;
+            } else pc = code[pc]!;
             break;
           }
           case 77: { // ADDI

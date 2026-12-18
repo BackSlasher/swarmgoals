@@ -152,6 +152,7 @@ const BUILTIN_RENAMES: Record<string, string> = {
   broadcast: "`msg` or `sent`", light: "`color` or `rgb`", status: "`label` or `state`", log: "`entry` or `note`",
   plan: "`p` or `layout`", random: "`r` or `roll`", Math: "`m` or `maths`", Object: "`obj` or `o`", Array: "`arr` or `list`",
   Number: "`n` or `num`", String: "`s` or `str`", JSON: "`json` or `text`", parseInt: "`toInt` or `n`", parseFloat: "`toFloat` or `x`",
+  same: "`equal` or `isSame`",
 };
 
 function fail(node: N, message: string, whole = false): never {
@@ -718,7 +719,10 @@ class Analyzer {
         : arrays
           ? eq ? "n.dx === 1 && n.dy === -1" : "n.dx !== 1 || n.dy !== -1"
           : eq ? "p.x === 1 && p.y === 2" : "p.x !== 1 || p.y !== 2";
-    fail(e, `this is always ${eq ? "false" : "true"}: ${arrays ? "arrays" : "objects"} are compared by identity, not contents. Compare the ${arrays ? "elements" : "fields"} instead, e.g. \`${example}\`.`, true);
+    // same(left, right) when both can be written out
+    const [lt, rt] = [snippet(this.src, l), snippet(this.src, r)];
+    const sameCall = `${eq ? "" : "!"}same(${lt.endsWith("...") || rt.endsWith("...") ? "a, b" : `${lt}, ${rt}`})`;
+    fail(e, `this is always ${eq ? "false" : "true"}: ${arrays ? "arrays" : "objects"} are compared by identity, not contents. Compare the ${arrays ? "elements" : "fields"}, e.g. \`${example}\`, or use \`${sameCall}\`.`, true);
   }
 
   private namespaceMember(m: N, call: boolean): void {
@@ -1542,7 +1546,9 @@ class Compiler {
       }
       fs.emit(O.LOAD, tmp);
       this.expr(c.test);
-      toBody.push(fs.emit(O.JSNE, -1) + 1); // JSNE jumps unless a !== b, i.e. when equal
+      const jt = fs.emit(O.JSNE, -1);
+      fs.desc[jt] = `switch\0${this.text(s.discriminant)}\0${this.text(c.test)}`; // for the identity check's message (vm.ts identityCheck)
+      toBody.push(jt + 1); // JSNE jumps unless a !== b, i.e. when equal
     }
     const noMatch = fs.jump(O.JMP);
     const ctx: LoopCtx = { kind: "switch", labels, breaks: [], continues: [] };

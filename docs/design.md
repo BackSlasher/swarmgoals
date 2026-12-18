@@ -145,7 +145,7 @@ Rejected: the Buzz language itself (we copy its concepts instead), QuickJS (its 
 
 ### JS runtime
 The details, measurements and risks are in [jsvm.md](jsvm.md).
-- **The subset:** `let`, `const`, functions and arrows, `if`, loops (`for`, `for...of`, `while`), arrays, objects, destructuring (`const { x, y } = pos()`), template literals, `===`, `??`, `?.` and a deterministic part of `Math`. Rejected at load with a message saying why and what to use: `var`, `==`, `class`, `new`, `this`, `try`, regular expressions, `Math.random`, `Date`, `console` and so on.
+- **The subset:** `let`, `const`, functions and arrows, `if`, loops (`for`, `for...of`, `while`), arrays, objects, destructuring (`const { x, y } = pos()`), template literals, `===` (with `same(a, b)` to compare contents), `??`, `?.` and a deterministic part of `Math`. Rejected at load with a message saying why and what to use: `var`, `==`, `class`, `new`, `this`, `try`, regular expressions, `Math.random`, `Date`, `console` and so on.
 - **Style for starters:** plain top-level `const` for constants and plan data, top-level `let` for state, `const { x, y } = pos()`.
 - **Missing values are errors**, not a silent `undefined`: reading a missing property or an index past the end, `let x;` without a value, calling a function with too few arguments, and using the result of a function that returned nothing. Code that expects a gap says so: `n.data.count ?? null`, `"count" in n.data`, `o?.x`, a destructuring default. The exact rules are in [jsvm.md](jsvm.md), section 2.
 - **`random()`** is a seeded RNG for each robot (`Math.random` is rejected).

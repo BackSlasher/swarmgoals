@@ -11,7 +11,7 @@
 // a script object.
 
 import { hypot, pow } from "./mathx";
-import { arrayIndex, describeType, Fn, joinArray, mathArgMessage, MAX_NESTING, newObject, show, toNum, toStr, type ErrKind } from "./values";
+import { arrayIndex, describeType, Fn, joinArray, mathArgMessage, MAX_NESTING, newObject, RuntimeErr, show, toNum, toStr, type ErrKind } from "./values";
 
 /** What natives need from the VM. */
 export interface NativeCtx {
@@ -114,6 +114,47 @@ const mathN = (name: string, f: (...xs: number[]) => number): NativeDef => ({
 
 function requireObjectLike(c: NativeCtx, v: unknown, fn: string): void {
   if (v === null || v === undefined) c.fail(`${fn} expects an object, got ${describeType(v)}`, "TypeError");
+}
+
+/**
+ * `same(a, b)`: the same contents (docs/jsvm.md, "Comparing contents"). Leaves compare
+ * with `===` (so NaN is not the same as NaN, and 0 is the same as -0); functions by
+ * identity; arrays element by element (an array's own named fields, like pos()'s
+ * `x` and `y`, are not elements and are ignored); objects by their own keys, in any
+ * order, and values. An array is never the same as an object. Charges one
+ * instruction per element or key compared. A pair already being compared counts as
+ * the same, so cyclic values end and shared parts are walked once.
+ */
+export function sameContents(c: { charge(n: number): void }, a: unknown, b: unknown): boolean {
+  let seen: Map<object, Set<object>> | null = null;
+  const walk = (x: unknown, y: unknown, depth: number): boolean => {
+    if (x === y) return true;
+    if (x === null || y === null || typeof x !== "object" || typeof y !== "object" || x instanceof Fn || y instanceof Fn) return false;
+    const xa = Array.isArray(x);
+    if (xa !== Array.isArray(y)) return false;
+    if (depth > MAX_NESTING) throw new RuntimeErr(`a value is nested more than ${MAX_NESTING} levels deep`, "RangeError");
+    seen ??= new Map();
+    let ys = seen.get(x);
+    if (ys?.has(y)) return true;
+    if (!ys) seen.set(x, (ys = new Set()));
+    ys.add(y);
+    if (xa) {
+      const ya = y as unknown[];
+      if (x.length !== ya.length) return false;
+      c.charge(x.length);
+      for (let i = 0; i < x.length; i++) if (!walk(x[i], ya[i], depth + 1)) return false;
+      return true;
+    }
+    const kx = Object.keys(x);
+    if (kx.length !== Object.keys(y).length) return false;
+    c.charge(kx.length);
+    for (const k of kx) {
+      if (!Object.prototype.hasOwnProperty.call(y, k)) return false;
+      if (!walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], depth + 1)) return false;
+    }
+    return true;
+  };
+  return walk(a, b, 0);
 }
 
 /** Own enumerable string keys, as Object.keys sees them for any script value. */
@@ -331,6 +372,13 @@ export const NATIVES: readonly NativeDef[] = [
       c.alloc(arrBytes(ks.length) + ks.length * (arrBytes(2) + 24));
       c.charge(ks.length);
       return ks.map((k) => [k, ownGet(o, k)]);
+    },
+  },
+  {
+    name: "same",
+    impl: (c, b, n) => {
+      if (n < 2) c.fail(`same(a, b) compares two values, but got ${n === 0 ? "none" : "only one"}`);
+      return sameContents(c, c.s[b], c.s[b + 1]);
     },
   },
   { name: "Array.isArray", impl: (c, b, n) => Array.isArray(arg(c, b, n, 0)) },

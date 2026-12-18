@@ -175,6 +175,7 @@ export const HELPER_API: readonly ApiDoc[] = [
   helper("Number.isNaN", "Number.isNaN(v)", "Whether v is NaN (\"not a number\").", "true or false"),
   helper("parseInt", "parseInt(s, base?)", "The whole number at the start of string s: parseInt(\"42px\") is 42.", "a number (NaN if there is none)"),
   helper("parseFloat", "parseFloat(s)", "The number at the start of string s: parseFloat(\"1.5m\") is 1.5.", "a number (NaN if there is none)"),
+  helper("same", "same(a, b)", "Whether a and b have the same contents: arrays element by element, objects key by key (in any order), all the way down. `===` only says whether they are the very same array or object.", "true or false", ["Example: `if (same(n.data.want, want))`.", "Numbers, strings and the rest compare like `===`; functions only equal themselves."]),
   helper("JSON.stringify", "JSON.stringify(v)", "v written out as JSON text.", "a string"),
   helper("JSON.parse", "JSON.parse(s)", "The value that JSON text s describes.", "a value"),
 ];
@@ -269,7 +270,8 @@ export const LANGUAGE = {
     "`+` adds two numbers, or joins text when one side is a string: `\"rank \" + r`.",
     "`<`, `<=`, `>`, `>=` compare two numbers or two strings.",
     "Math functions take numbers. For an array, spread it: `Math.max(...xs)`, not `Math.max(xs)` (when the code shows it's an array, that won't even load).",
-    "`x === [1, -1]` and `p === {x: 1}` are always false: arrays and objects are compared by identity, not contents, so it won't load. Compare the parts: `n.dx === 1 && n.dy === -1`.",
+    "`x === [1, -1]` and `p === {x: 1}` are always false: arrays and objects are compared by identity, not contents, so it won't load. Compare the parts (`n.dx === 1 && n.dy === -1`) or the contents: `same(x, [1, -1])`.",
+    "`===` on two different arrays or objects with the same contents is an error (it would be a quiet false): use `same(a, b)`.",
     "NaN from real numbers (`0 / 0`) is allowed, but broadcast refuses NaN and Infinity.",
     "A `sort` comparator returns a number: `(a, b) => a - b`.",
   ],
