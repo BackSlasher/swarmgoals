@@ -151,6 +151,38 @@ describe("hint stages", () => {
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 
+  it("1-9 Centre stage: the starter counts from the left only; the last nudge's code, pasted into the starter, solves it", () => {
+    const l = levelById("centre-stage")!;
+    expect(run("centre-stage", (s) => s).passed).toBe(false);
+    // the snippets below are the last nudge's own code
+    const last = l.nudges!.at(-1)!;
+    for (const code of [
+      "let right = null;",
+      "if (n.dx === 1) right = n;",
+      "left === null || right === null",
+      "const r = right.data.rank ?? null;",
+      "if (l !== null) rank = l + 1; else if (r !== null) rank = r + 1;",
+    ]) expect(last).toContain(code);
+    // none of the nudges or hints packs two numbers into one
+    for (const text of [...l.nudges!, ...l.hints!]) expect(text).not.toMatch(/pack|\* 16|% 16/i);
+    const ends = (s: string) =>
+      patch(
+        patch(
+          patch(s, "    let left = null;", "    let right = null;\n    let left = null;"),
+          "      if (n.dx === -1) left = n;\n",
+          "      if (n.dx === -1) left = n;\n      if (n.dx === 1) right = n;\n",
+        ),
+        "    if (left === null) {\n",
+        "    if (left === null || right === null) {\n",
+      );
+    // both ends found, but the count still only comes from the left: the ramp runs out of colours with nine or more
+    expect(firstFailure(run("centre-stage", ends))).toBe("crash");
+    const r = run("centre-stage", (s) =>
+      patch(ends(s), "      if (l !== null) rank = l + 1;\n", "      const r = right.data.rank ?? null;\n      if (l !== null) rank = l + 1; else if (r !== null) rank = r + 1;\n"),
+    );
+    expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+  });
+
   it("The show must go on: the starter ignores the failures; the last nudge's code, pasted over the TODOs, solves it", () => {
     const l = levelById("the-show-must-go-on")!;
     const base = run("the-show-must-go-on", (s) => s);

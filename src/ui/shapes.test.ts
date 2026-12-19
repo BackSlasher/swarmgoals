@@ -186,10 +186,12 @@ describe("shapes: the reference solutions", () => {
     expect(inCode(solution("count-off"), "plan().length", envOf("count-off"), 1)?.kind).toBe("array"); // #0 is in a comment
   });
 
-  it("centre stage: the palette and a neighbour's packed count", () => {
+  it("centre stage: the palette and a neighbour's rank", () => {
     expect(obj("centre-stage", "plan().palette")).toEqual(Object.keys(level("centre-stage").config.plan as object));
     expect(obj("centre-stage", "c.r")).not.toBe("unknown");
-    expect(obj("centre-stage", "n.data.v")).toEqual(["v"]);
+    expect(obj("centre-stage", "n.dx")).toEqual(NEIGHBOR);
+    expect(obj("centre-stage", "left.data")).toEqual(NEIGHBOR);
+    expect(obj("centre-stage", "left.data.rank")).toEqual(["rank"]);
   });
 
   it("merge (id dibs): neighbours in a closure, the route's next cell", () => {

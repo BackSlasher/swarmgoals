@@ -235,7 +235,7 @@ describe("Campaign levels on the JS runtime", () => {
       "the-show-must-go-on": { codeSize: 241, ticks: 63, drones: 11, energy: 493 },
       "right-of-way": { codeSize: 120, ticks: 23, drones: 8, energy: 61 },
       dibs: { codeSize: 251, ticks: 24, drones: 8, energy: 94 },
-      "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
+      "centre-stage": { codeSize: 183, ticks: 22, drones: 13, energy: 299 },
       "musical-chairs": { codeSize: 908, ticks: 57, drones: 12, energy: 658 },
       encore: { codeSize: 398, ticks: 141, drones: 12, energy: 444 },
       "night-shift": { codeSize: 144, ticks: 10, drones: 4, energy: 30 },
@@ -521,21 +521,33 @@ describe("Campaign levels on the JS runtime", () => {
       expect(l.config.comm).toEqual({ range: 2, latency: 1, maxKeys: 1, maxValueBytes: 3 });
     });
 
-    it("the reference has at least 50% of the time limit to spare, and the other ways in the nudges pass too", () => {
+    it("the reference (the first rank to arrive, from the nearer end) has at least 25% of the time limit to spare", () => {
       const r = verify(l, solutionFor(l));
-      expect(r.tests.map((t) => t.ticks)).toEqual([19, 17, 22, 23, 18]);
-      for (const t of r.tests) expect(t.ticks * 2, t.name).toBeLessThanOrEqual(l.config.maxTicks);
-      // l on odd ticks, r on even ticks: one key each tick, fewer tokens, more ticks.
+      expect(r.tests.map((t) => t.ticks)).toEqual([18, 16, 20, 22, 16]);
+      for (const t of r.tests) expect(t.ticks, t.name).toBeLessThanOrEqual(l.config.maxTicks * 0.75);
+    });
+
+    it("accepted alternatives: the designer's own solution, packing both counts into one number, and taking turns on the wire", () => {
+      // The designer's solution as first written (with the null fix): the same ticks as the reference.
+      const designer = verify(l, DESIGNER);
+      expect(designer.passed).toBe(true);
+      expect(designer.tests.map((t) => t.ticks)).toEqual([18, 16, 20, 22, 16]);
+      // The level's first reference: both counts packed into one number, (l + 1) * 16 + (r + 1). Dropped as the
+      // lesson ("too C-ish": encoding chores aren't swarm behaviour), but it fits the radio and must keep passing.
+      const packed = verify(l, PACKED);
+      expect(packed.passed).toBe(true);
+      expect(packed.tests.map((t) => t.ticks)).toEqual([19, 17, 22, 23, 18]);
+      // l on odd ticks, r on even ticks: one key each tick, more ticks.
       const alt = verify(l, ALTERNATE_TICKS);
       expect(alt.passed).toBe(true);
       expect(alt.scores!.ticks).toBe(35);
-      // Hearing the drone two cells away too: fewer ticks.
+      // Packed, and hearing the drone two cells away too.
       const fast = verify(l, TWO_CELLS);
       expect(fast.passed).toBe(true);
       expect(fast.scores!.ticks).toBe(20);
     });
 
-    it("a second key, or an array, is refused by the radio, and the run ends naming the limit", () => {
+    it("a second key, an array, or null is refused by the radio, and the run ends naming the limit", () => {
       const two = verify(l, decoy("crash-two-keys"));
       for (const t of two.tests) {
         expect(t.outcome?.kind, t.name).toBe("crash");
@@ -546,16 +558,34 @@ describe("Campaign levels on the JS runtime", () => {
         expect(t.outcome).toMatchObject({ kind: "crash", tick: 1 });
         expect(t.reason, t.name).toMatch(/broadcast value too large: `lr` is \[null,null\], 11 bytes as JSON, but this level's radios carry at most 3 bytes per value: a whole number up to 999/);
       }
+      // The designer's first try: saying a rank before it is known.
+      const nul = verify(l, decoy("crash-broadcast-null"));
+      for (const t of nul.tests) {
+        expect(t.outcome).toMatchObject({ kind: "crash", tick: 1 });
+        expect(t.reason, t.name).toMatch(/broadcast value too large: `rank` is null, 4 bytes as JSON, but this level's radios carry at most 3 bytes per value/);
+      }
     });
 
-    it("assuming Test 1's count passes Test 1 only; the starter and the other naive answers never finish", () => {
+    it("the starter counts from the left only: a ramp, and the 8th drone from the left runs out of colours", () => {
+      const r = verify(l, l.starterCode);
+      // Seven drones: a ramp with the right half wrong. Eight or more: rank 7 at tick 8.
+      expect(r.tests.map((t) => t.outcome?.kind)).toEqual(l.tests.map((t) => (t.droneCount! >= 8 ? "crash" : "timeout")));
+      for (const t of r.tests.filter((t) => t.outcome?.kind === "crash")) {
+        expect(t.outcome, t.name).toMatchObject({ kind: "crash", tick: 8 });
+        expect(t.reason, t.name).toMatch(/index 7 is past the end of `PALETTE` \(length 7\)/);
+      }
+      // Finding both ends but still counting from the left only: the same ramp, from 0 at both ends.
+      expect(verify(l, decoy("left-count-only")).tests.map((t) => t.outcome?.kind)).toEqual(["crash", "timeout", "crash", "crash", "timeout"]);
+    });
+
+    it("assuming Test 1's count passes Test 1 only; the other naive answers never finish", () => {
       expect(verify(l, decoy("left-count-assumes-nine")).tests.map((t) => t.passed)).toEqual([true, false, false, false, false]);
-      for (const src of [l.starterCode, decoy("any-left-neighbour"), decoy("pack-only-when-both-known")]) {
+      for (const src of [decoy("any-left-neighbour"), decoy("wait-for-both-sides")]) {
         const r = verify(l, src);
         expect(r.tests.map((t) => t.outcome?.kind)).toEqual(l.tests.map(() => "timeout"));
       }
-      // The starter counts off from the left and waits for an r that never comes: nothing moves.
-      expect(verify(l, l.starterCode).tests.every((t) => t.moves === 0)).toBe(true);
+      // Waiting for both sides: only the two ends ever leave.
+      expect(verify(l, decoy("wait-for-both-sides")).tests.every((t) => t.moves === 2)).toBe(true);
     });
   });
 
@@ -763,7 +793,98 @@ describe("Campaign levels on the JS runtime", () => {
   });
 });
 
-/** Centre stage, the slower way the last nudge names: l on odd ticks, r on even ticks. */
+/** Centre stage: the designer's own solution, as first written (with the fix: no broadcast before the rank is known). */
+const DESIGNER = `const PALETTE = plan().palette;
+function get_rank(some_neighbs) {
+  if (some_neighbs.length > 0) {
+    const ranked = some_neighbs.map((n) => n.rank).filter((n) => n !== null);
+    if (ranked.length > 0) return Math.max(...ranked);
+  }
+  return null;
+}
+let rank = null;
+function step() {
+  const { y } = pos();
+  if (rank === null) {
+    const neighbs = neighbors().map((n) => {
+      let n_rank = null;
+      if ("rank" in n.data) n_rank = n.data["rank"];
+      return { dx: n.dx, dy: n.dy, rank: n_rank };
+    });
+    const lefties = neighbs.filter((n) => n.dx === -1);
+    const righties = neighbs.filter((n) => n.dx === 1);
+    if (lefties.length === 0 || righties.length === 0) {
+      rank = 0;
+    } else {
+      const left_rank = get_rank(lefties);
+      const right_rank = get_rank(righties);
+      if (left_rank !== null) rank = left_rank + 1;
+      else if (right_rank !== null) rank = right_rank + 1;
+    }
+  }
+  if (rank === null) return;
+  broadcast("rank", rank);
+  const {r,g,b} = PALETTE[rank];
+  light(r,g,b);
+  if (y <= rank) move(0,1);
+}
+`;
+
+/** Centre stage: the level's first reference (to 2026-12-19), both counts packed into one number. An accepted alternative. */
+const PACKED = `// Centre stage: reference solution.
+// Every drone needs two numbers: its place from the left end of the line, l,
+// and from the right end, r, both counting from 0. It flies min(l, r) + 1
+// cells straight forward along its own column and shows that distance's
+// colour, so no two drones ever want the same cell. The mountain lies flat
+// on the field, its peak pointing away from the pad.
+// Both counts ripple along the line as in Count off, one from each end. The
+// radio carries one small number per tick, so both travel packed in one:
+// (l + 1) * 16 + (r + 1), with 0 for "not known yet" (13 drones: at most 221).
+// Nobody leaves the pad until it knows both numbers. Drone k from the left
+// learns l on tick k + 1 and r on tick N - k, so neighbours set off a tick
+// apart and are never more than one cell apart front to back: the drone
+// beside you never leaves radio range, and "nobody just to my left" always
+// means "I'm the end".
+
+const PALETTE = plan().palette;
+
+let l = null; // my place from the left end, counting from 0
+let r = null; // and from the right end
+
+function step() {
+  const { y } = pos();
+  let seenL = false;
+  let seenR = false;
+  for (const n of neighbors()) {
+    const w = n.data.v ?? 0;
+    if (n.dx === -1) {
+      seenL = true;
+      if (w >= 16) l = Math.floor(w / 16);
+    }
+    if (n.dx === 1) {
+      seenR = true;
+      if (w % 16 > 0) r = w % 16;
+    }
+  }
+  if (!seenL) l = 0;
+  if (!seenR) r = 0;
+  let v = 0;
+  if (l !== null) v += (l + 1) * 16;
+  if (r !== null) v += r + 1;
+  broadcast("v", v);
+  if (l !== null && r !== null) {
+    const h = Math.min(l, r);
+    const c = PALETTE[h];
+    if (y <= h) {
+      move(0, 1);
+    } else {
+      light(c.r, c.g, c.b);
+    }
+  }
+}
+`;
+
+/** Centre stage, another accepted way: l on odd ticks, r on even ticks. */
 const ALTERNATE_TICKS = `// Centre stage, the other way: l on odd ticks, r on even ticks, one key each tick.
 const PALETTE = plan().palette;
 
@@ -806,7 +927,7 @@ function step() {
 }
 `;
 
-/** Centre stage, the faster way the last nudge names: also hear the drone two cells away. */
+/** Centre stage, packed and faster: also hear the drone two cells away. An accepted alternative. */
 const TWO_CELLS = `const PALETTE = plan().palette;
 let l = null;
 let r = null;

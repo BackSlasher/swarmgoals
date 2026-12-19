@@ -1,4 +1,4 @@
-// decoy: the obvious fix, one key for each count; the radio carries one key per tick, so the second broadcast is refused
+// decoy: sends both counts, from the left and from the right, one key each; the radio carries one key per tick, so the second broadcast is refused
 const PALETTE = plan().palette;
 
 let first = true;

@@ -1,41 +1,29 @@
-// decoy: takes the count from any neighbour on that side, not the one just beside it; at range 2 the drone two cells away answers first, so two drones share a place
+// decoy: takes the count from any drone on that side, not the one just beside it; at range 2 the drone two cells away answers first, so two drones share a place
 const PALETTE = plan().palette;
 
-let first = true;
-let l = null;
-let r = null;
+let rank = null;
 
 function step() {
   const { y } = pos();
-  let seenL = false;
-  let seenR = false;
-  for (const n of neighbors()) {
-    const w = n.data.v ?? 0;
-    if (n.dx < 0) {
-      seenL = true;
-      if (l === null && w >= 16) l = Math.floor(w / 16);
+  if (rank === null) {
+    let left = null;
+    let right = null;
+    for (const n of neighbors()) {
+      if (n.dx < 0 && (left === null || (n.data.rank ?? null) !== null)) left = n;
+      if (n.dx > 0 && (right === null || (n.data.rank ?? null) !== null)) right = n;
     }
-    if (n.dx > 0) {
-      seenR = true;
-      if (r === null && w % 16 > 0) r = w % 16;
-    }
-  }
-  if (first) {
-    if (!seenL) l = 0;
-    if (!seenR) r = 0;
-    first = false;
-  }
-  let v = 0;
-  if (l !== null) v += (l + 1) * 16;
-  if (r !== null) v += r + 1;
-  broadcast("v", v);
-  if (l !== null && r !== null) {
-    const h = Math.min(l, r);
-    const c = PALETTE[h];
-    if (y <= h) {
-      move(0, 1);
+    if (left === null || right === null) {
+      rank = 0;
     } else {
-      light(c.r, c.g, c.b);
+      const l = left.data.rank ?? null;
+      const r = right.data.rank ?? null;
+      if (l !== null) rank = l + 1;
+      else if (r !== null) rank = r + 1;
     }
   }
+  if (rank === null) return;
+  broadcast("rank", rank);
+  const c = PALETTE[rank];
+  light(c.r, c.g, c.b);
+  if (y <= rank) move(0, 1);
 }

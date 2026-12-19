@@ -1,4 +1,4 @@
-// decoy: one key, but both counts as an array; [l, r] is at least 5 bytes as JSON and the radio carries 3
+// decoy: sends both counts in one key, as an array; [l, r] is at least 5 bytes as JSON and the radio carries 3
 const PALETTE = plan().palette;
 
 let first = true;

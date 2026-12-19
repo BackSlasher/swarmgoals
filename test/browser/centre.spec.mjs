@@ -1,8 +1,9 @@
-// 1-8 Centre stage in the browser: the drone count changes per test (the pad
+// 1-9 Centre stage in the browser: the drone count changes per test (the pad
 // follows the shown test), the Brief's technical line gives the range and the
-// small radio, a second broadcast key ends the run with an error that names
-// the limit, and the reference builds the 13-drone mountain. Screenshots of
-// the start, mid-run and the end, in 3D and 2D: centre-*.png.
+// small radio, broadcasting a rank before it is known (null) ends the run with
+// an error that names the limit, and the reference builds the 13-drone
+// mountain. Screenshots of the start, mid-run and the end, in 3D and 2D:
+// centre-*.png.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures.mjs";
 
@@ -45,21 +46,25 @@ test("Centre stage: the Brief gives the drone range and the radio limit, and eac
   }
 });
 
-test("Centre stage: a second broadcast key ends the run, and the crash names the radio's limit", async ({ page, openApp, shot }) => {
+test("Centre stage: broadcasting a rank before it is known ends the run, and the crash names the radio's limit", async ({ page, openApp, shot }) => {
   test.setTimeout(60_000);
   await openCentre(page, openApp, "centre-stage", "3d");
   const starter = await page.evaluate(() => window.swarm.editor.code);
-  // The obvious fix: count r the same way and send it under its own key.
-  const twoKeys = starter.replace('if (l !== null) broadcast("l", l);', 'if (l !== null) broadcast("l", l);\n  if (r !== null) broadcast("r", r);').replace("    // TODO: the same for r, from the drone just to my right\n", '    if (n.dx === 1 && "r" in n.data) r = n.data.r + 1;\n').replace("  if (!seenL) l = 0; // nobody just to my left: I'm the left end\n", "  if (!seenL) l = 0; // nobody just to my left: I'm the left end\n  if (!neighbors().some((n) => n.dx === 1)) r = 0;\n");
-  expect(twoKeys).not.toBe(starter);
-  await loadCode(page, twoKeys);
+  // The designer's own first try: say the rank every tick, known or not. null is 4 bytes as JSON.
+  const early = starter
+    .replace('  broadcast("rank", rank); // one small number: all the radio carries\n', "")
+    .replace("  if (rank === null) return; // no count has reached me yet\n", '  broadcast("rank", rank);\n  if (rank === null) return;\n');
+  expect(early).not.toBe(starter);
+  expect(early.match(/broadcast\(/g)).toHaveLength(1);
+  await loadCode(page, early);
   await setSpeed(page, 30);
   await page.locator("#run").click();
   const toast = page.locator('[data-toast="crash"]');
   await expect(toast).toBeVisible({ timeout: 30_000 });
-  await expect(toast).toContainText("this level's radios carry 1 key per tick");
+  await expect(toast).toContainText("is null, 4 bytes as JSON");
+  await expect(toast).toContainText("this level's radios carry at most 3 bytes per value");
   await page.waitForTimeout(1600);
-  await shot("centre-two-keys-crash");
+  await shot("centre-null-crash");
 });
 
 for (const mode of ["3d", "2d"]) {
