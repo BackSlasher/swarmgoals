@@ -84,23 +84,58 @@ export const DRONE_API: readonly ApiDoc[] = [
       "Positions are those at the start of this tick.",
       "Example: `for (const n of neighbors()) { if (n.dist === 1) ... }`",
       "Only live drones are listed. A drone that has failed is gone: it isn't in the list and says nothing more.",
+      "Where drones carry shelves (from 2-2), each entry also has carrying: true if that drone carries one.",
     ],
     apply: "neighbors()",
   },
   {
     name: "sense",
     signature: "sense()",
-    summary: "What is physically around this robot: walls, pallets and the edge of the map within sensor range (2 cells, Chebyshev distance), its own cell included.",
-    returns: "an array of {kind, dx, dy}; kind is \"wall\", \"pallet\" or \"edge\"",
+    summary: "What is physically around this drone: walls, pallets, shelves, stations and the edge of the map within sensor range (2 cells, Chebyshev distance), its own cell included.",
+    returns: "an array of {kind, dx, dy}; kind is \"wall\", \"pallet\", \"edge\", or where there are shelves, \"shelf\" (with its name) or \"station\"",
     notes: [
-      "dx, dy: the thing's cell offset from this robot, so it is on cell (x + dx, y + dy). Free cells aren't listed.",
+      "dx, dy: the thing's cell offset from this drone, so it is on cell (x + dx, y + dy). Free cells aren't listed.",
       "\"edge\" is a cell beyond the map: driving into it is a crash, like driving into a wall.",
-      "Robots aren't in it: neighbors() lists them. It doesn't see through the plan either: it shows what is there now.",
+      "A \"shelf\" entry is a shelf resting on the floor, and has its name: {kind: \"shelf\", dx, dy, name}. The one you are under is at dx 0, dy 0. Shelves being carried aren't listed (neighbors() says who carries one).",
+      "Drones aren't in it: neighbors() lists them. It doesn't see through the plan either: it shows what is there now.",
       "Sorted by dy, then dx. The array is your own; its entries are read-only.",
       "Costs 1 instruction per entry.",
       "Example: `const blocked = (dx, dy) => sense().some((s) => s.dx === dx && s.dy === dy)`",
     ],
     apply: "sense()",
+  },
+  {
+    name: "lift",
+    signature: "lift()",
+    summary: "Lift the shelf this drone is under. It is the drone's action for the tick, like a move: the drone stays put, and from the next tick it carries the shelf.",
+    returns: "nothing",
+    notes: [
+      "Empty, a drone drives under shelves. Carrying one, it can't: driving into a cell with a resting shelf is a crash, like driving into a wall. So the way out is often not the way in.",
+      "The last move(), stop(), lift() or drop() in a tick wins.",
+      "An error (it ends the run) if there is no shelf in this cell, or if the drone already carries one.",
+      "Only inside step().",
+    ],
+    apply: "lift()",
+  },
+  {
+    name: "drop",
+    signature: "drop()",
+    summary: "Put down the shelf this drone carries, in its cell. It is the drone's action for the tick, like a move: the drone stays put.",
+    returns: "nothing",
+    notes: [
+      "An order is done when its shelf has stood on the packing station and has then been dropped in its home cell.",
+      "An error (it ends the run) if the drone carries nothing, or if it is on the packing station: a shelf can't be left there.",
+      "Only inside step().",
+    ],
+    apply: "drop()",
+  },
+  {
+    name: "carrying",
+    signature: "carrying()",
+    summary: "The name of the shelf this drone carries.",
+    returns: "a string, such as \"A\", or null if it carries nothing",
+    notes: ["Example: `if (carrying() === null) { /* fetch */ } else { /* deliver */ }`", "It changes at the end of the tick of a lift() or drop()."],
+    apply: "carrying()",
   },
   {
     name: "broadcast",
@@ -172,14 +207,20 @@ export const NEIGHBOR_FIELDS: readonly { name: string; doc: string }[] = [
   { name: "data", doc: "The neighbour's broadcasts from the previous tick, as an object {key: value}. It is read-only. A key the neighbour didn't broadcast is missing, and reading it is an error: read `n.data.count ?? null`." },
 ];
 
-/** The fields of a pos() result. */
+/** The neighbour field levels with shelves add (where the drones have carrying()). */
+export const NEIGHBOR_CARRYING_FIELD = { name: "carrying", doc: "Whether the neighbour carries a shelf: true or false." } as const;
+
 /** The fields of a sense() entry (editor completion and hover). */
 export const SENSE_FIELDS: readonly { name: string; doc: string }[] = [
-  { name: "kind", doc: 'What is there: "wall", "pallet" or "edge" (a cell beyond the map).' },
-  { name: "dx", doc: "Its column offset from this robot: -1 is one cell to the left." },
-  { name: "dy", doc: "Its row offset from this robot: 1 is one cell forward." },
+  { name: "kind", doc: 'What is there: "wall", "pallet" or "edge" (a cell beyond the map); where there are shelves, also "shelf" or "station".' },
+  { name: "dx", doc: "Its column offset from this drone: -1 is one cell to the left." },
+  { name: "dy", doc: "Its row offset from this drone: 1 is one cell forward." },
 ];
 
+/** The field "shelf" entries of sense() add (levels with shelves). */
+export const SENSE_NAME_FIELD = { name: "name", doc: 'The shelf\'s name, such as "A". Only "shelf" entries have one: check `s.kind === "shelf"` first.' } as const;
+
+/** The fields of a pos() result. */
 export const POS_FIELDS: readonly { name: string; doc: string }[] = [
   { name: "x", doc: "This drone's column: x grows to the right." },
   { name: "y", doc: "This drone's row: y grows forward, away from the pad (up on screen)." },
@@ -275,7 +316,7 @@ export const LANGUAGE = {
     "default parameter values `function f(a, b = 1)`, spread `[...xs]`, `{ ...o }`, rest `function f(...args)`",
     "`switch`, `do … while`",
     "`===`, `!==`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `??`, `?.`, `a ? b : c`, `+ - * / % **`, `+=` and friends, `++`, `--`, `typeof`, `\"key\" in obj`",
-    "Math (floor, ceil, round, trunc, abs, sign, sqrt, min, max, PI), Object.keys/values, Array.isArray, String(x), Number(x)",
+    "Math (floor, ceil, round, trunc, abs, sign, sqrt, min, max, PI), Object.keys/values, Array.isArray, String(x), Number(x), JSON.stringify and JSON.parse, same(a, b)",
     "array methods: length, push, pop, includes, indexOf, slice, join, map, filter, find, findIndex, some, every, forEach, reduce",
   ],
   rejected: [
@@ -283,7 +324,7 @@ export const LANGUAGE = {
     "`class`, `new`, `this`, `for … in`, `try`/`throw`, `async`/`await`, generators",
     "bitwise operators, `instanceof`, `delete`, regular expressions",
     "object methods `{ f() {} }` (write `f: () => ...`), getters and setters, computed keys",
-    "browser and Node globals: `console` (use `log`), `Math.random` (use `random`), `Date`, `JSON`, `Map`, `Set`, `setTimeout`, `fetch`, `window`",
+    "browser and Node globals: `console` (use `log`), `Math.random` (use `random`), `Date`, `Map`, `Set`, `setTimeout`, `fetch`, `window`",
     "shadowing: declaring a name that is already visible from an enclosing scope (a top-level variable, a parameter, an outer loop's `i`), or a built-in's name (`pos`, `id`, `log`, `Math`, …). Pick a different name. Sibling scopes may reuse one: two functions can each have their own `x`",
   ],
   notes: [

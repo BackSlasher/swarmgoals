@@ -166,7 +166,8 @@ function neighbours(id: number, snap: WorldSnapshot | null): number[] {
  *  are counted, not listed (a robot in a corner has many). */
 export function describeSensed(sensed: readonly SenseEntry[]): string {
   if (sensed.length === 0) return "nothing: no wall, pallet or edge in range";
-  const parts = sensed.filter((e) => e.kind !== "edge").map((e) => `${e.kind}${e.dx === 0 && e.dy === 1 ? " ahead" : ""} (${e.dx}, ${e.dy})`);
+  const where = (e: SenseEntry) => (e.dx === 0 && e.dy === 1 ? " ahead" : e.dx === 0 && e.dy === 0 ? " here" : "");
+  const parts = sensed.filter((e) => e.kind !== "edge").map((e) => `${e.kind}${e.name !== undefined ? ` ${e.name}` : ""}${where(e)} (${e.dx}, ${e.dy})`);
   const edges = sensed.length - parts.length;
   if (edges) parts.push(`${edges} edge cell${edges === 1 ? "" : "s"}`);
   return parts.join("; ");
@@ -201,6 +202,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
     d.paused?.tick === 0 ? "Setup (before tick 1)" : d.paused?.booting ? `Booting (tick ${d.paused.tick}, before its first step())` : "This tick",
     kv([
       ["action", describeAction(d)],
+      ...(d.carrying !== undefined ? [["carrying()", d.carrying === null ? "null (nothing)" : JSON.stringify(d.carrying)] as [string, string]] : []),
       ["status()", d.status ? JSON.stringify(d.status) : "—"],
       ["LED", `rgb(${r}, ${g}, ${b})`],
       ["instructions", bar(d.paused ? d.paused.instructions : d.instructionsLastTick, ctx.limits?.instructionBudget, d.paused ? "so far" : "last tick")],
@@ -219,7 +221,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   const ov = ctx.snapshot?.drones.find((x) => x.id === d.id)?.lastOverride;
   if (ov) {
     const row = h("div", { class: `insp-override${isSilentStay(ov) ? " warn" : ""}`, title: "move() and stop() only set this tick's move; a later call in the same tick replaces an earlier one" });
-    row.append(`Tick ${ov.tick}: `, ov.line !== null ? lineLink(ov.line, ctx, `line ${ov.line}`) : "a call", `'s ${moveText(ov.dx, ov.dy)} was replaced by `, ov.byLine !== null ? lineLink(ov.byLine, ctx, `line ${ov.byLine}`) : "a later call", `'s ${moveText(ov.byDx, ov.byDy, ov.byStop)}.`);
+    row.append(`Tick ${ov.tick}: `, ov.line !== null ? lineLink(ov.line, ctx, `line ${ov.line}`) : "a call", `'s ${moveText(ov.dx, ov.dy, false, ov.act)} was replaced by `, ov.byLine !== null ? lineLink(ov.byLine, ctx, `line ${ov.byLine}`) : "a later call", `'s ${moveText(ov.byDx, ov.byDy, ov.byStop, ov.byAct)}.`);
     notes.push(row);
   }
   if (d.lastError) {
@@ -257,7 +259,7 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   if (d.sensed) {
     const r = ctx.snapshot?.sensorRange ?? 2;
     const sec = section(`sense() (within ${r} cells)`, h("div", { class: d.sensed.length ? "" : "muted" }, describeSensed(d.sensed)));
-    sec.title = "What sense() returns for this robot now: walls, pallets and the map's edge, as {kind, dx, dy}";
+    sec.title = "What sense() returns for this drone now: walls, pallets, shelves, stations and the map's edge, as {kind, dx, dy}";
     el.append(sec);
   }
 

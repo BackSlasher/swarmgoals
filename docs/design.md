@@ -59,9 +59,9 @@ These are candidates. Any of them may be cut, merged or reordered. The draft lev
 
 ## 4. Robots, programs and groups
 
-- **Chassis**: a robot type (quadcopter, wheeled lifter and so on) that defines physics and actuation. Identity, sensing, comms and stigmergy are common to all chassis.
+- **Chassis**: a robot type (quadcopter, wheeled lifter and so on) that defines physics and actuation. Identity, sensing and comms are common to all chassis, and so will be the swarm's shared memory (floor marks or a gossip board: open question 13 in [levels-plan.md](levels-plan.md)).
 - **Programs** (also called roles): static. Each group of robots is assigned its own script *before* the run. Early levels have a single program; multiple programs unlock later.
-- **Swarms**: dynamic, Buzz-style (`swarm.join/leave/in_group`). Robots join and leave groups at runtime, inside one program. This gives single-program levels depth before multiple programs are allowed.
+- **Swarms**: ~~dynamic, Buzz-style (`swarm.join/leave/in_group`)~~ cut (2026-12-18): a role inside one program is a `let role` and a broadcast, so the API taught nothing.
 
 ## 5. Deployment
 
@@ -165,14 +165,16 @@ The details, measurements and risks are in [jsvm.md](jsvm.md).
 ```js
 id()  pos()  battery()                 // id() counts from 0; pos() is {x, y} (also [x, y]): integer cells, x right, y forward
 move(dx, dy)  stop()                   // one cell per tick on the horizontal plane; applied after all robots step
-neighbors()                            // live robots in comm range (radio): [{id, dx, dy, dist, data}]; dead robots don't transmit
+neighbors()                            // live robots in comm range (radio): [{id, dx, dy, dist, data}] (plus carrying: true/false where robots carry shelves); dead robots don't transmit
 plan()                                 // the level's read-only data, the same for every robot; plan()[id()] where rows are per robot
 broadcast(key, value)  listen(key, fn) // delivered next tick; size-limited
-sense()                                // physical sensing in sensor range (built for Act 2): [{kind, dx, dy}], kind "wall", "pallet" or "edge"; later wrecks, shelves, stations
-stigmergy.put(k, v) / stigmergy.get(k) // spreads hop by hop, eventually consistent
-swarm.join(g) / swarm.leave(g) / swarm.in_group(g)
+sense()                                // physical sensing in sensor range (Act 2): [{kind, dx, dy}], kind "wall", "pallet", "edge", "shelf" (resting, with its name) or "station"; later wrecks, chargers, the desk
+lift()  drop()  carrying()             // warehouse robots (from 2-2): lift the shelf overhead, put it down, the carried shelf's name or null
 log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
-// by chassis: light(r, g, b) for quadcopters; lift()/drop() for warehouse robots
+light(r, g, b)                         // the LED (a status lamp on ground robots)
+// planned for Act 2: a shared memory for the swarm, floor marks (mark(n), read through sense()) or a
+// gossip board (board.put / board.get, merged with neighbours each tick): open question 13 in levels-plan.md.
+// It replaces the old stigmergy.put/get idea. swarm.join/leave/in_group was cut (2026-12-18).
 // array methods (neighbors().filter(...), .map, .some, ...) replace the old neighbors_filter/map/reduce idea
 ```
 
@@ -197,6 +199,7 @@ log(text)  status(label)  random()     // random(): seeded per robot, in [0, 1)
 - **A crash is a debugging moment, not just a fail screen.** The UI should name the tick and the robots involved, show where they were heading, and offer to rewind a few ticks and jump to each robot's code.
 - **Collisions must be avoidable using local information.** Sensor range must be at least 2 cells (Chebyshev distance), so that any robot that could reach the same cell next tick is visible. Level validation enforces this (`comm.range` and `sensorRange` are integers >= 2, and a level with pallets must give its robots `sense()`). Live robots are seen through `neighbors()`; static things (walls, pallets, the map edge, later wrecks) through `sense()`.
 - **`sense()` (built 2026-12-19, roadmap item 9):** returns a fresh array of frozen `{kind, dx, dy}` entries for every cell within `sensorRange` (Chebyshev, level setting, default 2) of the robot, its own cell included, that holds something: `"wall"` (the fixture layer: `obstacles` and `walls`), `"pallet"` (the object layer: `pallets`, replaced per test) or `"edge"` (a cell beyond the map, one entry per cell, so `blocked(dx, dy)` treats the edge like a wall). Free cells and robots aren't listed. Sorted by `dy`, then `dx`. It is a read, so it works in top-level code too. Cost: 1 instruction for the call plus 1 per entry; the array is charged to memory, the entries are shared. Gated per level (`api`); it arrives in 2-1 Night shift. A pallet is an obstacle to every robot: driving into one is an `obstacle` crash with `hit: "pallet"` ("drone 0 hit a pallet at (1,3)").
+- **Shelves and stations (built 2026-12-19, roadmap items 10 and 11):** three layers: fixtures (walls, stations), objects (pallets, shelves) and robots. A shelf has a name, a cell, a home cell and `carriedBy`. **The under rule:** an empty robot drives under resting shelves; a laden robot moving into a cell with a resting shelf crashes (`obstacle`, `hit: "shelf"`); a laden robot may follow another into the cell it leaves (that shelf is carried, not resting). `lift()` and `drop()` are the robot's action for the tick, like a move (the last call wins). Each move is a transaction: the engine asserts that every carried shelf is on its carrier's cell and its carrier is a live robot carrying it, resolves the moves, puts each carried shelf on its carrier's final cell, applies the lifts and drops, and asserts again; a broken assertion is an internal engine error (thrown, reported by the worker, failing any content test), never a player crash. Player mistakes (`lift()` with no shelf here or while carrying, `drop()` while empty or on a station) are runtime errors at the call. An order names a shelf; it is done once the shelf has stood on a station for the order's pick time (tick ends in a row, default 1) and has then been dropped in its home cell; the `"orders"` goal wants every order done.
 - **Chassis (built 2026-12-19):** `chassis: "air" | "ground"` (default `"air"`). Ground robots are drawn as wheeled lifters (2D: four wheels at the sides; 3D: a squat body on four wheels, no rotors, no hover); the rules are the same. A ground level may not schedule `failures` yet: a ground robot that dies must leave a wreck (roadmap item 8), which arrives with 2-7 Low battery.
 
 ### Robot deaths

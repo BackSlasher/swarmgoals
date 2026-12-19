@@ -28,6 +28,8 @@ export interface Neighbor {
   dist: number; // integer Chebyshev distance
   /** That neighbour's broadcasts from the previous tick, key -> value. */
   data: { [key: string]: DroneValue };
+  /** Whether it carries a shelf (levels whose robots have carrying()). */
+  carrying?: boolean;
 }
 
 /** Thrown by a HostBridge method to raise a drone runtime error at the call site
@@ -45,6 +47,12 @@ export interface HostBridge {
   /** What is physically within sensor range (walls, pallets, the map edge), in a
    *  fixed order (see World.sense). Robots are never in it: neighbors() lists them. */
   sense(drone: number): SenseEntry[];
+  /** Lift the resting shelf in the robot's cell: its action for the tick, like move(). */
+  lift(drone: number): void;
+  /** Put down the shelf it carries, in its cell: its action for the tick. */
+  drop(drone: number): void;
+  /** The name of the shelf it carries, or null. */
+  carrying(drone: number): string | null;
   broadcast(drone: number, key: string, value: DroneValue): void;
   light(drone: number, r: number, g: number, b: number): void;
   status(drone: number, label: string): void;

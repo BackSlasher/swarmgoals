@@ -244,7 +244,7 @@ interface SharedCaches {
   programs: Map<string, Program | CompileError>;
   plans: WeakMap<object, unknown>;
   hostData: HostDataMode;
-  /** sense() entries by "kind dx dy" (bounded: kinds x (2 * range + 1)^2). */
+  /** sense() entries by "kind dx dy" (bounded: kinds x (2 * range + 1)^2), "kind dx dy name" for shelves (times the shelves). */
   senses: Map<string, unknown>;
 }
 
@@ -391,9 +391,12 @@ export class JsDroneVM implements DroneVM, NativeCtx {
       },
       move: (dx, dy) => h.move(d, dx, dy),
       stop: () => h.stop(d),
+      lift: () => h.lift(d),
+      drop: () => h.drop(d),
+      carrying: () => h.carrying(d),
       neighbors: () => {
         const ns = h.neighbors(d);
-        this.alloc(arrBytes(ns.length) + ns.length * (32 + 5 * 24));
+        this.alloc(arrBytes(ns.length) + ns.length * (32 + (ns[0]?.carrying === undefined ? 5 : 6) * 24));
         // fresh script objects per call; `data` is the engine's deep-frozen inbox, shared read-only
         return ns.map((n) => {
           const o = newObject();
@@ -401,6 +404,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
           o.dx = n.dx;
           o.dy = n.dy;
           o.dist = n.dist;
+          if (n.carrying !== undefined) o.carrying = n.carrying;
           if (this.shared.hostData === "copy") {
             this.alloc(copyBytes(n.data));
             o.data = mutableCopy(n.data);
@@ -411,7 +415,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
       sense: () => {
         const es = h.sense(d);
         this.alloc(arrBytes(es.length)); // the array is the drone's own; the entries are shared and frozen
-        return es.map((e) => this.senseEntry(e.kind, e.dx, e.dy));
+        return es.map((e) => this.senseEntry(e.kind, e.dx, e.dy, e.name));
       },
       broadcast: (key, value) => {
         if (containsFunction(value)) this.fail("functions cannot be broadcast");
@@ -433,14 +437,15 @@ export class JsDroneVM implements DroneVM, NativeCtx {
 
   /** A frozen {kind, dx, dy} script object, one per distinct entry, shared by every
    *  drone of the runtime (so `===` on two sense() entries for the same thing is true). */
-  private senseEntry(kind: string, dx: number, dy: number): unknown {
-    const key = `${kind} ${dx} ${dy}`;
+  private senseEntry(kind: string, dx: number, dy: number, name?: string): unknown {
+    const key = name === undefined ? `${kind} ${dx} ${dy}` : `${kind} ${dx} ${dy} ${name}`;
     let o = this.shared.senses.get(key);
     if (o === undefined) {
       const e = newObject();
       e.kind = kind;
       e.dx = dx;
       e.dy = dy;
+      if (name !== undefined) e.name = name;
       o = Object.freeze(e);
       this.shared.senses.set(key, o);
     }

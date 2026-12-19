@@ -65,6 +65,7 @@ function crashText(c: CrashReport): string {
     case "edge":
       return `drone ${c.drones[0]} flew off the map at ${cells}`;
     case "obstacle":
+      if (c.hit === "shelf") return `drone ${c.drones[0]} drove the shelf it carries into a resting shelf at ${cells}`;
       return `drone ${c.drones[0]} hit ${c.hit === "pallet" ? "a pallet" : "an obstacle"} at ${cells}`;
     case "error":
       return `drone ${c.drones[0]}'s code failed${c.line ? ` at line ${c.line}` : ""}: ${(c.message ?? "runtime error").replace(/^[^\s:]{1,64}:\d+:\s*/, "")}`;
@@ -81,6 +82,16 @@ function pictureText(goal: GoalState): string {
   return `; ${goal.filled}/${goal.targets.length} pixels right${wrong}`;
 }
 
+/** "; orders 1/4 done (B is picked but not home; C, D not picked)" for unfinished orders. */
+function ordersText(goal: GoalState): string {
+  if (!goal.orders || goal.checkpoint >= goal.checkpoints) return "";
+  const done = goal.orders.filter((o) => o.done).length;
+  const home = goal.orders.filter((o) => o.picked && !o.done).map((o) => o.shelf);
+  const todo = goal.orders.filter((o) => !o.picked).map((o) => o.shelf);
+  const parts = [...(home.length ? [`${home.join(", ")} ${home.length === 1 ? "is" : "are"} picked but not back home`] : []), ...(todo.length ? [`${todo.join(", ")} not picked`] : [])];
+  return `; orders ${done}/${goal.orders.length} done${parts.length ? ` (${parts.join("; ")})` : ""}`;
+}
+
 export function describeRun(outcome: RunOutcome | null, goal: GoalState): string {
   const cp = goal.defined && goal.checkpoints > 1 ? `; reached ${describeCheckpoints(goal)}` : "";
   if (!outcome) return `did not finish${cp}`;
@@ -88,7 +99,7 @@ export function describeRun(outcome: RunOutcome | null, goal: GoalState): string
     case "goal":
       return `goal at tick ${outcome.tick}`;
     case "timeout":
-      return `time limit (${outcome.tick} ticks) reached${cp}${pictureText(goal)}`;
+      return `time limit (${outcome.tick} ticks) reached${cp}${pictureText(goal)}${ordersText(goal)}`;
     case "crash":
       return `crash at tick ${outcome.tick}: ${outcome.crashes.map(crashText).join("; ")}${cp}`;
   }

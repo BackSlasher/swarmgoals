@@ -3,7 +3,7 @@
 // into the other lane of the aisle (pallets in an aisle are at least two rows
 // apart, so it is clear there). On the bay's row, turn into the bay.
 
-const bay = plan()[id()]; // this robot's charging bay, {x, y}
+const bay = plan()[id()]; // this drone's charging bay, {x, y}
 
 function step() {
   const { x, y } = pos();

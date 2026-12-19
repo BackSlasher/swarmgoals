@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DroneEvent, DroneSnapshot } from "../engine/types";
-import { describeLoadError, groupErrors, splitColumn, stripLocation } from "./diagnostics";
+import { describeLoadError, describeOverride, groupErrors, isSilentStay, splitColumn, stripLocation } from "./diagnostics";
 
 function drone(id: number, lastError: DroneEvent | null): DroneSnapshot {
   return { id, x: 0, y: 0, mdx: 0, mdy: 0, idx: 0, idy: 0, led: [0, 0, 0], status: "", alive: true, lastError };
@@ -38,5 +38,13 @@ describe("groupErrors", () => {
     expect(describeLoadError("drone:2: `var` is not supported (column 3)")).toBe("line 2, column 3: `var` is not supported");
     expect(describeLoadError("drone:4: `mee` is not defined")).toBe("line 4: `mee` is not defined");
     expect(describeLoadError("drone: define `function step() { ... }`")).toBe("drone: define `function step() { ... }`");
+  });
+});
+
+describe("overrides by lift() and drop()", () => {
+  it("names the action that replaced the move, and is never a silent stay", () => {
+    const o = { tick: 2, dx: 1, dy: 0, line: 4, byDx: 0, byDy: 0, byStop: false, byLine: 5, byAct: "lift" as const };
+    expect(describeOverride(o)).toBe("move(1, 0) was replaced by lift() on line 5 in the same tick, so the drone did lift() instead. Only the last move() in a tick counts.");
+    expect(isSilentStay(o)).toBe(false);
   });
 });

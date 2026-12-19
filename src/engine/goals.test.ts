@@ -21,6 +21,7 @@ function view(drones: FakeDrone[], width = 10, height = 10): GoalView {
     alive: (i) => drones[i]!.alive !== false,
     led: (i) => drones[i]!.led,
     commConnected: () => true,
+    orders: () => [],
   };
 }
 

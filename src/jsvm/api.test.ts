@@ -70,8 +70,8 @@ describe("API gating", () => {
 
   it("fields and strings named like a gated API are fine; so are language built-ins", () => {
     loads("const o = { random: 1, neighbors: [] };\nfunction step() { log(o.random, o.neighbors, 'broadcast'); const k = Object.keys(o); Math.floor(1); JSON.stringify(k); }");
-    loads("function step() { if (typeof lift === 'undefined') log('no lift'); }"); // not a game API at all: plain JS
-    loads("function lift() {}\nfunction step() { lift(); }");
+    loads("function step() { if (typeof warp === 'undefined') log('no warp'); }"); // not a game API at all: plain JS
+    loads("function warp() {}\nfunction step() { warp(); }");
   });
 
   it("without an api list every game built-in is there; with all of them listed the same", () => {
@@ -79,5 +79,13 @@ describe("API gating", () => {
     loads(src, null);
     loads(src, [...EARLY, "neighbors", "broadcast", "random"]);
     expect(() => compileProgram(src, { api: [] })).toThrow(CompileError);
+  });
+
+  it("the hint for a browser global points only at built-ins the level has (`fetch` and the radio)", () => {
+    expect(errorOf("function step() { fetch('x'); }").message).toBe("`fetch` is not available: drones have no network");
+    expect(errorOf("function step() { fetch('x'); }", [...EARLY, "neighbors"]).message).toBe("`fetch` is not available: drones have no network: use `neighbors()`");
+    expect(errorOf("function step() { fetch('x'); }", null).message).toBe("`fetch` is not available: drones have no network: use `broadcast()` and `neighbors()`");
+    expect(errorOf("function step() { console.log(1); }", ["id", "move"]).message).toBe("`console` is not available: drones have no console");
+    expect(errorOf("function step() { console.log(1); }").message).toMatch(/use `log\(\.\.\.\)`/);
   });
 });

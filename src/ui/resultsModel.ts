@@ -6,12 +6,24 @@ import type { GoalState, RunOutcome } from "../engine/types";
 import type { TestCase } from "../engine/testcase";
 import type { TestResult } from "../verify/verify";
 
-/** "pixels 2/12 · hold 0/10", "checkpoint 1/3 · hold 4/10", or "" without a goal. */
+/** "orders 1/4 done" (and how many are waiting to go home), for an "orders" goal. */
+export function ordersProgress(g: GoalState): string | null {
+  if (!g.orders) return null;
+  const done = g.orders.filter((o) => o.done).length;
+  const home = g.orders.filter((o) => o.picked && !o.done).length;
+  return `orders ${done}/${g.orders.length} done${home ? ` (${home} picked, on the way home)` : ""}`;
+}
+
+/** "pixels 2/12 · hold 0/10", "checkpoint 1/3 · hold 4/10", "orders 1/4 done", or "" without a goal. */
 export function goalProgress(g: GoalState | null | undefined): string {
   if (!g?.defined) return "";
   const parts: string[] = [];
   if (g.checkpoints > 1) parts.push(`${g.label ? `${g.label}: ` : ""}checkpoint ${g.checkpoint}/${g.checkpoints}`);
-  if (g.checkpoint < g.checkpoints) {
+  const orders = ordersProgress(g);
+  if (orders !== null && g.checkpoint < g.checkpoints) {
+    parts.push(orders);
+    if (g.holdTicks > 1) parts.push(`hold ${g.heldFor}/${g.holdTicks}`);
+  } else if (g.checkpoint < g.checkpoints) {
     if (g.targets && g.filled !== undefined) parts.push(`pixels ${g.filled}/${g.targets.length}`);
     else if (g.checkpoints === 1) parts.push(`checkpoint ${g.checkpoint}/${g.checkpoints}`);
     parts.push(`hold ${g.heldFor}/${g.holdTicks}`);
@@ -24,6 +36,7 @@ export function goalPill(g: GoalState | null | undefined): { text: string; done:
   if (!g?.defined) return null;
   if (g.checkpoint >= g.checkpoints) return { text: "goal reached", done: true };
   if (g.targets && g.filled !== undefined) return { text: `pixels ${g.filled}/${g.targets.length}`, done: false };
+  if (g.orders) return { text: `orders ${g.orders.filter((o) => o.done).length}/${g.orders.length}`, done: false };
   return { text: `${g.checkpoints > 1 && g.label ? `${g.label}: ` : ""}checkpoint ${g.checkpoint}/${g.checkpoints}`, done: false };
 }
 

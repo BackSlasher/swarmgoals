@@ -99,7 +99,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
   const starter = str(o.starter, file, "starter");
   if (!/^[a-z0-9_]+\.js$/.test(starter)) fail(file, "starter must be a .js file name in src/levels/starter/");
   const tests = o.tests;
-  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?, droneCount?, goal?, plan?, failures?, pallets?}");
+  if (!Array.isArray(tests) || tests.length === 0) fail(file, "tests must be a non-empty array of {name, label?, seed?, spawn?, boot?, droneCount?, goal?, plan?, failures?, pallets?, shelves?, orders?}");
   const names = new Set<string>();
   for (const [i, t] of (tests as unknown[]).entries()) {
     const where = `tests[${i}]`;
@@ -117,6 +117,8 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
     if (tc.goal !== undefined && (!tc.goal || typeof tc.goal !== "object" || Array.isArray(tc.goal))) fail(file, `${where}.goal must be a goal object`);
     if (tc.failures !== undefined && !Array.isArray(tc.failures)) fail(file, `${where}.failures must be an array of failures`);
     if (tc.pallets !== undefined && !Array.isArray(tc.pallets)) fail(file, `${where}.pallets must be an array of cells`);
+    if (tc.shelves !== undefined && !Array.isArray(tc.shelves)) fail(file, `${where}.shelves must be an array of shelves`);
+    if (tc.orders !== undefined && !Array.isArray(tc.orders)) fail(file, `${where}.orders must be an array of orders`);
   }
   const meta = o.meta as LevelMeta | undefined;
   if (!meta || typeof meta !== "object" || typeof meta.draft !== "boolean") fail(file, "meta.draft must be a boolean");

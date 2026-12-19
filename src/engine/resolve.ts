@@ -4,7 +4,9 @@
 //
 // Crashes (any of them ends the run):
 //   edge      target is off the map
-//   obstacle  target is an obstacle cell
+//   obstacle  target is an obstacle cell, or (for a robot carrying a shelf) a
+//             cell holding a resting shelf: the under rule (unladen robots
+//             drive under resting shelves; a carried shelf can't pass one)
 //   contest   two or more movers target the same cell (all of them crash)
 //   swap      A -> B's cell while B -> A's cell
 //   blocked   target cell's occupant stays put. "Stays put" includes drones that
@@ -25,6 +27,10 @@ export interface ResolveInput {
   from: readonly Cell[];
   /** Requested target. Equal to `from` for drones staying put (including fried). */
   to: readonly Cell[];
+  /** Per drone: it carries a shelf (Act 2). Omitted: nobody does. */
+  laden?: readonly boolean[];
+  /** Non-zero = a resting shelf, indexed like `blocked` (as at the start of the tick). */
+  shelfAt?: ArrayLike<number>;
 }
 
 export interface ResolveResult {
@@ -40,8 +46,13 @@ export interface ResolveResult {
 const REASON_ORDER: Record<CrashReason, number> = { edge: 0, obstacle: 1, contest: 2, swap: 3, blocked: 4, error: 5, memory: 6 };
 
 export function resolveMoves(input: ResolveInput): ResolveResult {
-  const { width, height, blocked, ids, from, to } = input;
+  const { width, height, blocked, ids, from, to, laden, shelfAt } = input;
   const n = ids.length;
+  /** What stops drone i entering in-map cell k outright: 0 nothing, else the obstacle. */
+  const hard = (i: number, k: number): "wall" | "pallet" | "shelf" | null => {
+    if (blocked[k]) return blocked[k] === CELL_PALLET ? "pallet" : "wall";
+    return laden?.[i] && shelfAt?.[k] ? "shelf" : null;
+  };
   const idx = (c: Cell) => c.y * width + c.x;
   const inBounds = (c: Cell) => c.x >= 0 && c.y >= 0 && c.x < width && c.y < height;
 
@@ -69,22 +80,25 @@ export function resolveMoves(input: ResolveInput): ResolveResult {
     if (toIdx[i] === -1) {
       crashed[i] = true;
       crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "edge" });
-    } else if (blocked[toIdx[i]!]) {
+    } else {
+      const what = hard(i, toIdx[i]!);
+      if (what === null) continue;
       crashed[i] = true;
-      crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "obstacle", ...(blocked[toIdx[i]!] === CELL_PALLET ? { hit: "pallet" as const } : {}) });
+      crashes.push({ drones: [ids[i]!], cells: [{ x: t.x, y: t.y }], reason: "obstacle", ...(what !== "wall" ? { hit: what } : {}) });
     }
   }
 
   // 2. Contests: group in-map movers by target cell.
   const targeters = new Map<number, number[]>(); // cell -> movers targeting it (lookups only)
+  const free = (i: number) => moving[i] && toIdx[i] !== -1 && hard(i, toIdx[i]!) === null;
   for (let i = 0; i < n; i++) {
-    if (!moving[i] || toIdx[i] === -1 || blocked[toIdx[i]!]) continue;
+    if (!free(i)) continue;
     const list = targeters.get(toIdx[i]!);
     if (list) list.push(i);
     else targeters.set(toIdx[i]!, [i]);
   }
   for (let i = 0; i < n; i++) {
-    if (!moving[i] || toIdx[i] === -1 || blocked[toIdx[i]!]) continue;
+    if (!free(i)) continue;
     const list = targeters.get(toIdx[i]!)!;
     if (list.length < 2) continue;
     crashed[i] = true;

@@ -45,6 +45,10 @@ export interface ScenePalette3D {
   tread: string;
   /** A ground robot's body with its LED off. */
   lifter: string;
+  /** A resting shelf, a carried one, and a packing station. */
+  shelf: string;
+  shelfCarried: string;
+  station: string;
   /** Coordinate axes beside the field: the x / y arrows and the "(0, 0)" label (drawn faint). */
   axis: string;
   /** Lit things glow (halos, glow pools, rim halo). */
@@ -96,6 +100,9 @@ export const NEON_NIGHT: ScenePalette3D = {
   pallet: "#e89a5b",
   tread: "#1a0f3a",
   lifter: "#4fd1c5",
+  shelf: "#6f7bd8",
+  shelfCarried: "#b4beff",
+  station: "#7cf29a",
   axis: "#bbaeea",
   glow: true,
   fieldFar: "#221552",
@@ -140,6 +147,9 @@ export interface ThemeScene {
   pallet?: string;
   tread?: string;
   lifter?: string;
+  shelf?: string;
+  shelfCarried?: string;
+  station?: string;
   axis?: string;
   glow?: boolean;
 }
@@ -165,6 +175,9 @@ const SHARED = [
   "pallet",
   "tread",
   "lifter",
+  "shelf",
+  "shelfCarried",
+  "station",
   "axis",
 ] as const;
 

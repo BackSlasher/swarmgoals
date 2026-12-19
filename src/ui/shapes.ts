@@ -11,7 +11,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import type { DroneValue } from "../engine/vm";
-import { NEIGHBOR_FIELDS, POS_FIELDS, SENSE_FIELDS } from "./apiDocs";
+import { NEIGHBOR_CARRYING_FIELD, NEIGHBOR_FIELDS, POS_FIELDS, SENSE_FIELDS, SENSE_NAME_FIELD } from "./apiDocs";
 
 export interface Field {
   shape: Shape;
@@ -54,6 +54,8 @@ export function fieldOf(s: Shape, name: string): Field | undefined {
 
 const POS: Shape = { kind: "object", fields: fieldsOf(POS_FIELDS, () => NUMBER), indexed: true };
 const SENSED: Shape = { kind: "object", fields: fieldsOf(SENSE_FIELDS, (f) => (f === "kind" ? STRING : NUMBER)) };
+/** A sense() entry where there are shelves: "shelf" entries also have a name. */
+const SENSED_SHELVES: Shape = { kind: "object", fields: { ...SENSED.fields, ...fieldsOf([SENSE_NAME_FIELD], () => STRING) } };
 
 /** Combine two possibilities: optimistic (unknown or null gives way to what is known). */
 export function mergeShapes(a: Shape, b: Shape, depth = 0): Shape {
@@ -414,7 +416,9 @@ class Analysis {
       case "neighbors":
         return arrayOf(this.neighbor());
       case "sense":
-        return arrayOf(SENSED);
+        return arrayOf(this.has("lift") ? SENSED_SHELVES : SENSED);
+      case "carrying":
+        return STRING;
       case "plan":
         return planShape(this.env.plan);
       case "String":
@@ -429,7 +433,8 @@ class Analysis {
   }
 
   private neighbor(): Shape {
-    return { kind: "object", fields: fieldsOf(NEIGHBOR_FIELDS, (f) => (f === "data" ? this.broadcasts() : NUMBER)) };
+    const list = this.has("carrying") ? [...NEIGHBOR_FIELDS, NEIGHBOR_CARRYING_FIELD] : NEIGHBOR_FIELDS;
+    return { kind: "object", fields: fieldsOf(list, (f) => (f === "data" ? this.broadcasts() : f === "carrying" ? BOOL : NUMBER)) };
   }
 
   /** n.data: the keys the player's own code broadcasts. */

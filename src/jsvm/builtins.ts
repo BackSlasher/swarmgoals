@@ -38,8 +38,11 @@ export interface DroneApi {
   move(dx: number, dy: number): void;
   stop(): void;
   neighbors(): unknown[];
-  /** Fresh array of frozen {kind, dx, dy} entries. */
+  /** Fresh array of frozen {kind, dx, dy} entries ("shelf" entries also have a name). */
   sense(): unknown[];
+  lift(): void;
+  drop(): void;
+  carrying(): string | null;
   broadcast(key: string, value: unknown): void;
   light(r: number, g: number, b: number): void;
   status(label: string): void;
@@ -290,6 +293,9 @@ export const NATIVES: readonly NativeDef[] = [
       return r;
     },
   },
+  { name: "lift", host: true, impl: (c) => (c.api.lift(), undefined) },
+  { name: "drop", host: true, impl: (c) => (c.api.drop(), undefined) },
+  { name: "carrying", host: true, impl: (c) => c.api.carrying() },
   {
     name: "broadcast",
     host: true,

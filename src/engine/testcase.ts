@@ -3,12 +3,12 @@
 // override the level's spawn (e.g. an explicit fixed cell list) and may carry
 // a seed, which only feeds math.random and any generated spawn, and may give
 // every drone its own boot tick (staggered boot) and schedule level-caused
-// failures, and move the pallets (Act 2). It may also replace the level's drone count, goal and plan (a
+// failures, and move the pallets, the shelves and the orders (Act 2). It may also replace the level's drone count, goal and plan (a
 // level whose swarm size differs between tests: Centre stage). Each test's
 // resulting config is validated on its own (src/levels/schema.ts runs
 // normalizeLevel and the spawn on every test).
 
-import type { Cell, FailureConfig, GoalConfig, LevelConfig, SpawnConfig } from "./types";
+import type { Cell, FailureConfig, GoalConfig, LevelConfig, OrderConfig, ShelfConfig, SpawnConfig } from "./types";
 import type { DroneValue } from "./vm";
 
 export interface TestCase {
@@ -34,10 +34,14 @@ export interface TestCase {
   /** Replaces the level's pallets for this test (LevelConfig.pallets): Act 2's
    *  randomness step 3, the pallets stand somewhere else in each test. */
   pallets?: Cell[];
+  /** Replaces the level's shelves for this test (LevelConfig.shelves). */
+  shelves?: ShelfConfig[];
+  /** Replaces the level's orders for this test (LevelConfig.orders). */
+  orders?: OrderConfig[];
 }
 
 /** The fields a test case may carry (the level file validator refuses others). */
-export const TEST_CASE_FIELDS = ["name", "label", "seed", "spawn", "boot", "droneCount", "goal", "plan", "failures", "pallets"] as const;
+export const TEST_CASE_FIELDS = ["name", "label", "seed", "spawn", "boot", "droneCount", "goal", "plan", "failures", "pallets", "shelves", "orders"] as const;
 
 export const DEFAULT_TEST_SEED = 1;
 
@@ -52,6 +56,8 @@ export function applyTestCase(level: LevelConfig, test: TestCase): { level: Leve
   if (test.plan !== undefined) run = { ...run, plan: test.plan };
   if (test.failures) run = { ...run, failures: test.failures };
   if (test.pallets) run = { ...run, pallets: test.pallets };
+  if (test.shelves) run = { ...run, shelves: test.shelves };
+  if (test.orders) run = { ...run, orders: test.orders };
   return {
     level: run,
     seed: (test.seed ?? DEFAULT_TEST_SEED) >>> 0,

@@ -30,8 +30,8 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 and then Act 2 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore", "night-shift"]);
-    expect(LEVELS.map((l) => `${l.act}-${l.order}`).at(-1)).toBe("2-1");
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore", "night-shift", "pick-and-place"]);
+    expect(LEVELS.map((l) => `${l.act}-${l.order}`).slice(-2)).toEqual(["2-1", "2-2"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
       expect(l.config).not.toHaveProperty("view");
@@ -209,6 +209,7 @@ describe("Campaign levels on the JS runtime", () => {
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
       "night-shift": { codeSize: 144, ticks: 10, drones: 4, energy: 30 },
+      "pick-and-place": { codeSize: 270, ticks: 120, drones: 4, energy: 96 },
     });
   });
 

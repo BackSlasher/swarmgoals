@@ -50,3 +50,9 @@ describe("describeSensed", () => {
     ).toBe("wall (1, 0); pallet ahead (0, 1); 2 edge cells");
   });
 });
+
+describe("describeSensed: shelves and stations", () => {
+  it("names shelves, and says here for the drone's own cell", () => {
+    expect(describeSensed([{ kind: "shelf", dx: 0, dy: 0, name: "A" }, { kind: "shelf", dx: 0, dy: 1, name: "E" }, { kind: "station", dx: 1, dy: -1 }])).toBe("shelf A here (0, 0); shelf E ahead (0, 1); station (1, -1)");
+  });
+});

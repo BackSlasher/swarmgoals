@@ -1,0 +1,60 @@
+{
+  "id": "pick-and-place",
+  "act": 2,
+  "order": 2,
+  "title": "Pick and place",
+  "client": "Brickyard Fulfilment, Operations",
+  "briefing": "Night shift: 4/4 docked, zero incidents. Good work. Tonight we start picking. Four orders, A to D, are waiting on the back row of the stack, and every one goes the same way: bring it to packing, then put it back where it lives. An order counts when the shelf has been on the packing station and is back in its own spot. Shelves left anywhere else are a safety incident.\n\nYour lifters start parked under the front row, one per column. The stack is four rows deep with no aisles through it, and an aisle runs all the way round it. The packing station is in the front wall, with one way in.\n\nWhat's new: lift(), drop() and carrying(). A drone with nothing on top drives under the shelves; a drone carrying a shelf doesn't fit under another one.",
+  "goal": "Every order is done by tick 300: its shelf has been on the packing station at (6, 0) and has then been dropped back in its home cell. Driving a shelf into another shelf, a wall or a drone ends the run.",
+  "nudges": [
+    "The approach: two routes, and `carrying()` picks one. Empty, a drone drives straight in under the stack to its order (the starter does this). Carrying, it can't pass under a shelf: it leaves forward into the far aisle (row 6), goes right to column 6, and down column 6 to the station; then home the same way, and drop(). And the station has one way in, so take turns, as in 1-2: drone n waits n * GAP ticks. Run the starter first: at tick 5 every drone backs its shelf into the one behind it.",
+    "The laden route to the station, in place of the starter's: `if (y < 6 && x !== station.x) move(0, 1); else if (x < station.x) move(1, 0); else move(0, -1);` (forward to the far aisle, right along it, then down column 6). For the turns, put `if (t <= id() * GAP) return;` straight after `t += 1;`.",
+    "The way home, once `picked` is true: `if (x === station.x && y < 6) move(0, 1); else if (x > order.home.x) move(-1, 0); else if (y > order.home.y) move(0, -1); else drop();` (up column 6, left along the far aisle, back into the home cell, drop). After the drop, carrying() is null again and the starter's first branch parks the drone."
+  ],
+  "hints": [
+    "plan().orders[id()] is this drone's order: {shelf, home: {x, y}}, the shelf's name and its home cell. plan().station is the packing station, {x, y}: you can only drive onto it from the cell in front of it, (6, 1).",
+    "An order is done when its shelf has stood on the station (at the end of one tick) and has then been dropped back in its home cell. drop() anywhere else doesn't finish it, and drop() on the station is an error.",
+    "Empty, a drone drives under resting shelves. Carrying one, moving into a cell with a resting shelf is a crash. lift() and drop() are the drone's action for the tick, like a move: it stays put that tick, and carrying() changes at the end of it.",
+    "The drones start parked under the front row (y = 2), so going sideways along it drives into a parked drone: the starter goes forward a row or two first.",
+    "sense() now also shows resting shelves, with their names (the one you're under is at dx 0, dy 0), and the station; neighbors() entries say whether each drone is carrying."
+  ],
+  "starter": "pick_and_place.js",
+  "tests": [
+    {"name": "Test 1", "label": "the floor plan"},
+    {"name": "Test 2", "label": "crossed", "plan": {"station": {"x": 6, "y": 0}, "orders": [{"shelf": "D", "home": {"x": 5, "y": 5}}, {"shelf": "C", "home": {"x": 4, "y": 5}}, {"shelf": "B", "home": {"x": 3, "y": 5}}, {"shelf": "A", "home": {"x": 2, "y": 5}}]}},
+    {"name": "Test 3", "label": "shuffled", "plan": {"station": {"x": 6, "y": 0}, "orders": [{"shelf": "C", "home": {"x": 4, "y": 5}}, {"shelf": "A", "home": {"x": 2, "y": 5}}, {"shelf": "D", "home": {"x": 5, "y": 5}}, {"shelf": "B", "home": {"x": 3, "y": 5}}]}},
+    {"name": "Test 4", "label": "shuffled again", "plan": {"station": {"x": 6, "y": 0}, "orders": [{"shelf": "B", "home": {"x": 3, "y": 5}}, {"shelf": "D", "home": {"x": 5, "y": 5}}, {"shelf": "A", "home": {"x": 2, "y": 5}}, {"shelf": "C", "home": {"x": 4, "y": 5}}]}}
+  ],
+  "meta": {"draft": true, "note": "Draft content: briefing, orders and numbers await designer review. The first level with shelves, lift()/drop() and named orders."},
+  "config": {
+    "name": "Pick and place",
+    "api": ["id", "pos", "move", "stop", "neighbors", "sense", "lift", "drop", "carrying", "broadcast", "light", "status", "log", "plan", "random"],
+    "chassis": "ground",
+    "width": 8,
+    "height": 8,
+    "walls": [
+      {"x": 0, "y": 0, "w": 6, "h": 1},
+      {"x": 7, "y": 0, "w": 1, "h": 1},
+      {"x": 0, "y": 7, "w": 8, "h": 1},
+      {"x": 0, "y": 1, "w": 1, "h": 6},
+      {"x": 7, "y": 1, "w": 1, "h": 6}
+    ],
+    "stations": [{"x": 6, "y": 0}],
+    "shelves": [
+      {"name": "A", "x": 2, "y": 5}, {"name": "B", "x": 3, "y": 5}, {"name": "C", "x": 4, "y": 5}, {"name": "D", "x": 5, "y": 5},
+      {"name": "E", "x": 2, "y": 4}, {"name": "F", "x": 3, "y": 4}, {"name": "G", "x": 4, "y": 4}, {"name": "H", "x": 5, "y": 4},
+      {"name": "J", "x": 2, "y": 3}, {"name": "K", "x": 3, "y": 3}, {"name": "L", "x": 4, "y": 3}, {"name": "M", "x": 5, "y": 3},
+      {"name": "N", "x": 2, "y": 2}, {"name": "P", "x": 3, "y": 2}, {"name": "R", "x": 4, "y": 2}, {"name": "S", "x": 5, "y": 2}
+    ],
+    "orders": [{"shelf": "A"}, {"shelf": "B"}, {"shelf": "C"}, {"shelf": "D"}],
+    "droneCount": 4,
+    "spawn": {"mode": "fixed", "cells": [{"x": 2, "y": 2}, {"x": 3, "y": 2}, {"x": 4, "y": 2}, {"x": 5, "y": 2}]},
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 300,
+    "goal": {"predicate": {"type": "orders"}, "holdTicks": 1},
+    "plan": {"station": {"x": 6, "y": 0}, "orders": [{"shelf": "A", "home": {"x": 2, "y": 5}}, {"shelf": "B", "home": {"x": 3, "y": 5}}, {"shelf": "C", "home": {"x": 4, "y": 5}}, {"shelf": "D", "home": {"x": 5, "y": 5}}]}
+  }
+}

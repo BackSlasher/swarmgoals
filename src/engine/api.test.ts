@@ -14,7 +14,7 @@ describe("level API gating (LevelConfig.api)", () => {
   it("validation names the field", () => {
     const bad: [unknown, RegExp][] = [
       ["id", /^api must be an array/],
-      [["id", "lift"], /^api\[1\]: "lift" is not a game built-in/],
+      [["id", "warp"], /^api\[1\]: "warp" is not a game built-in/],
       [["id", 3], /^api\[1\]: 3 is not a game built-in/],
       [["Math"], /^api\[0\]: "Math" is not a game built-in/],
       [["pos", "pos"], /^api\[1\]: "pos" is listed twice/],

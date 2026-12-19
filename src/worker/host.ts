@@ -210,13 +210,20 @@ export class SimHost {
     const interval = 1000 / this.tps;
     const start = this.env.now();
     let due = Math.floor((start - this.anchorTime) / interval) - this.anchorTicks;
-    while (due > 0 && !world.outcome) {
-      const r = world.advance();
-      if (r.kind === "paused") return this.onBreak(r.pause);
-      this.anchorTicks++;
-      due--;
-      this.dirty = true;
-      if (this.env.now() - start >= SLICE_MS) break;
+    try {
+      while (due > 0 && !world.outcome) {
+        const r = world.advance();
+        if (r.kind === "paused") return this.onBreak(r.pause);
+        this.anchorTicks++;
+        due--;
+        this.dirty = true;
+        if (this.env.now() - start >= SLICE_MS) break;
+      }
+    } catch (e) {
+      // An engine bug (EngineInvariantError, say) out of the timer: stop and say so, loudly.
+      this.state = "paused";
+      this.send({ type: "error", message: e instanceof Error ? e.message : String(e) });
+      return;
     }
     if (due > 0 && !world.outcome) {
       // Can't keep up: drop the backlog instead of spiralling.

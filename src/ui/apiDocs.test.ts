@@ -51,4 +51,18 @@ describe("API docs", () => {
     // the shared notes don't point at a gated API
     for (const d of droneApiFor(early)) expect(apiDocText(d), d.name).not.toMatch(/neighbors\(\)|broadcast\(|random\(\)/);
   });
+
+  it("the language summary is true to the VM: JSON is there, Map and Set aren't", () => {
+    expect(LANGUAGE.rejected.join("\n")).not.toMatch(/`JSON`/);
+    expect(LANGUAGE.allowed.join("\n")).toMatch(/JSON\.stringify and JSON\.parse/);
+    expect(NATIVES.map((n) => n.name)).toEqual(expect.arrayContaining(["JSON.stringify", "JSON.parse"]));
+    expect(LANGUAGE.rejected.join("\n")).toMatch(/`Map`, `Set`/);
+  });
+
+  it("lift(), drop() and carrying() are documented; a level without them hides them", () => {
+    for (const n of ["lift", "drop", "carrying"]) expect(apiDoc(n), n).toBeDefined();
+    const nightShift = ["id", "pos", "move", "stop", "neighbors", "sense", "broadcast", "light", "status", "log", "plan", "random"];
+    expect(droneApiFor(nightShift).map((d) => d.name)).not.toContain("lift");
+    expect(apiDocText(apiDoc("sense")!)).toContain('"shelf"');
+  });
 });

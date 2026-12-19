@@ -149,6 +149,7 @@ const LOOPS = new Set(["WhileStatement", "DoWhileStatement", "ForStatement", "Fo
 /** Other names to suggest when a declaration would hide a builtin (the no-shadowing rule). */
 const BUILTIN_RENAMES: Record<string, string> = {
   id: "`me` or `myId`", pos: "`p` or `here`", move: "`dir` or `delta`", stop: "`halt` or `done`", neighbors: "`ns` or `near`", sense: "`seen` or `around`",
+  lift: "`raise` or `pickUp`", drop: "`putDown` or `release`", carrying: "`load` or `cargo`",
   broadcast: "`msg` or `sent`", light: "`color` or `rgb`", status: "`label` or `state`", log: "`entry` or `note`",
   plan: "`p` or `layout`", random: "`r` or `roll`", Math: "`m` or `maths`", Object: "`obj` or `o`", Array: "`arr` or `list`",
   Number: "`n` or `num`", String: "`s` or `str`", JSON: "`json` or `text`", parseInt: "`toInt` or `n`", parseFloat: "`toFloat` or `x`",
@@ -264,6 +265,17 @@ function patternIds(p: N, end: number): [N, number][] {
   }
 }
 
+/** Why a browser or Node global isn't there (FORBIDDEN_GLOBALS), pointing only at
+ *  built-ins the level's drones have: `fetch` suggests broadcast() only where there is one. */
+export function forbiddenReason(name: string, gated: ReadonlySet<string>): string {
+  if (name === "fetch") {
+    const radio = ["broadcast", "neighbors"].filter((n) => !gated.has(n)).map((n) => `\`${n}()\``);
+    return radio.length ? `drones have no network: use ${radio.join(" and ")}` : "drones have no network";
+  }
+  if (name === "console" && gated.has("log")) return "drones have no console";
+  return FORBIDDEN_GLOBALS.get(name) ?? "it isn't available";
+}
+
 class Analyzer {
   readonly captured = new Set<N>();
   /** The built-in prelude (prelude.ts) is exempt from the no-shadowing rule and the certain-mistake checks. */
@@ -308,7 +320,7 @@ class Analyzer {
   private checkDeclName(id: N): void {
     const name: string = id.name;
     if (name === "undefined" || name === "NaN" || name === "Infinity") fail(id, `\`${name}\` cannot be redeclared`);
-    if (FORBIDDEN_GLOBALS.has(name) && name !== "self" && name !== "global") fail(id, `\`${name}\` is a reserved name here: ${FORBIDDEN_GLOBALS.get(name)}`);
+    if (FORBIDDEN_GLOBALS.has(name) && name !== "self" && name !== "global") fail(id, `\`${name}\` is a reserved name here: ${forbiddenReason(name, this.gated)}`);
   }
 
   /** No shadowing: a declaration may not hide a name visible from an enclosing scope
@@ -352,7 +364,7 @@ class Analyzer {
     const name: string = id.name;
     const b = this.resolve(name);
     if (!b) {
-      if (FORBIDDEN_GLOBALS.has(name)) fail(id, `\`${name}\` is not available: ${FORBIDDEN_GLOBALS.get(name)}`);
+      if (FORBIDDEN_GLOBALS.has(name)) fail(id, `\`${name}\` is not available: ${forbiddenReason(name, this.gated)}`);
       if (this.gated.has(name)) fail(id, apiMissingMessage(name));
       return; // builtin, or undefined (a runtime ReferenceError, as in JS)
     }

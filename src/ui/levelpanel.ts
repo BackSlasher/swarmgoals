@@ -59,8 +59,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export function limitsLine(l: Pick<Level, "config" | "tests">): string {
   const c = l.config;
   const { min, max } = droneCountRange(c, l.tests);
-  const noun = c.chassis === "ground" ? "robot" : "drone";
-  const drones = min === max ? `${min} ${noun}s` : `${min} to ${max} ${noun}s (it varies by test)`;
+  const drones = min === max ? `${min} drones` : `${min} to ${max} drones (it varies by test)`;
   // the sensor range, in campaign levels whose robots have sense()
   const sensor = c.api?.includes("sense") ? `, sensor range ${c.sensorRange ?? DEFAULT_SENSOR_RANGE}` : "";
   const keys = c.comm.maxKeys ?? DEFAULT_MAX_KEYS;

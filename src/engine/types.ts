@@ -37,16 +37,49 @@ export type MoveMode = "4way" | "8way";
 export type Chassis = "air" | "ground";
 
 /** What sense() reports, one kind per cell. Three layers (docs/levels-plan.md
- *  roadmap item 10): fixtures never move ("wall"; later stations, chargers, the
- *  desk), objects stand on the floor ("pallet"; later resting shelves) and robots
- *  (never in sense(): neighbors() lists them). "edge" is a cell beyond the map. */
-export type SenseKind = "wall" | "edge" | "pallet";
+ *  roadmap item 10): fixtures never move ("wall", "station"; later chargers, the
+ *  desk), objects stand on the floor ("pallet", and "shelf" for a resting shelf;
+ *  a carried shelf is on a robot, not on the floor, and is never reported) and
+ *  robots (never in sense(): neighbors() lists them). "edge" is a cell beyond the map. */
+export type SenseKind = "wall" | "edge" | "pallet" | "shelf" | "station";
 
 /** One sense() entry: what is at (x + dx, y + dy). */
 export interface SenseEntry {
   kind: SenseKind;
   dx: number;
   dy: number;
+  /** "shelf" entries only: the shelf's name. */
+  name?: string;
+}
+
+/** A shelf (Act 2's object layer): it starts in its home cell, where every
+ *  order for it must leave it. Robots drive under resting shelves, lift() the
+ *  one above them and carry it. */
+export interface ShelfConfig {
+  /** Unique within the level: what orders, sense() and carrying() call it. */
+  name: string;
+  x: number;
+  y: number;
+}
+
+/** A named order (LevelConfig.orders): bring the shelf to a station, let it
+ *  stand there for `pick` ticks, and drop it back in its home cell. */
+export interface OrderConfig {
+  shelf: string;
+  /** Tick ends the shelf must spend on a station in a row (default 1: being
+   *  there at the end of one tick is enough). */
+  pick?: number;
+}
+
+/** An order's progress (snapshots, the goal state). */
+export interface OrderState {
+  shelf: string;
+  /** The shelf has stood on a station for the order's pick time. */
+  picked: boolean;
+  /** Picked, then dropped back in its home cell: the order is done (for good). */
+  done: boolean;
+  /** The tick it was done on, once done. */
+  doneTick?: number;
 }
 
 /** What a runtime error in a drone's step() does. Memory deaths follow the
@@ -160,6 +193,9 @@ export type GoalPredicate =
    *  Every other live drone inside `frame` (default: the whole map) must be
    *  dark: every channel <= `darkMax` (default 16). */
   | { type: "picture"; cells: PictureCell[]; tolerance?: number; darkMax?: number; frame?: Rect }
+  /** Every order of the run (LevelConfig.orders) is done: each shelf has stood
+   *  on a station for its pick time and has then been dropped in its home cell. */
+  | { type: "orders" }
   /** Keyframes met and held in order (see src/engine/goals.ts). */
   | { type: "sequence"; keyframes: Keyframe[] };
 
@@ -183,6 +219,15 @@ export interface LevelConfig {
    *  sense() may not have pallets: collisions must be avoidable with local
    *  information. */
   pallets?: Cell[];
+  /** The object layer: shelves (Act 2), each starting in its home cell.
+   *  Unladen robots drive under resting shelves; a laden robot that moves into
+   *  one crashes (an "obstacle" crash that hit a shelf). Replaced per test. */
+  shelves?: ShelfConfig[];
+  /** Fixtures: packing stations. A robot may drive onto one; a shelf carried
+   *  onto it counts towards an order. A shelf can't be dropped there. */
+  stations?: Cell[];
+  /** Named orders for the "orders" goal. Replaced per test. */
+  orders?: OrderConfig[];
   /** Default "air" (quadcopters). See Chassis. */
   chassis?: Chassis;
   /** sense()'s Chebyshev radius, an integer >= 2 (default 2): a robot sees every
@@ -234,9 +279,9 @@ export interface CrashReport {
    *  for "error" and "memory" the drone's cell. */
   cells: Cell[];
   reason: CrashReason;
-  /** "obstacle": present when the robot hit a pallet (the object layer) rather
-   *  than a wall. */
-  hit?: "pallet";
+  /** "obstacle": present when the robot hit a pallet, or (carrying a shelf) a
+   *  resting shelf: the object layer, rather than a wall. */
+  hit?: "pallet" | "shelf";
   /** "error" and "memory": the VM's message (with its "chunk:line:" prefix) and the source line. */
   message?: string;
   line?: number | null;
@@ -270,6 +315,10 @@ export interface MoveOverride {
   byDx: number;
   byDy: number;
   byStop: boolean;
+  /** Present when the replaced call, or the one that replaced it, was lift() or
+   *  drop(): the robot's action for the tick, like a move. */
+  act?: "lift" | "drop";
+  byAct?: "lift" | "drop";
 }
 
 export interface LogLine {
@@ -300,6 +349,8 @@ export interface GoalState {
   filled?: number;
   /** Assigned cells held by the wrong drone, as of the last evaluation (at most 16). */
   wrongDrone?: WrongDrone[];
+  /** "orders" keyframes: every order's progress, as of the last evaluation. */
+  orders?: OrderState[];
 }
 
 /** An assigned picture cell occupied by a live drone that is not the one it wants. */
@@ -333,6 +384,20 @@ export interface DroneSnapshot {
   lastError: DroneEvent | null;
   /** The drone's latest replaced move()/stop(), if any (see MoveOverride). */
   lastOverride?: MoveOverride | null;
+  /** The name of the shelf it carries, when it carries one. */
+  carrying?: string;
+}
+
+/** A shelf in a snapshot: where it is, where it lives, and who carries it. */
+export interface ShelfSnapshot {
+  name: string;
+  x: number;
+  y: number;
+  /** Its home cell. */
+  hx: number;
+  hy: number;
+  /** The carrier's id, or null while it rests on the floor. */
+  carriedBy: number | null;
 }
 
 export interface WorldSnapshot {
@@ -347,6 +412,12 @@ export interface WorldSnapshot {
   chassis?: "ground";
   /** sense()'s range, when the level's robots have sense(). */
   sensorRange?: number;
+  /** Shelves (the object layer), when the level has any. */
+  shelves?: ShelfSnapshot[];
+  /** Flattened station cells (fixtures), when the level has any. */
+  stations?: number[];
+  /** Every order's progress, when the level has orders. */
+  orders?: OrderState[];
   drones: DroneSnapshot[];
   /** Flattened id pairs [a0, b0, a1, b1, ...], a < b, in range. */
   links: number[];
@@ -390,6 +461,8 @@ export interface DroneInspect {
   lost?: LostInfo;
   /** What sense() returns for it now, when the level's robots have sense(). */
   sensed?: SenseEntry[];
+  /** What carrying() returns for it now, when the level's robots have carrying(). */
+  carrying?: string | null;
   lastError: DroneEvent | null;
   events: DroneEvent[];
   log: LogLine[];

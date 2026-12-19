@@ -17,6 +17,10 @@ export const GROUND_HOVER = 0.1;
 /** Ground robots' wheel radius: a little more than the clearance, so the wheels show at the sides. */
 export const WHEEL_RADIUS = 0.12;
 export const GROUND_BODY = 0.62;
+/** A shelf's rack: the underside of its tray (clear of a ground drone's body, GROUND_HOVER +
+ *  DRONE_SIZE * GROUND_BODY), and how far a drone lifts it off the floor. */
+export const RACK_TRAY = 0.66;
+export const RACK_LIFT = 0.09;
 /** Top of the drone including the rotor discs. */
 export const DRONE_TOP = DRONE_HOVER + DRONE_SIZE + 0.04;
 

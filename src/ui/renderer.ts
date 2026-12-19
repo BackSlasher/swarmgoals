@@ -381,6 +381,9 @@ export class GridRenderer implements Renderer {
     }
     // pallets (the object layer): wooden crates, slats across
     if (s.pallets) this.drawPallets(s.pallets, top, pal);
+    // stations (fixtures), the homes of shelves that are away, then resting shelves (drones drive under them)
+    if (s.stations) this.drawStations(s, top, pal);
+    if (s.shelves) this.drawShelves(s, top, pal, "floor");
 
     // the goal's ghost pixels and frame
     this.drawGoal(s, top, pal);
@@ -502,6 +505,12 @@ export class GridRenderer implements Renderer {
       }
     }
 
+    // over the drones: the legs of resting shelves (a drone under one shows between them)
+    // and the shelves riding on drones
+    if (s.shelves) {
+      this.drawShelves(s, top, pal, "legs");
+      this.drawCarried(s, pos, top, pal);
+    }
     this.drawAnimals(s, pos, top, pal, "drones");
     this.drawLostFx(now, top, pal);
     this.drawCrashBurst(s, now, top, pal);
@@ -537,6 +546,126 @@ export class GridRenderer implements Renderer {
         ctx.fillText(String(d.id), cx, cy + cell * 0.03);
       }
     }
+  }
+
+  /** Stations (fixtures): a glowing pad with an inner tray; a tick mark once an order has
+   *  been picked there. And where a shelf that is away lives: a faint dashed outline with its name. */
+  private drawStations(s: WorldSnapshot, top: (y: number) => number, pal: ScenePalette): void {
+    const { ctx, cell, ox } = this;
+    const st = s.stations!;
+    for (let i = 0; i < st.length; i += 2) {
+      const x = ox + st[i]! * cell;
+      const y = top(st[i + 1]!);
+      const inset = Math.max(1, cell * 0.06);
+      ctx.fillStyle = withAlpha(pal.station, 0.22);
+      this.rr(x + inset, y + inset, cell - 2 * inset, cell - 2 * inset, cell * 0.16);
+      ctx.fill();
+      ctx.strokeStyle = pal.station;
+      ctx.lineWidth = Math.max(1.5, cell * 0.05);
+      this.glow(pal.station, 10);
+      ctx.stroke();
+      this.noGlow();
+      if (cell < 12) continue;
+      // the picker's tray: a smaller square with chevrons pointing in
+      const t = cell * 0.3;
+      ctx.strokeStyle = withAlpha(pal.station, 0.8);
+      ctx.lineWidth = Math.max(1, cell * 0.035);
+      this.rr(x + cell / 2 - t / 2, y + cell / 2 - t / 2, t, t, t * 0.2);
+      ctx.stroke();
+    }
+  }
+
+  /** Shelves. "floor": each resting shelf as a rack seen from above (drawn under the drones),
+   *  and, for a shelf away from home, a dashed outline of its home cell. "legs": the corner legs
+   *  and name tag of resting shelves, over the drones, so a drone under a shelf reads as under it. */
+  private drawShelves(s: WorldSnapshot, top: (y: number) => number, pal: ScenePalette, layer: "floor" | "legs"): void {
+    const { ctx, cell, ox } = this;
+    const inset = Math.max(1, cell * 0.05);
+    const w = cell - 2 * inset;
+    for (const sh of s.shelves!) {
+      const away = sh.carriedBy !== null || sh.x !== sh.hx || sh.y !== sh.hy;
+      if (layer === "floor" && away) {
+        // its home: where it must be dropped to finish an order
+        const hx = ox + sh.hx * cell + inset;
+        const hy = top(sh.hy) + inset;
+        ctx.strokeStyle = withAlpha(pal.shelf, 0.75);
+        ctx.lineWidth = Math.max(1, cell * 0.04);
+        ctx.setLineDash([Math.max(2, cell * 0.1), Math.max(2, cell * 0.08)]);
+        this.rr(hx + 1, hy + 1, w - 2, w - 2, cell * 0.12);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (cell >= 16) this.shelfTag(sh.name, hx + w / 2, hy + w / 2, cell * 0.34, withAlpha(pal.shelf, 0.85), "center");
+      }
+      if (sh.carriedBy !== null) continue;
+      const x = ox + sh.x * cell + inset;
+      const y = top(sh.y) + inset;
+      if (layer === "floor") {
+        ctx.fillStyle = withAlpha(pal.shelf, 0.55);
+        this.rr(x, y, w, w, cell * 0.12);
+        ctx.fill();
+        if (cell >= 10) {
+          // boards: a cross dividing the rack into four bays
+          ctx.strokeStyle = withAlpha(pal.shelf, 0.95);
+          ctx.lineWidth = Math.max(1, cell * 0.04);
+          ctx.beginPath();
+          ctx.moveTo(x + w / 2, y + w * 0.12);
+          ctx.lineTo(x + w / 2, y + w * 0.88);
+          ctx.moveTo(x + w * 0.12, y + w / 2);
+          ctx.lineTo(x + w * 0.88, y + w / 2);
+          ctx.stroke();
+          this.rr(x + 0.5, y + 0.5, w - 1, w - 1, cell * 0.12);
+          ctx.stroke();
+        }
+      } else {
+        // four legs at the corners, and the name in the top-left one's corner
+        const lw = Math.max(2, cell * 0.12);
+        ctx.fillStyle = pal.shelf;
+        ctx.strokeStyle = withAlpha(pal.tread, 0.6);
+        ctx.lineWidth = 1;
+        for (const [lx, ly] of [[x, y], [x + w - lw, y], [x, y + w - lw], [x + w - lw, y + w - lw]] as const) {
+          this.rr(lx, ly, lw, lw, lw * 0.3);
+          ctx.fill();
+          ctx.stroke();
+        }
+        if (cell >= 16) this.shelfTag(sh.name, x + w / 2, y + lw * 0.1, cell * 0.24, pal.labelOnDark, "top");
+      }
+    }
+  }
+
+  /** Shelves riding on drones: a brighter, smaller crate on top of the drone, with a soft shadow. */
+  private drawCarried(s: WorldSnapshot, pos: Map<number, { x: number; y: number }>, top: (y: number) => number, pal: ScenePalette): void {
+    const { ctx, cell, ox } = this;
+    for (const sh of s.shelves!) {
+      if (sh.carriedBy === null) continue;
+      const p = pos.get(sh.carriedBy);
+      if (!p) continue;
+      const inset = cell * 0.2;
+      const w = cell - 2 * inset;
+      const x = ox + p.x * cell + inset;
+      const y = top(p.y) + inset;
+      ctx.fillStyle = withAlpha(pal.shadow, 0.55);
+      this.rr(x + cell * 0.05, y + cell * 0.07, w, w, cell * 0.1);
+      ctx.fill();
+      ctx.fillStyle = pal.shelfCarried;
+      this.glow(pal.shelfCarried, 8);
+      this.rr(x, y, w, w, cell * 0.1);
+      ctx.fill();
+      this.noGlow();
+      ctx.strokeStyle = withAlpha(pal.shelf, 0.9);
+      ctx.lineWidth = Math.max(1, cell * 0.04);
+      ctx.stroke();
+      if (cell >= 16) this.shelfTag(sh.name, x + w / 2, y + w * 0.04, cell * 0.22, pal.labelOnLit, "top");
+    }
+  }
+
+  /** A shelf's name: centred at (cx, cy), or hanging from cy ("top"). */
+  private shelfTag(name: string, cx: number, cy: number, px: number, color: string, anchor: "center" | "top"): void {
+    const { ctx } = this;
+    ctx.font = `700 ${Math.max(8, Math.floor(px))}px ${currentTheme().fonts.display}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = anchor === "top" ? "top" : "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(name, cx, cy);
   }
 
   /** Pallets: warm wooden crates, a little smaller than a wall block, with two slats across. */
@@ -842,11 +971,12 @@ export class GridRenderer implements Renderer {
     const frame = g.checkpoints > 1 ? `keyframe ${Math.min(g.keyframe + 1, g.checkpoints)}/${g.checkpoints}${g.label ? ` "${g.label}"` : ""}  ` : "";
     const cp = `checkpoint ${g.checkpoint}/${g.checkpoints}${g.checkpoint > 0 ? ` at tick ${g.checkpointTicks[g.checkpoint - 1]}` : ""}`;
     const hold = done ? "" : `  hold ${g.heldFor}/${g.holdTicks}`;
+    const orders = g.orders ? `orders ${g.orders.filter((o) => o.done).length}/${g.orders.length} done` : null;
     const { ctx } = this;
     ctx.font = `500 12px ${currentTheme().fonts.ui}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillStyle = done ? pal.textDone : g.met ? pal.textMet : pal.text;
-    ctx.fillText((done ? "✓ " : "") + frame + cp + hold, ox + 6, oy + 6);
+    ctx.fillText((done ? "✓ " : "") + frame + (orders ?? cp + hold), ox + 6, oy + 6);
   }
 }

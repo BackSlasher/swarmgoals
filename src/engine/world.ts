@@ -25,13 +25,50 @@ import type {
   LevelConfig,
   LogLine,
   LostInfo,
+  OrderState,
   PauseInfo,
   RGB,
   RunOutcome,
   SenseEntry,
+  ShelfSnapshot,
   StepEnd,
   WorldSnapshot,
 } from "./types";
+
+/** A broken engine invariant (a carried shelf not on its carrier, say): a bug in
+ *  the game, never the player's fault. It is thrown out of the tick, loudly: the
+ *  worker reports it as an engine error, and content tests fail. */
+export class EngineInvariantError extends Error {
+  constructor(message: string) {
+    super(`internal engine error (a bug in the game, not in your code): ${message}`);
+    this.name = "EngineInvariantError";
+  }
+}
+
+/** A shelf (the object layer): where it is, its home, and who carries it. */
+interface Shelf {
+  name: string;
+  x: number;
+  y: number;
+  hx: number;
+  hy: number;
+  /** Index of the carrying drone, or -1 while it rests on the floor. */
+  carriedBy: number;
+}
+
+/** An order and the bookkeeping behind its OrderState. */
+interface Order extends OrderState {
+  pick: number;
+  /** Index into World.shelves. */
+  shelfIndex: number;
+  /** Consecutive tick ends the shelf has spent on a station. */
+  onStation: number;
+}
+
+/** The robot's action for the tick besides moving (lift() and drop() replace a move). */
+const ACT_NONE = 0;
+const ACT_LIFT = 1;
+const ACT_DROP = 2;
 
 /** Result of World.advance()/resume(): the tick ended, or a drone paused mid-tick. */
 export type AdvanceResult = { kind: "tick"; outcome: RunOutcome | null } | { kind: "paused"; pause: PauseInfo };
@@ -154,7 +191,7 @@ interface Drone {
   ix: number;
   iy: number;
   /** The move()/stop() call in effect for the tick in progress, or null if none yet. */
-  moveCall: { line: number | null; dx: number; dy: number; stop: boolean } | null;
+  moveCall: { line: number | null; dx: number; dy: number; stop: boolean; act?: "lift" | "drop" } | null;
   /** Latest move()/stop() call that a later one in the same tick replaced. */
   lastOverride: MoveOverride | null;
   /** Requested and applied move for the last completed tick (for snapshots). */
@@ -184,6 +221,10 @@ interface Drone {
   /** Set when the level took it out of the show (LevelConfig.failures): it has
    *  vanished. Its state is then "dead"; separate from booting. */
   lost: LostInfo | null;
+  /** lift() or drop() this tick (ACT_*), replacing a move; ACT_NONE otherwise. */
+  act: number;
+  /** Index of the shelf it carries (World.shelves), or -1. */
+  carrying: number;
 }
 
 const EMPTY_INBOX: { [key: string]: DroneValue } = Object.freeze({}) as { [key: string]: DroneValue };
@@ -238,6 +279,15 @@ export class World implements HostBridge {
   private readonly maxLinks: number;
   /** The level's robots have sense() (LevelConfig.api lists it, or has no list). */
   private readonly hasSense: boolean;
+  /** The level's robots have carrying(): neighbors() entries say whether each carries a shelf. */
+  private readonly hasCarrying: boolean;
+  /** Shelves (the object layer), in LevelConfig.shelves order. */
+  private shelves: Shelf[];
+  /** Resting shelves by cell: shelf index + 1, 0 for none (grid.index). */
+  private restingAt: Int32Array;
+  private readonly stationsFlat: number[];
+  /** The run's orders (LevelConfig.orders). */
+  private orders: Order[];
   private readonly goal: GoalTracker | null;
   private readonly goalView: GoalView;
   private stats = { errors: 0, budgetEvents: 0, memoryDeaths: 0, fried: 0, moves: 0, ledTicks: 0 };
@@ -254,7 +304,13 @@ export class World implements HostBridge {
     this.runtime = opts.runtime;
     this.maxLinks = opts.maxLinks ?? 4000;
     this.hasSense = !this.level.config.api || this.level.config.api.includes("sense");
+    this.hasCarrying = !this.level.config.api || this.level.config.api.includes("carrying");
     const { grid, config } = this.level;
+    this.shelves = this.level.shelves.map((sh) => ({ name: sh.name, x: sh.x, y: sh.y, hx: sh.x, hy: sh.y, carriedBy: -1 }));
+    this.restingAt = new Int32Array(grid.cellCount);
+    this.shelves.forEach((sh, k) => (this.restingAt[grid.index(sh.x, sh.y)] = k + 1));
+    this.stationsFlat = this.level.stationCells.flatMap((c) => [c.x, c.y]);
+    this.orders = this.level.orders.map((o) => ({ shelf: o.shelf, picked: false, done: false, pick: o.pick, shelfIndex: this.shelves.findIndex((sh) => sh.name === o.shelf), onStation: 0 }));
     const rng = Xoshiro128ss.fromSeed(this.seed);
     const spawns = placeSpawns(this.level, rng);
     const n = config.droneCount;
@@ -302,6 +358,8 @@ export class World implements HostBridge {
         booted: bootTick <= 1,
         setupPending: false,
         lost: null,
+        act: ACT_NONE,
+        carrying: -1,
       });
     }
     this.goal = config.goal ? new GoalTracker(config.goal) : null;
@@ -351,6 +409,7 @@ export class World implements HostBridge {
   private clearSetupIntent(d: Drone): void {
     d.ix = 0;
     d.iy = 0;
+    d.act = ACT_NONE;
     d.moveCall = null;
   }
 
@@ -457,22 +516,28 @@ export class World implements HostBridge {
     return out;
   }
 
-  /** Tick phases 3-5, after every drone has run; toX/toY are the intended cells. */
-  private finishTick(toX: Int32Array, toY: Int32Array): RunOutcome | null {
+  /** Tick phases 3-5, after every drone has run; toX/toY are the intended cells,
+   *  acts the lift()/drop() actions (ACT_*). */
+  private finishTick(toX: Int32Array, toY: Int32Array, acts: Uint8Array): RunOutcome | null {
     const n = this.drones.length;
 
-    // 3. Resolve moves. Drones the level took out have vanished: they hold no cell.
+    // 3. Resolve moves: a transaction over robots and the shelves they carry.
+    // Its invariants are asserted first; a broken one is the engine's bug.
+    // Drones the level took out have vanished: they hold no cell.
+    if (this.shelves.length) this.checkShelves("before the moves");
     const ids: number[] = [];
     const from: Cell[] = [];
     const to: Cell[] = [];
+    const laden: boolean[] = [];
     for (let i = 0; i < n; i++) {
       if (this.drones[i]!.lost) continue;
       ids.push(i);
       from.push({ x: this.xs[i]!, y: this.ys[i]! });
       to.push({ x: toX[i]!, y: toY[i]! });
+      laden.push(this.drones[i]!.carrying >= 0);
     }
     const { grid, blocked, config } = this.level;
-    const res = resolveMoves({ width: grid.width, height: grid.height, blocked, ids, from, to });
+    const res = resolveMoves({ width: grid.width, height: grid.height, blocked, ids, from, to, ...(this.shelves.length ? { laden, shelfAt: this.restingAt } : {}) });
     for (let k = 0; k < ids.length; k++) {
       if (!res.moved[k]) continue;
       const i = ids[k]!;
@@ -484,6 +549,22 @@ export class World implements HostBridge {
       this.ys[i] = toY[i]!;
     }
     this.hash.rebuild(this.xs, this.ys, n);
+    if (this.shelves.length) {
+      // Carried shelves go where their carriers ended up (a crashed or
+      // stationary carrier leaves its shelf where it is), then lifts and drops:
+      // each was its robot's action for the tick, so that robot did not move.
+      for (const sh of this.shelves) {
+        if (sh.carriedBy < 0) continue;
+        sh.x = this.xs[sh.carriedBy]!;
+        sh.y = this.ys[sh.carriedBy]!;
+      }
+      for (let i = 0; i < n; i++) {
+        if (acts[i] === ACT_LIFT) this.applyLift(i);
+        else if (acts[i] === ACT_DROP) this.applyDrop(i);
+      }
+      this.checkShelves("after the moves");
+      this.updateOrders();
+    }
 
     // 4. Goal and lose conditions. Deaths caused by the player's code (collisions,
     // errors, memory) end the run, errors first: they are root causes, and an
@@ -502,6 +583,73 @@ export class World implements HostBridge {
     // 5. Advance.
     this.tick = this.cur;
     return this.outcome;
+  }
+
+  /** The move transaction's invariants: every carried shelf is on its carrier's
+   *  cell, and its carrier is a live robot carrying it (not lost); every resting
+   *  shelf is in restingAt, and nothing else is. Throws EngineInvariantError. */
+  private checkShelves(when: string): void {
+    const { grid } = this.level;
+    let resting = 0;
+    for (const [k, sh] of this.shelves.entries()) {
+      const c = sh.carriedBy;
+      if (c < 0) {
+        resting++;
+        if (this.restingAt[grid.index(sh.x, sh.y)] !== k + 1) throw new EngineInvariantError(`${when}, tick ${this.cur}: shelf "${sh.name}" rests at (${sh.x}, ${sh.y}) but the floor doesn't have it there`);
+        continue;
+      }
+      const d = this.drones[c];
+      if (!d || !this.alive(c) || d.lost) throw new EngineInvariantError(`${when}, tick ${this.cur}: shelf "${sh.name}" is carried by drone ${c}, which isn't a live drone`);
+      if (d.carrying !== k) throw new EngineInvariantError(`${when}, tick ${this.cur}: shelf "${sh.name}" is carried by drone ${c}, but drone ${c} isn't carrying it`);
+      if (this.xs[c] !== sh.x || this.ys[c] !== sh.y) throw new EngineInvariantError(`${when}, tick ${this.cur}: shelf "${sh.name}" is at (${sh.x}, ${sh.y}) but its carrier, drone ${c}, is at (${this.xs[c]}, ${this.ys[c]})`);
+    }
+    for (const d of this.drones) {
+      if (d.carrying >= 0 && this.shelves[d.carrying]?.carriedBy !== d.id) throw new EngineInvariantError(`${when}, tick ${this.cur}: drone ${d.id} thinks it carries shelf ${d.carrying}, which isn't on it`);
+    }
+    let floor = 0;
+    for (let i = 0; i < this.restingAt.length; i++) if (this.restingAt[i]) floor++;
+    if (floor !== resting) throw new EngineInvariantError(`${when}, tick ${this.cur}: ${floor} shelves on the floor, but ${resting} resting`);
+  }
+
+  /** lift(), applied after the moves: the resting shelf in the robot's cell is now
+   *  carried by it. The call checked this; it is asserted again here. */
+  private applyLift(i: number): void {
+    const d = this.drones[i]!;
+    const at = this.level.grid.index(this.xs[i]!, this.ys[i]!);
+    const k = this.restingAt[at]! - 1;
+    if (k < 0 || d.carrying >= 0 || !this.alive(i)) throw new EngineInvariantError(`tick ${this.cur}: drone ${i}'s lift() at (${this.xs[i]}, ${this.ys[i]}) has ${k < 0 ? "no shelf to lift" : "a shelf already on it"}`);
+    this.restingAt[at] = 0;
+    this.shelves[k]!.carriedBy = i;
+    d.carrying = k;
+  }
+
+  /** drop(), applied after the moves: the shelf the robot carries rests in its cell. */
+  private applyDrop(i: number): void {
+    const d = this.drones[i]!;
+    const at = this.level.grid.index(this.xs[i]!, this.ys[i]!);
+    const k = d.carrying;
+    if (k < 0 || this.restingAt[at] || this.level.stationAt[at]) throw new EngineInvariantError(`tick ${this.cur}: drone ${i}'s drop() at (${this.xs[i]}, ${this.ys[i]}) ${k < 0 ? "has nothing to drop" : this.restingAt[at] ? "lands on a resting shelf" : "is on a station"}`);
+    this.restingAt[at] = k + 1;
+    this.shelves[k]!.carriedBy = -1;
+    d.carrying = -1;
+  }
+
+  /** Orders, at the end of a tick: a shelf on a station counts a tick towards its
+   *  pick; once picked, the order is done when the shelf rests in its home cell. */
+  private updateOrders(): void {
+    const { grid, stationAt } = this.level;
+    for (const o of this.orders) {
+      if (o.done) continue;
+      const sh = this.shelves[o.shelfIndex]!;
+      if (stationAt[grid.index(sh.x, sh.y)]) {
+        o.onStation++;
+        if (o.onStation >= o.pick) o.picked = true;
+      } else o.onStation = 0;
+      if (o.picked && sh.carriedBy < 0 && sh.x === sh.hx && sh.y === sh.hy) {
+        o.done = true;
+        o.doneTick = this.cur;
+      }
+    }
   }
 
   /** Run up to `ticks` ticks, stopping early if the run ends. */
@@ -524,8 +672,8 @@ export class World implements HostBridge {
    *  index of the next drone to set up, or null once setup has finished. A pause
    *  in setup reports tick 0. */
   private setupNext: number | null = 0;
-  /** The tick in progress (phase 2 not finished): next drone index to run and intended cells. */
-  private inTick: { next: number; toX: Int32Array; toY: Int32Array } | null = null;
+  /** The tick in progress (phase 2 not finished): next drone index to run, intended cells and lift()/drop() actions. */
+  private inTick: { next: number; toX: Int32Array; toY: Int32Array; acts: Uint8Array } | null = null;
   private pausedAt: (PauseInfo & { index: number }) | null = null;
   private breakpointList: Breakpoint[] = [];
   /** Index of the drone whose VM has a step mode other than "none" (at most one). */
@@ -669,7 +817,7 @@ export class World implements HostBridge {
     if (!this.inTick) {
       this.beginTick();
       const n = this.drones.length;
-      this.inTick = { next: 0, toX: new Int32Array(n), toY: new Int32Array(n) };
+      this.inTick = { next: 0, toX: new Int32Array(n), toY: new Int32Array(n), acts: new Uint8Array(n) };
     }
     const t = this.inTick;
     const n = this.drones.length;
@@ -684,6 +832,7 @@ export class World implements HostBridge {
         d.reqX = d.reqY = d.movedX = d.movedY = 0;
         t.toX[i] = this.xs[i]!;
         t.toY[i] = this.ys[i]!;
+        t.acts[i] = ACT_NONE;
         if (d.state === "fried" || d.state === "dead" || this.cur < d.bootTick) {
           if (this.follow === i) this.follow = null;
           continue;
@@ -692,6 +841,7 @@ export class World implements HostBridge {
         if (d.state === "idle") {
           d.ix = 0;
           d.iy = 0;
+          d.act = ACT_NONE;
           d.moveCall = null;
           d.callLine = null;
           d.callFn = "";
@@ -732,10 +882,11 @@ export class World implements HostBridge {
         d.reqY = d.iy;
         t.toX[i] = this.xs[i]! + d.ix;
         t.toY[i] = this.ys[i]! + d.iy;
+        t.acts[i] = d.act;
       }
     }
     this.inTick = null;
-    const outcome = this.finishTick(t.toX, t.toY);
+    const outcome = this.finishTick(t.toX, t.toY, t.acts);
     this.onTickEnd?.();
     return { kind: "tick", outcome };
   }
@@ -903,6 +1054,16 @@ export class World implements HostBridge {
     if (d.state === "fried" || d.state === "dead") return;
     d.state = state;
     d.ix = d.iy = 0;
+    d.act = ACT_NONE;
+    if (d.carrying >= 0) {
+      // A robot that dies puts its shelf down where it stands (wrecks, which
+      // pin it, arrive with roadmap item 8). Its cell can't hold a resting
+      // shelf: a laden robot never enters one.
+      const sh = this.shelves[d.carrying]!;
+      sh.carriedBy = -1;
+      this.restingAt[this.level.grid.index(sh.x, sh.y)] = d.carrying + 1;
+      d.carrying = -1;
+    }
     if (cause === "code") {
       this.stats.fried++;
       return;
@@ -936,6 +1097,7 @@ export class World implements HostBridge {
       ys: this.ys,
       alive: (i) => this.alive(i),
       led: (i): RGB => this.drones[i]!.led,
+      orders: () => this.orders.map((o): OrderState => ({ shelf: o.shelf, picked: o.picked, done: o.done, ...(o.doneTick !== undefined ? { doneTick: o.doneTick } : {}) })),
       commConnected: (live) => {
         const seen = new Uint8Array(this.drones.length);
         const stack = [live[0]!];
@@ -999,6 +1161,7 @@ export class World implements HostBridge {
     this.noteMoveCall(d, cx, cy, false);
     d.ix = cx;
     d.iy = cy;
+    d.act = ACT_NONE;
   }
 
   stop(drone: number): void {
@@ -1007,15 +1170,57 @@ export class World implements HostBridge {
     this.noteMoveCall(d, 0, 0, true);
     d.ix = 0;
     d.iy = 0;
+    d.act = ACT_NONE;
   }
 
-  /** "The last move() in a tick wins": remember when a call replaces an earlier one. */
-  private noteMoveCall(d: Drone, dx: number, dy: number, stop: boolean): void {
+  /** "The last move() in a tick wins": remember when a call replaces an earlier one.
+   *  lift() and drop() are actions like a move, and take part. */
+  private noteMoveCall(d: Drone, dx: number, dy: number, stop: boolean, act?: "lift" | "drop"): void {
     const prev = d.moveCall;
     if (prev) {
-      d.lastOverride = { tick: this.cur, line: prev.line, dx: prev.dx, dy: prev.dy, byLine: d.callLine, byDx: dx, byDy: dy, byStop: stop };
+      d.lastOverride = { tick: this.cur, line: prev.line, dx: prev.dx, dy: prev.dy, byLine: d.callLine, byDx: dx, byDy: dy, byStop: stop, ...(prev.act ? { act: prev.act } : {}), ...(act ? { byAct: act } : {}) };
     }
-    d.moveCall = { line: d.callLine, dx, dy, stop };
+    d.moveCall = { line: d.callLine, dx, dy, stop, ...(act ? { act } : {}) };
+  }
+
+  /** "(x, y)" of drone i. */
+  private at(i: number): string {
+    return `(${this.xs[i]}, ${this.ys[i]})`;
+  }
+
+  /** lift(): this tick, instead of moving, lift the resting shelf in this cell.
+   *  Wrong calls are runtime errors at the call (they end the run). */
+  lift(drone: number): void {
+    const d = this.drone(drone);
+    this.noActionInSetup("lift", drone);
+    if (d.carrying >= 0) throw new HostError(`lift(): this drone is already carrying shelf ${this.shelves[d.carrying]!.name}. A drone carries one shelf at a time: drop() it first`);
+    const k = this.restingAt[this.level.grid.index(this.xs[drone]!, this.ys[drone]!)]! - 1;
+    if (k < 0) throw new HostError(`lift(): there is no shelf here at ${this.at(drone)} to lift. Drive under one first: sense() shows a shelf you are under at dx 0, dy 0`);
+    this.noteMoveCall(d, 0, 0, false, "lift");
+    d.ix = 0;
+    d.iy = 0;
+    d.act = ACT_LIFT;
+  }
+
+  /** drop(): this tick, instead of moving, put the carried shelf down in this cell. */
+  drop(drone: number): void {
+    const d = this.drone(drone);
+    this.noActionInSetup("drop", drone);
+    if (d.carrying < 0) throw new HostError("drop(): this drone isn't carrying a shelf, so there is nothing to drop. carrying() says what it carries (null for nothing)");
+    if (this.level.stationAt[this.level.grid.index(this.xs[drone]!, this.ys[drone]!)]) {
+      const sh = this.shelves[d.carrying]!;
+      throw new HostError(`drop(): this is the packing station at ${this.at(drone)}, and a shelf can't be left on it. Take shelf ${sh.name} back to its home cell (${sh.hx}, ${sh.hy}) and drop it there`);
+    }
+    this.noteMoveCall(d, 0, 0, false, "drop");
+    d.ix = 0;
+    d.iy = 0;
+    d.act = ACT_DROP;
+  }
+
+  /** carrying(): the name of the shelf this drone carries, or null. A read. */
+  carrying(drone: number): string | null {
+    const d = this.drone(drone);
+    return d.carrying >= 0 ? this.shelves[d.carrying]!.name : null;
   }
 
   neighbors(drone: number): Neighbor[] {
@@ -1032,20 +1237,24 @@ export class World implements HostBridge {
       const dx = this.xs[j]! - x;
       const dy = this.ys[j]! - y;
       const o = this.drones[j]!;
-      return { id: o.id, dx, dy, dist: Math.max(Math.abs(dx), Math.abs(dy)), data: o.inbox };
+      const n: Neighbor = { id: o.id, dx, dy, dist: Math.max(Math.abs(dx), Math.abs(dy)), data: o.inbox };
+      if (this.hasCarrying) n.carrying = o.carrying >= 0;
+      return n;
     });
   }
 
   /** sense(): what is physically within sensorRange (Chebyshev) of the robot, its
    *  own cell included: a "wall" for each fixture cell, a "pallet" for each pallet,
-   *  an "edge" for each cell beyond the map. Free cells and robots aren't listed
-   *  (neighbors() is how robots see each other). Sorted by dy, then dx, from
-   *  (-r, -r) to (r, r): the order of the grid's rows. A read, so it works in setup too. */
+   *  a "shelf" (with its name) for each resting shelf, a "station" for each station,
+   *  an "edge" for each cell beyond the map. Free cells, robots and carried shelves
+   *  aren't listed (neighbors() is how robots see each other, and says which carry
+   *  a shelf). Sorted by dy, then dx, from (-r, -r) to (r, r): the order of the
+   *  grid's rows. A read, so it works in setup too. */
   sense(drone: number): SenseEntry[] {
     this.drone(drone);
     const x = this.xs[drone]!;
     const y = this.ys[drone]!;
-    const { grid, blocked, sensorRange: r } = this.level;
+    const { grid, blocked, stationAt, sensorRange: r } = this.level;
     const out: SenseEntry[] = [];
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -1053,9 +1262,12 @@ export class World implements HostBridge {
         const cy = y + dy;
         if (!grid.inBounds(cx, cy)) out.push({ kind: "edge", dx, dy });
         else {
-          const b = blocked[grid.index(cx, cy)];
+          const k = grid.index(cx, cy);
+          const b = blocked[k];
           if (b === CELL_WALL) out.push({ kind: "wall", dx, dy });
           else if (b === CELL_PALLET) out.push({ kind: "pallet", dx, dy });
+          else if (this.restingAt[k]) out.push({ kind: "shelf", dx, dy, name: this.shelves[this.restingAt[k]! - 1]!.name });
+          else if (stationAt[k]) out.push({ kind: "station", dx, dy });
         }
       }
     }
@@ -1123,6 +1335,8 @@ export class World implements HostBridge {
       h.int(d.led[0]).int(d.led[1]).int(d.led[2]);
       h.int(d.state === "fried" ? 1 : d.lost ? 3 : d.state === "dead" ? 2 : 0);
     }
+    for (const sh of this.shelves) h.int(sh.x).int(sh.y).int(sh.carriedBy);
+    for (const o of this.orders) h.int(o.picked ? 1 : 0).int(o.done ? 1 : 0);
     return h.digest();
   }
 
@@ -1151,6 +1365,7 @@ export class World implements HostBridge {
       };
       if (!d.booted && this.alive(i)) drones[i]!.booting = true;
       if (d.lost) drones[i]!.lost = { ...d.lost };
+      if (d.carrying >= 0) drones[i]!.carrying = this.shelves[d.carrying]!.name;
     }
     const links: number[] = [];
     let truncated = false;
@@ -1179,6 +1394,9 @@ export class World implements HostBridge {
       ...(this.palletsFlat.length ? { pallets: this.palletsFlat } : {}),
       ...(this.level.chassis === "ground" ? { chassis: "ground" as const } : {}),
       ...(this.hasSense ? { sensorRange: this.level.sensorRange } : {}),
+      ...(this.shelves.length ? { shelves: this.shelves.map((sh): ShelfSnapshot => ({ name: sh.name, x: sh.x, y: sh.y, hx: sh.hx, hy: sh.hy, carriedBy: sh.carriedBy < 0 ? null : sh.carriedBy })) } : {}),
+      ...(this.stationsFlat.length ? { stations: this.stationsFlat } : {}),
+      ...(this.orders.length ? { orders: this.goalView.orders() as OrderState[] } : {}),
       drones,
       links,
       linksTruncated: truncated,
@@ -1217,6 +1435,7 @@ export class World implements HostBridge {
       ...(d.bootTick > 1 ? { bootTick: d.bootTick, booting: !d.booted } : {}),
       ...(d.lost ? { lost: { ...d.lost } } : {}),
       ...(this.hasSense && !d.lost ? { sensed: this.sense(i) } : {}),
+      ...(this.hasCarrying ? { carrying: this.carrying(i) } : {}),
       lastError: d.lastError,
       events: d.events.toArray(),
       log: d.log.toArray(),

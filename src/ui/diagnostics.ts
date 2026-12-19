@@ -64,23 +64,23 @@ export function errorsKey(groups: readonly ErrorGroup[]): string {
   return groups.map((g) => `${g.kind}:${g.line}:${g.message}:${g.droneIds.join(".")}:${g.lastTick}`).join("|");
 }
 
-/** "move(0, 1)" / "stop()" for messages. */
-export function moveText(dx: number, dy: number, stop = false): string {
-  return stop ? "stop()" : `move(${dx}, ${dy})`;
+/** "move(0, 1)" / "stop()" / "lift()" / "drop()" for messages. */
+export function moveText(dx: number, dy: number, stop = false, act?: "lift" | "drop"): string {
+  return act ? `${act}()` : stop ? "stop()" : `move(${dx}, ${dy})`;
 }
 
 /** Is this override the classic trap: a real move silently replaced by move() that
  *  works out to (0, 0)? (A deliberate stop() or a move replaced by another move is
  *  a normal pattern and is only reported in the inspector.) */
 export function isSilentStay(o: MoveOverride): boolean {
-  return (o.dx !== 0 || o.dy !== 0) && !o.byStop && o.byDx === 0 && o.byDy === 0;
+  return (o.dx !== 0 || o.dy !== 0) && !o.act && !o.byStop && !o.byAct && o.byDx === 0 && o.byDy === 0;
 }
 
 /** One sentence for a replaced move. */
 export function describeOverride(o: MoveOverride): string {
-  const by = `${moveText(o.byDx, o.byDy, o.byStop)}${o.byLine !== null ? ` on line ${o.byLine}` : ""}`;
-  const effect = o.byDx === 0 && o.byDy === 0 ? "so the drone stayed put" : `so the drone did ${moveText(o.byDx, o.byDy)} instead`;
-  return `${moveText(o.dx, o.dy)} was replaced by ${by} in the same tick, ${effect}. Only the last move() in a tick counts.`;
+  const by = `${moveText(o.byDx, o.byDy, o.byStop, o.byAct)}${o.byLine !== null ? ` on line ${o.byLine}` : ""}`;
+  const effect = o.byAct ? `so the drone did ${o.byAct}() instead` : o.byDx === 0 && o.byDy === 0 ? "so the drone stayed put" : `so the drone did ${moveText(o.byDx, o.byDy)} instead`;
+  return `${moveText(o.dx, o.dy, false, o.act)} was replaced by ${by} in the same tick, ${effect}. Only the last move() in a tick counts.`;
 }
 
 /** Group drones whose latest replaced move is a silent stay (see isSilentStay), by line pair. */

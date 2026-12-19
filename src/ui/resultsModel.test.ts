@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GoalState, RunOutcome } from "../engine/types";
 import type { TestResult } from "../verify/verify";
-import { chipLabel, goalPill, goalProgress, liveReason, resultsBadge, shortReason, testStatus } from "./resultsModel";
+import { chipLabel, goalPill, ordersProgress, goalProgress, liveReason, resultsBadge, shortReason, testStatus } from "./resultsModel";
 
 const goal = (g: Partial<GoalState>): GoalState =>
   ({ defined: true, met: false, heldFor: 0, holdTicks: 10, checkpoint: 0, checkpoints: 1, checkpointTicks: [], keyframe: 0, label: null, targets: null, frame: null, ...g }) as GoalState;
@@ -58,5 +58,19 @@ describe("test results", () => {
     expect(resultsBadge({ ...none, verdict: { kind: "done", passed: 5, total: 5 } })).toMatchObject({ text: "✓ 5/5", tone: "ok" });
     expect(resultsBadge({ ...none, verdict: { kind: "done", passed: 3, total: 5 } })).toMatchObject({ text: "✕ 3/5", tone: "bad" });
     expect(resultsBadge({ ...none, problems: 2 })).toMatchObject({ text: "▲ 2", tone: "warn" });
+  });
+});
+
+describe("orders progress", () => {
+  const orders = goal({ checkpoint: 0, checkpoints: 1, holdTicks: 1, orders: [
+    { shelf: "A", picked: true, done: true, doneTick: 40 },
+    { shelf: "B", picked: true, done: false },
+    { shelf: "C", picked: false, done: false },
+  ] });
+  it("counts done orders and the ones on the way home", () => {
+    expect(ordersProgress(orders)).toBe("orders 1/3 done (1 picked, on the way home)");
+    expect(goalProgress(orders)).toBe("orders 1/3 done (1 picked, on the way home)");
+    expect(goalPill(orders)).toEqual({ text: "orders 1/3", done: false });
+    expect(ordersProgress(goal({}))).toBeNull();
   });
 });

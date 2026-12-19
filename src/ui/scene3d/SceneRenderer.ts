@@ -51,6 +51,8 @@ import {
   DRONE_TOP,
   GROUND_BODY,
   GROUND_HOVER,
+  RACK_LIFT,
+  RACK_TRAY,
   WHEEL_RADIUS,
   fitFrustum,
   type Frustum,
@@ -164,6 +166,8 @@ export class SceneRenderer implements Renderer {
   private readonly obstacles: InstancePool;
   /** Pallets (Act 2's object layer): low wooden crates on a base board. */
   private readonly pallets: InstancePool;
+  /** Shelves (Act 2's object layer): racks on four legs, tall enough for a ground drone to drive under. */
+  private readonly racks: InstancePool;
   /** Ground robots' wheels: four per robot, merged into one geometry. */
   private readonly wheels: InstancePool;
   private readonly bodies: InstancePool;
@@ -261,6 +265,19 @@ export class SceneRenderer implements Renderer {
     const flatIndex = (g: BufferGeometry) => (g.index ? g.toNonIndexed() : g); // mergeGeometries needs all indexed or none
     const palletGeom = mergeGeometries([flatIndex(new BoxGeometry(0.84, 0.1, 0.84).translate(0, 0.05, 0)), flatIndex(new RoundedBoxGeometry(0.7, 0.36, 0.7, 2, 0.04).translate(0, 0.1 + 0.18, 0))])!;
     this.pallets = new InstancePool(this.world, palletGeom, plainMat, { aColor: 3, aInfo: 2 }, 16);
+    // a rack: four legs, a tray above a ground drone's body, two crates on the tray
+    const leg = (x: number, z: number) => flatIndex(new BoxGeometry(0.08, RACK_TRAY, 0.08).translate(x, RACK_TRAY / 2, z));
+    const L = 0.39;
+    const rackGeom = mergeGeometries([
+      leg(-L, -L),
+      leg(L, -L),
+      leg(-L, L),
+      leg(L, L),
+      flatIndex(new RoundedBoxGeometry(0.88, 0.07, 0.88, 2, 0.02).translate(0, RACK_TRAY + 0.035, 0)),
+      flatIndex(new RoundedBoxGeometry(0.34, 0.22, 0.3, 2, 0.03).translate(-0.18, RACK_TRAY + 0.07 + 0.11, -0.1)),
+      flatIndex(new RoundedBoxGeometry(0.3, 0.16, 0.34, 2, 0.03).translate(0.2, RACK_TRAY + 0.07 + 0.08, 0.14)),
+    ])!;
+    this.racks = new InstancePool(this.world, rackGeom, plainMat, { aColor: 3, aInfo: 2 }, 16);
     // wheels: short cylinders along x at the four bottom corners of a ground robot's body
     const wheel = (x: number, z: number) => new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.09, 16).rotateZ(Math.PI / 2).translate(x, WHEEL_RADIUS, z);
     const wx = DRONE_SIZE / 2 + 0.03; // just outside the body, so the wheels show from above
@@ -847,6 +864,10 @@ export class SceneRenderer implements Renderer {
     const neutral = rgb01(p.labelOnDark); // colourless target cells
     (s.goal.targets ?? []).forEach((c, i) => tile(c.x, c.y, c.color ? [c.color[0] / 255, c.color[1] / 255, c.color[2] / 255] : neutral, held.has(i) ? 1 : 0));
     for (const c of s.crash ?? []) for (const q of c.cells) tile(q.x, q.y, rgb01(p.crash), 0.8, 0.04);
+    // stations (fixtures): a solid glowing tile; the home of a shelf that is away: a dashed one
+    const st = s.stations ?? [];
+    for (let k = 0; k < st.length; k += 2) tile(st[k]!, st[k + 1]!, rgb01(p.station), 1, 0.06);
+    for (const sh of s.shelves ?? []) if (sh.carriedBy !== null || sh.x !== sh.hx || sh.y !== sh.hy) tile(sh.hx, sh.hy, rgb01(p.shelfCarried), 0, 0.1);
     t.end();
 
     // faint animals on empty assigned tiles (occupied ones get a place card in buildDrones)
@@ -890,6 +911,29 @@ export class SceneRenderer implements Renderer {
       pp.set("aInfo", i, 0, 0);
     }
     pp.end();
+  }
+
+  /** Shelves: resting ones stand on the floor over their cell; a carried one rides on its
+   *  drone, lifted off the floor and lit up, so the two read differently. */
+  private buildRacks(s: WorldSnapshot, where: Map<number, { X: number; Z: number; hover: number }>): void {
+    const K = this.racks;
+    K.begin();
+    const rest = rgb01(this.palette.shelf);
+    const carried = rgb01(this.palette.shelfCarried);
+    for (const sh of s.shelves ?? []) {
+      let X: number, Z: number, lift = 0;
+      if (sh.carriedBy !== null) {
+        const q = where.get(sh.carriedBy);
+        if (!q) continue;
+        ({ X, Z } = q);
+        lift = RACK_LIFT;
+      } else ({ X, Z } = cellToWorld(sh.x, sh.y, s.width, s.height));
+      const i = K.add();
+      K.setTS(i, X, lift, Z, 1, 1, 1);
+      K.set("aColor", i, ...(sh.carriedBy !== null ? carried : rest));
+      K.set("aInfo", i, 0, 0);
+    }
+    K.end();
   }
 
   /** Animals are drawn when the level assigns cells or has few drones, and cells are big enough to read them. */
@@ -1021,6 +1065,7 @@ export class SceneRenderer implements Renderer {
       B.set("aInfo", i, f.id, 0);
     }
     for (const pool of [B, R, Hh, P, S, W]) pool.end();
+    this.buildRacks(s, where);
     this.picks = picks;
     this.buildRange(s, now);
     this.buildAnimals(s, where);

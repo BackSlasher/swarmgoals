@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunOutcome } from "../engine/types";
-import { crashDrones, crashSummary } from "./crashReport";
+import { crashDrones, crashSentence, crashSummary } from "./crashReport";
 
 describe("crash summary", () => {
   it("words each crash reason", () => {
@@ -23,5 +23,11 @@ describe("crash summary", () => {
     const oom = o("memory", [5], [{ x: 1, y: 0 }]);
     Object.assign((oom as { crashes: object[] }).crashes[0]!, { message: "not enough memory", line: 4 });
     expect(crashSummary(oom)).toBe("Crash at tick 42: drone 5 ran out of memory at line 4");
+  });
+});
+
+describe("crash sentence: shelves", () => {
+  it("a laden drone driving into a resting shelf says so", () => {
+    expect(crashSentence({ tick: 5, drones: [2], cells: [{ x: 3, y: 4 }], reason: "obstacle", hit: "shelf" })).toBe("drone 2 drove the shelf it carries into a resting shelf at (3, 4)");
   });
 });

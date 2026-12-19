@@ -132,6 +132,11 @@ export interface ScenePalette {
   tread: string;
   /** A ground robot's body with its LED off: lifters are painted, so they stand out from the walls. */
   lifter: string;
+  /** A shelf (Act 2's object layer) resting on the floor, and one being carried (brighter: it rides on a drone). */
+  shelf: string;
+  shelfCarried: string;
+  /** A packing station (a fixture): where ordered shelves are brought. */
+  station: string;
   /** Coordinate axes around the field: the x / y arrows and the "(0, 0)" label (the renderers draw them faint; give it opaque). */
   axis: string;
   /** Goal progress text on the field: normal, goal met (holding), done. */

@@ -127,7 +127,7 @@ describe("neighbours", () => {
     const w = world(cells, () => {});
     const nb = w.neighbors(0);
     expect(nb.map((o) => o.id)).toEqual([1, 3, 4]);
-    expect(nb[0]).toEqual({ id: 1, dx: 2, dy: -2, dist: 2, data: {} });
+    expect(nb[0]).toEqual({ id: 1, dx: 2, dy: -2, dist: 2, data: {}, carrying: false }); // no api list: every built-in, carrying() too
     expect(nb[1]).toMatchObject({ id: 3, dx: -1, dy: 0, dist: 1 });
     expect(nb[2]).toMatchObject({ id: 4, dx: 0, dy: 2, dist: 2 });
   });

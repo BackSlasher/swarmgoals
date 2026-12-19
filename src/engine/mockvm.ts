@@ -25,6 +25,9 @@ export interface MockApi {
   stop(): void;
   neighbors(): Neighbor[];
   sense(): SenseEntry[];
+  lift(): void;
+  drop(): void;
+  carrying(): string | null;
   broadcast(key: string, value: DroneValue): void;
   light(r: number, g: number, b: number): void;
   status(label: string): void;
@@ -69,6 +72,9 @@ class MockDroneVM implements DroneVM {
       stop: () => host.stop(i),
       neighbors: () => host.neighbors(i),
       sense: () => host.sense(i),
+      lift: () => host.lift(i),
+      drop: () => host.drop(i),
+      carrying: () => host.carrying(i),
       broadcast: (k, v) => host.broadcast(i, k, v),
       light: (r, g, b) => host.light(i, r, g, b),
       status: (s) => host.status(i, s),

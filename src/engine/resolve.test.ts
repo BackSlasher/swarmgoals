@@ -365,3 +365,39 @@ describe("resolveMoves: properties", () => {
     }
   });
 });
+
+describe("resolveMoves: the under rule (shelves)", () => {
+  // A resting shelf at (3, 2); `laden` lists the ids carrying a shelf.
+  const run = (specs: Spec[], laden: number[]) => {
+    const width = 10;
+    const shelfAt = new Uint8Array(width * 10);
+    shelfAt[2 * width + 3] = 1;
+    return resolveMoves({
+      width,
+      height: 10,
+      blocked: new Uint8Array(width * 10),
+      ids: specs.map((s) => s[0]),
+      from: specs.map((s) => ({ x: s[1], y: s[2] })),
+      to: specs.map((s) => ({ x: s[1] + s[3], y: s[2] + s[4] })),
+      laden: specs.map((s) => laden.includes(s[0])),
+      shelfAt,
+    });
+  };
+
+  it("an empty drone drives under a resting shelf; a laden one crashes into it (obstacle, hit shelf)", () => {
+    expect(run([[1, 2, 2, 1, 0]], []).crashes).toEqual([]);
+    expect(run([[1, 2, 2, 1, 0]], [1]).crashes).toEqual([{ drones: [1], cells: [{ x: 3, y: 2 }], reason: "obstacle", hit: "shelf" }]);
+  });
+
+  it("the crashed laden drone stays, so a drone following it is blocked; one that wasn't heading there is fine", () => {
+    const r = run([[1, 2, 2, 1, 0], [2, 1, 2, 1, 0], [3, 5, 5, 0, 1]], [1, 2]);
+    expect(r.crashes.map((c) => [c.drones, c.reason])).toEqual([[[1], "obstacle"], [[2, 1], "blocked"]]);
+    expect(r.moved).toEqual([false, false, true]);
+  });
+
+  it("a laden drone may follow a laden drone into the cell it leaves (the shelf there is carried, not resting)", () => {
+    const r = run([[1, 5, 4, 1, 0], [2, 4, 4, 1, 0]], [1, 2]);
+    expect(r.crashes).toEqual([]);
+    expect(r.moved).toEqual([true, true]);
+  });
+});

@@ -1,7 +1,7 @@
 // Level validation and normalisation, plus spawn placement.
 
 import { apiConfigError } from "./api";
-import type { Cell, Chassis, LevelConfig, OnError, Rect } from "./types";
+import type { Cell, Chassis, LevelConfig, OnError, Rect, ShelfConfig } from "./types";
 import { keyframesOf, validateGoal } from "./goals";
 import { validatePlan } from "./plan";
 import { Xoshiro128ss } from "./prng";
@@ -49,6 +49,14 @@ export interface NormalizedLevel {
   obstacleCells: Cell[];
   /** Pallet cells (the object layer) in ascending index order. */
   palletCells: Cell[];
+  /** Shelves (the object layer) as configured: each starts in its home cell. */
+  shelves: ShelfConfig[];
+  /** 1 = a station (a fixture robots may drive onto), indexed by grid.index. */
+  stationAt: Uint8Array;
+  /** Station cells in ascending index order. */
+  stationCells: Cell[];
+  /** config.orders with defaults applied. */
+  orders: { shelf: string; pick: number }[];
   /** config.chassis with its default ("air") applied. */
   chassis: Chassis;
   /** config.sensorRange with its default applied. */
@@ -180,6 +188,26 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
       throw new LevelError('pallets: these robots have no sense(), so they can\'t see the pallets; add "sense" to api (collisions must be avoidable with local information)');
     }
   }
+  const stationAt = new Uint8Array(grid.cellCount);
+  if (config.stations !== undefined) {
+    if (!Array.isArray(config.stations)) throw new LevelError("stations must be an array of cells, such as [{\"x\": 6, \"y\": 0}]");
+    for (const [i, c] of config.stations.entries()) {
+      if (!c || typeof c !== "object" || !isInt(c.x) || !isInt(c.y)) throw new LevelError(`stations[${i}] must be a cell {x, y} with integer coordinates`);
+      if (!grid.inBounds(c.x, c.y)) throw new LevelError(`stations[${i}]: (${c.x}, ${c.y}) is off the map`);
+      const k = grid.index(c.x, c.y);
+      if (blocked[k]) throw new LevelError(`stations[${i}]: (${c.x}, ${c.y}) is ${blocked[k] === CELL_PALLET ? "a pallet" : "a wall"}`);
+      if (stationAt[k]) throw new LevelError(`stations[${i}]: (${c.x}, ${c.y}) is listed twice`);
+      stationAt[k] = 1;
+    }
+  }
+  const shelves = validateShelves(config, grid, blocked, stationAt);
+  const orders = validateOrders(config, shelves, stationAt);
+  if (config.goal && keyframesOf(config.goal).some((k) => k.predicate.type === "orders") && orders.length === 0) {
+    throw new LevelError('goal: an "orders" goal needs orders (LevelConfig.orders)');
+  }
+  const stationCells: Cell[] = [];
+  for (let i = 0; i < stationAt.length; i++) if (stationAt[i]) stationCells.push(grid.cellOf(i));
+
   const obstacleCells: Cell[] = [];
   const palletCells: Cell[] = [];
   for (let i = 0; i < blocked.length; i++) {
@@ -187,7 +215,57 @@ export function normalizeLevel(config: LevelConfig): NormalizedLevel {
     else if (blocked[i] === CELL_PALLET) palletCells.push(grid.cellOf(i));
   }
 
-  return { config, grid, blocked, obstacleCells, palletCells, chassis, sensorRange, maxKeyLength, maxValueBytes, maxKeys, onError };
+  return { config, grid, blocked, obstacleCells, palletCells, shelves, stationAt, stationCells, orders, chassis, sensorRange, maxKeyLength, maxValueBytes, maxKeys, onError };
+}
+
+/** Longest shelf name, in characters. */
+export const MAX_SHELF_NAME = 16;
+
+/** LevelConfig.shelves: named, each on its own free floor cell (its home). */
+function validateShelves(config: LevelConfig, grid: Grid, blocked: Uint8Array, stationAt: Uint8Array): ShelfConfig[] {
+  if (config.shelves === undefined) return [];
+  if (!Array.isArray(config.shelves)) throw new LevelError('shelves must be an array of {name, x, y}, such as [{"name": "A", "x": 2, "y": 5}]');
+  const names = new Set<string>();
+  const at = new Map<number, string>();
+  const out: ShelfConfig[] = [];
+  for (const [i, sh] of config.shelves.entries()) {
+    const where = `shelves[${i}]`;
+    if (!sh || typeof sh !== "object") throw new LevelError(`${where} must be {name, x, y}`);
+    if (typeof sh.name !== "string" || sh.name.trim() === "" || sh.name.length > MAX_SHELF_NAME) throw new LevelError(`${where}.name must be a short text (1-${MAX_SHELF_NAME} characters)`);
+    if (names.has(sh.name)) throw new LevelError(`${where}: two shelves are called "${sh.name}"`);
+    names.add(sh.name);
+    if (!isInt(sh.x) || !isInt(sh.y)) throw new LevelError(`${where} ("${sh.name}") needs integer x and y`);
+    if (!grid.inBounds(sh.x, sh.y)) throw new LevelError(`${where} ("${sh.name}"): (${sh.x}, ${sh.y}) is off the map`);
+    const k = grid.index(sh.x, sh.y);
+    if (blocked[k]) throw new LevelError(`${where} ("${sh.name}"): (${sh.x}, ${sh.y}) is ${blocked[k] === CELL_PALLET ? "a pallet" : "a wall"}`);
+    if (stationAt[k]) throw new LevelError(`${where} ("${sh.name}"): (${sh.x}, ${sh.y}) is a station, and a shelf can't rest on one`);
+    const other = at.get(k);
+    if (other !== undefined) throw new LevelError(`${where} ("${sh.name}"): (${sh.x}, ${sh.y}) is already shelf "${other}"'s home`);
+    at.set(k, sh.name);
+    out.push({ name: sh.name, x: sh.x, y: sh.y });
+  }
+  return out;
+}
+
+/** LevelConfig.orders: each names a shelf, once; there must be a station to bring it to. */
+function validateOrders(config: LevelConfig, shelves: ShelfConfig[], stationAt: Uint8Array): { shelf: string; pick: number }[] {
+  if (config.orders === undefined) return [];
+  if (!Array.isArray(config.orders)) throw new LevelError('orders must be an array of {shelf, pick?}, such as [{"shelf": "A"}]');
+  const names = new Set(shelves.map((s) => s.name));
+  const seen = new Set<string>();
+  const out: { shelf: string; pick: number }[] = [];
+  for (const [i, o] of config.orders.entries()) {
+    const where = `orders[${i}]`;
+    if (!o || typeof o !== "object" || typeof o.shelf !== "string") throw new LevelError(`${where} must be {shelf, pick?} with a shelf name`);
+    if (!names.has(o.shelf)) throw new LevelError(`${where}: there is no shelf called "${o.shelf}"`);
+    if (seen.has(o.shelf)) throw new LevelError(`${where}: shelf "${o.shelf}" is ordered twice (repeat orders aren't built yet)`);
+    seen.add(o.shelf);
+    const pick = o.pick ?? 1;
+    if (!isInt(pick) || pick < 1) throw new LevelError(`${where}.pick must be an integer number of ticks >= 1`);
+    out.push({ shelf: o.shelf, pick });
+  }
+  if (out.length > 0 && !stationAt.includes(1)) throw new LevelError("orders: there is no station to bring them to (LevelConfig.stations)");
+  return out;
 }
 
 /** Longest FailureConfig.cause, in characters. */

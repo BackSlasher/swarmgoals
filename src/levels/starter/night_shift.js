@@ -1,10 +1,10 @@
 // Night shift
-// Each robot drives forward up its aisle, then turns into its bay. Run it: the
-// pallets aren't in the plan, and every robot drives into one.
+// Each drone drives forward up its aisle, then turns into its bay. Run it: the
+// pallets aren't in the plan, and every drone drives into one.
 // The approach: look before you move. If sense() shows something on the cell
 // ahead, step into the other lane of your aisle instead.
 
-const bay = plan()[id()]; // this robot's charging bay, {x, y} (ids count from 0)
+const bay = plan()[id()]; // this drone's charging bay, {x, y} (ids count from 0)
 
 function step() {
   const { x, y } = pos();

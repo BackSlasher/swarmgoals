@@ -17,7 +17,7 @@
 //
 // Pure functions over a read-only view of the world: no clocks, no randomness.
 
-import type { GoalConfig, GoalPredicate, GoalState, PictureCell, Rect, RGB, WrongDrone } from "./types";
+import type { GoalConfig, GoalPredicate, GoalState, OrderState, PictureCell, Rect, RGB, WrongDrone } from "./types";
 
 export class GoalError extends Error {}
 
@@ -37,6 +37,13 @@ export interface GoalView {
   led(i: number): RGB;
   /** True if the comm graph over live drones is connected. */
   commConnected(live: number[]): boolean;
+  /** The run's orders and their progress (LevelConfig.orders; none: empty). */
+  orders(): readonly OrderState[];
+}
+
+/** "orders": every order is done (sticky: a done order stays done). */
+function ordersMet(orders: readonly OrderState[]): boolean {
+  return orders.length > 0 && orders.every((o) => o.done);
 }
 
 // ---------------------------------------------------------------- validation
@@ -64,6 +71,7 @@ function validatePredicate(p: GoalPredicate, width: number, height: number, wher
       return;
     case "connected":
     case "ledUniform":
+    case "orders":
       return;
     case "inZone":
       checkRect(p.zone, `${where} zone`);
@@ -200,6 +208,7 @@ function livingIndices(v: GoalView): number[] {
 }
 
 export function evalPredicate(p: GoalPredicate, v: GoalView): boolean {
+  if (p.type === "orders") return ordersMet(v.orders());
   const live = livingIndices(v);
   if (live.length === 0) return false;
   switch (p.type) {
@@ -243,6 +252,8 @@ export class GoalTracker {
   private readonly reached: number[] = [];
   /** Picture keyframes: progress at the last evaluation. */
   private progress: PictureProgress | null = null;
+  /** "orders" keyframes: the orders at the last evaluation. */
+  private orderProgress: OrderState[] | null = null;
 
   constructor(goal: GoalConfig) {
     this.frames = keyframesOf(goal);
@@ -269,6 +280,7 @@ export class GoalTracker {
       this.progress = null;
       this.met = evalPredicate(f.predicate, v);
     }
+    this.orderProgress = f.predicate.type === "orders" ? v.orders().map((o) => ({ ...o })) : null;
     this.heldFor = this.met ? this.heldFor + 1 : 0;
     if (this.heldFor >= f.holdTicks) {
       this.reached.push(tick);
@@ -299,6 +311,7 @@ export class GoalTracker {
       targets,
       frame,
       ...(targets ? { filled: this.progress?.filled ?? 0, wrongDrone: this.progress ? [...this.progress.wrongDrone] : [] } : {}),
+      ...(f.predicate.type === "orders" ? { orders: (this.orderProgress ?? []).map((o) => ({ ...o })) } : {}),
     };
   }
 }

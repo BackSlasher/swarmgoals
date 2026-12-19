@@ -27,6 +27,8 @@ function inCode(code: string, needle: string, env: ShapeEnv = {}, nth = 0): Shap
 
 const fields = (s: Shape | null) => (s?.kind === "object" ? Object.keys(s.fields) : s?.kind ?? null);
 const NEIGHBOR = NEIGHBOR_FIELDS.map((f) => f.name);
+// no api list (the sandbox): every built-in, so carrying() and a neighbour's `carrying` too
+const NEIGHBOR_ALL = [...NEIGHBOR, "carrying"];
 
 const level = (id: string) => LEVELS.find((l) => l.id === id)!;
 const envOf = (id: string): ShapeEnv => ({ api: level(id).config.api, plan: level(id).config.plan });
@@ -39,19 +41,21 @@ const ROWS: DroneValue = [
 
 describe("shapes: built-ins", () => {
   it("a neighbour in a callback, a for-of loop and an index", () => {
-    expect(fields(at("neighbors().map((n) => n.|"))).toEqual(NEIGHBOR);
-    expect(fields(at("neighbors().map(n => n.|)"))).toEqual(NEIGHBOR);
-    expect(fields(at("function step() {\n  for (const o of neighbors()) {\n    if (o.|\n  }\n}"))).toEqual(NEIGHBOR);
-    expect(fields(at("const ns = neighbors();\nns[0].|"))).toEqual(NEIGHBOR);
-    expect(fields(at("const ns = neighbors();\nconst f = ns.filter((n) => n.dist === 1);\nf.find((n) => n.dx === 1).|"))).toEqual(NEIGHBOR);
-    expect(fields(at("neighbors().sort((a, b) => a.dist - b.|"))).toEqual(NEIGHBOR);
-    expect(fields(at("neighbors().reduce((best, n) => n.|"))).toEqual(NEIGHBOR);
+    expect(fields(at("neighbors().map((n) => n.|"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("neighbors().map(n => n.|)"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("function step() {\n  for (const o of neighbors()) {\n    if (o.|\n  }\n}"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("const ns = neighbors();\nns[0].|"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("const ns = neighbors();\nconst f = ns.filter((n) => n.dist === 1);\nf.find((n) => n.dx === 1).|"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("neighbors().sort((a, b) => a.dist - b.|"))).toEqual(NEIGHBOR_ALL);
+    expect(fields(at("neighbors().reduce((best, n) => n.|"))).toEqual(NEIGHBOR_ALL);
     expect(fields(at("neighbors().forEach((n, i) => i.|"))).toBe("number");
   });
 
-  it("a sense() entry offers kind, dx and dy; only where the level has sense()", () => {
-    expect(fields(at("sense().filter((s) => s.|"))).toEqual(["kind", "dx", "dy"]);
-    expect(fields(at("const seen = sense();\nfor (const e of seen) e.|"))).toEqual(["kind", "dx", "dy"]);
+  it("a sense() entry offers kind, dx and dy (and a shelf's name where there are shelves); only where the level has sense()", () => {
+    expect(fields(at("sense().filter((s) => s.|", envOf("night-shift")))).toEqual(["kind", "dx", "dy"]);
+    expect(fields(at("const seen = sense();\nfor (const e of seen) e.|", envOf("night-shift")))).toEqual(["kind", "dx", "dy"]);
+    expect(fields(at("sense().filter((s) => s.|"))).toEqual(["kind", "dx", "dy", "name"]);
+    expect(fields(at("neighbors()[0].|", envOf("night-shift")))).toEqual(NEIGHBOR_FIELDS.map((f) => f.name));
     expect(at("sense()[0].|", { api: ["id", "pos", "neighbors"] })?.kind).toBe("unknown");
   });
 
@@ -110,7 +114,7 @@ describe("shapes: the player's own values", () => {
   });
 
   it("let x = null; later x = ...", () => {
-    expect(fields(at("let left = null;\nfor (const o of neighbors()) left = o;\nleft.|"))).toEqual(NEIGHBOR);
+    expect(fields(at("let left = null;\nfor (const o of neighbors()) left = o;\nleft.|"))).toEqual(NEIGHBOR_ALL);
   });
 
   it("a function's return value, and its parameters from its calls", () => {
@@ -118,7 +122,7 @@ describe("shapes: the player's own values", () => {
     expect(fields(at("const f = () => ({ a: 1 });\nf().|"))).toEqual(["a"]);
     expect(fields(at("function g(p) { return p.| }\ng(pos());"))).toEqual(["x", "y"]);
     // a comparator passed by name
-    expect(fields(at("const by = (a, b) => a.| - b.y;\nneighbors().sort(by);"))).toEqual(NEIGHBOR);
+    expect(fields(at("const by = (a, b) => a.| - b.y;\nneighbors().sort(by);"))).toEqual(NEIGHBOR_ALL);
   });
 
   it("map's result: what the callback returns", () => {
