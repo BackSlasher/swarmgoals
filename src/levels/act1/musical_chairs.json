@@ -1,0 +1,102 @@
+{
+  "id": "musical-chairs",
+  "act": 1,
+  "order": 12,
+  "title": "Musical chairs",
+  "client": "Lumen & Daughters",
+  "briefing": "New Year's Eve, the whole town on the quay, and Lumen & Daughters want a clock face over the water at midnight. They have sent the picture. Only the picture: no pad order, no slots, no list of who goes where.\n\nThe crew, who started celebrating early, have left the twelve drones in a heap in the staging area (x = 2 to 13, y = 0 to 2), and it is a different heap in every test. The radios reach three cells, so no drone can see the whole heap. Twelve drones, twelve pixels, and any drone may take any pixel. When the music stops, everybody needs a chair.",
+  "goal": "Every pixel of the clock face is filled by a drone showing its colour, held for 10 ticks. Any drone may fill any pixel. Any collision ends the show.",
+  "nudges": [
+    "The approach: musical chairs. Every drone heads for the nearest pixel it hasn't seen filled, parks there and lights up; if someone parks on its pixel first, it takes the next nearest. The starter does that, and it gives way: a drone enters a cell only if the cell is empty and no lower id that might move is next to it, so two drones never pick the same cell. What it can't do is get round a parked drone. Flying straight at its pixel, a drone with a parked one in the way waits forever. So route round them: work out how many moves every cell is from your pixel, going round the cells you know are filled, and step to a neighbouring cell that is closer than yours.",
+    "That is a breadth-first search, from your pixel outwards. Number the cells `k = x + W * y`. First the walls: `wall[k]` is true for every cell a parked neighbour is on and every pixel in `filled`. Then `steps`, all -1 except `steps[p.x + W * p.y] = 0`, and a queue holding that cell. Take cells off the front of the queue in turn (`queue[head]`, `head` counting up); for each of its four neighbours that is on the map, not a wall and still -1, set it to one more than the cell's and push it. Your neighbours with a smaller number than yours are the ways forward: put them in `wants`. Stop searching once it reaches your own cell: searching the whole map every tick comes close to the CPU budget.",
+    "Nearly the code, in place of the starter's two `wants.push` lines: `const wall = []; const steps = []; for (let i = 0; i < W * H; i++) { wall.push(false); steps.push(-1); } for (const n of nbs) if (isParked(n)) wall[me.x + n.dx + W * (me.y + n.dy)] = true; PIXELS.forEach((q, i) => { if (filled[i]) wall[q.x + W * q.y] = true; }); const mine = me.x + W * me.y; const queue = [p.x + W * p.y]; steps[queue[0]] = 0; for (let head = 0; head < queue.length && steps[mine] < 0; head++) { const c = queue[head]; const cx = c % W; const cy = (c - cx) / W; for (const [dx, dy] of DIRS) { const x = cx + dx; const y = cy + dy; const k = x + W * y; if (x < 0 || y < 0 || x >= W || y >= H || wall[k] || steps[k] >= 0) continue; steps[k] = steps[c] + 1; queue.push(k); } } for (const [dx, dy] of DIRS) { const k = mine + dx + W * dy; if (onMap(me.x + dx, me.y + dy) && steps[k] >= 0 && (steps[mine] < 0 || steps[k] < steps[mine])) wants.push([dx, dy]); }`. To go faster, pass on what you know: broadcast which pixels you've seen filled and copy in your neighbours' lists, so nobody flies all the way to a pixel that was taken long ago."
+  ],
+  "hints": [
+    "plan() is the clock face: twelve pixels {x, y, r, g, b}, in no useful order. Any drone may fill any pixel.",
+    "Radio range is 3: neighbors() lists the drones within three cells of you, across, forward or diagonally, each with dx and dy relative to you. A drone you can't see may be anywhere.",
+    "broadcast(key, value) is heard next tick, in neighbors()[i].data[key]. A neighbour that hasn't broadcast yet sent nothing: read `n.data.parked ?? 0`.",
+    "step() has 50,000 instructions a tick. A drone that runs out stops where it is for that tick (its events say so) and starts afresh the next: keep loops that run every tick lean."
+  ],
+  "starter": "musical_chairs.js",
+  "tests": [
+    {
+      "name": "Test 1",
+      "label": "a heap"
+    },
+    {
+      "name": "Test 2",
+      "label": "a tight heap",
+      "seed": 2,
+      "spawn": {"mode": "random_in_zone", "zones": [{"x": 6, "y": 0, "w": 5, "h": 3}], "connected": true}
+    },
+    {
+      "name": "Test 3",
+      "label": "a long thin line",
+      "spawn": {"mode": "fixed", "cells": [{"x": 4, "y": 0}, {"x": 7, "y": 1}, {"x": 2, "y": 0}, {"x": 8, "y": 1}, {"x": 12, "y": 2}, {"x": 6, "y": 1}, {"x": 3, "y": 0}, {"x": 5, "y": 0}, {"x": 11, "y": 2}, {"x": 13, "y": 2}, {"x": 10, "y": 2}, {"x": 9, "y": 1}]}
+    },
+    {
+      "name": "Test 4",
+      "label": "two clumps joined by one drone",
+      "spawn": {"mode": "fixed", "cells": [{"x": 10, "y": 0}, {"x": 13, "y": 2}, {"x": 3, "y": 1}, {"x": 7, "y": 1}, {"x": 11, "y": 2}, {"x": 3, "y": 0}, {"x": 4, "y": 1}, {"x": 4, "y": 2}, {"x": 12, "y": 0}, {"x": 11, "y": 1}, {"x": 2, "y": 2}, {"x": 2, "y": 0}]}
+    },
+    {
+      "name": "Test 5",
+      "label": "another heap",
+      "seed": 5
+    },
+    {
+      "name": "Test 6",
+      "label": "a low, wide heap",
+      "seed": 6,
+      "spawn": {"mode": "random_in_zone", "zones": [{"x": 2, "y": 0, "w": 12, "h": 2}], "connected": true}
+    }
+  ],
+  "meta": {"draft": true, "note": "Draft content: split from Encore (2026-12-19), the picture and tests are Encore's; awaiting designer review."},
+  "config": {
+    "name": "Musical chairs",
+    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
+    "width": 16,
+    "height": 12,
+    "droneCount": 12,
+    "spawn": {"mode": "random_in_zone", "zones": [{"x": 2, "y": 0, "w": 12, "h": 3}], "connected": true},
+    "comm": {"range": 3, "latency": 1},
+    "moveMode": "4way",
+    "vm": {"instructionBudget": 50000, "budgetMode": "abort", "memoryCap": 524288},
+    "onError": "end",
+    "maxTicks": 400,
+    "goal": {
+      "predicate": {
+        "type": "picture",
+        "cells": [
+          {"x": 7, "y": 10, "color": [255, 90, 70]},
+          {"x": 8, "y": 10, "color": [255, 90, 70]},
+          {"x": 6, "y": 9, "color": [160, 205, 255]},
+          {"x": 9, "y": 9, "color": [160, 205, 255]},
+          {"x": 5, "y": 8, "color": [255, 200, 70]},
+          {"x": 10, "y": 8, "color": [255, 200, 70]},
+          {"x": 5, "y": 7, "color": [255, 200, 70]},
+          {"x": 10, "y": 7, "color": [255, 200, 70]},
+          {"x": 6, "y": 6, "color": [160, 205, 255]},
+          {"x": 9, "y": 6, "color": [160, 205, 255]},
+          {"x": 7, "y": 5, "color": [255, 200, 70]},
+          {"x": 8, "y": 5, "color": [255, 200, 70]}
+        ]
+      },
+      "holdTicks": 10
+    },
+    "plan": [
+      {"x": 10, "y": 8, "r": 255, "g": 200, "b": 70},
+      {"x": 7, "y": 5, "r": 255, "g": 200, "b": 70},
+      {"x": 6, "y": 9, "r": 160, "g": 205, "b": 255},
+      {"x": 10, "y": 7, "r": 255, "g": 200, "b": 70},
+      {"x": 7, "y": 10, "r": 255, "g": 90, "b": 70},
+      {"x": 9, "y": 6, "r": 160, "g": 205, "b": 255},
+      {"x": 5, "y": 8, "r": 255, "g": 200, "b": 70},
+      {"x": 8, "y": 5, "r": 255, "g": 200, "b": 70},
+      {"x": 5, "y": 7, "r": 255, "g": 200, "b": 70},
+      {"x": 8, "y": 10, "r": 255, "g": 90, "b": 70},
+      {"x": 6, "y": 6, "r": 160, "g": 205, "b": 255},
+      {"x": 9, "y": 9, "r": 160, "g": 205, "b": 255}
+    ]
+  }
+}

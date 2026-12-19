@@ -97,7 +97,7 @@ describe("migrateSavedLevels", () => {
     expect(now.loadCode("dibs")).toBeNull();
     expect(store.get("swarmgoals:breakpoints:right-of-way")).toEqual([3]);
     expect(store.get(NUDGES_KEY)).toEqual({ "count-off": 2, "right-of-way": 3 });
-    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18"]);
+    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18", "encore-split-2026-12-19"]);
     // Once only: what the player later saves under the new Dibs stays there.
     now.saveCode("dibs", "// new dibs");
     now.record("dibs", fail);
@@ -107,10 +107,45 @@ describe("migrateSavedLevels", () => {
     expect(now.loadCode("right-of-way")).toBe("// my reservation");
   });
 
-  it("with nothing saved, only marks the step done", () => {
+  it("with nothing saved, only marks the steps done", () => {
     const store = memStore();
     migrateSavedLevels(store);
     expect(store.get(PROGRESS_KEY)).toBeNull();
-    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18"]);
+    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18", "encore-split-2026-12-19"]);
+  });
+
+  it("moves what was saved under the old Encore to Musical chairs; the new Encore starts fresh; the Dibs step is not run again", () => {
+    const store = memStore();
+    // A browser that ran the Dibs split a day ago, and has since played the new Dibs (Merge) and the old Encore.
+    store.set(MIGRATIONS_KEY, ["dibs-split-2026-12-18"]);
+    const old = new ProgressStore(store);
+    old.saveCode("dibs", "// my merge");
+    old.record("dibs", pass(251, 24, 94));
+    old.saveCode("right-of-way", "// my convention");
+    old.record("encore", pass(367, 251, 1548));
+    old.record("encore", fail);
+    old.saveCode("encore", "// my gossip");
+    store.set("swarmgoals:breakpoints:encore", [12, 30]);
+    store.set(NUDGES_KEY, { encore: 4, dibs: 1 });
+    migrateSavedLevels(store);
+    const now = new ProgressStore(store);
+    expect(now.get("musical-chairs")).toMatchObject({ solved: true, attempts: 2 });
+    expect(now.get("musical-chairs").best).toMatchObject({ codeSize: 367, ticks: 251 });
+    expect(now.get("encore")).toEqual({ solved: false, best: null, attempts: 0 });
+    expect(now.loadCode("musical-chairs")).toBe("// my gossip");
+    expect(now.loadCode("encore")).toBeNull();
+    expect(store.get("swarmgoals:breakpoints:musical-chairs")).toEqual([12, 30]);
+    expect(store.get("swarmgoals:breakpoints:encore")).toBeNull();
+    expect(store.get(NUDGES_KEY)).toEqual({ dibs: 1, "musical-chairs": 4 });
+    // the Dibs step did not run again: the new Dibs keeps its code and progress, Right of way keeps its own
+    expect(now.loadCode("dibs")).toBe("// my merge");
+    expect(now.get("dibs")).toMatchObject({ solved: true, attempts: 1 });
+    expect(now.loadCode("right-of-way")).toBe("// my convention");
+    expect(store.get(MIGRATIONS_KEY)).toEqual(["dibs-split-2026-12-18", "encore-split-2026-12-19"]);
+    // once only: what the player saves under the new Encore stays there
+    now.saveCode("encore", "// my count");
+    migrateSavedLevels(store);
+    expect(now.loadCode("encore")).toBe("// my count");
+    expect(now.loadCode("musical-chairs")).toBe("// my gossip");
   });
 });

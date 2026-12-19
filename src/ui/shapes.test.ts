@@ -213,12 +213,17 @@ describe("shapes: the reference solutions", () => {
     expect(obj("the-show-must-go-on", "n.data.slot")).toEqual(["slot"]);
   });
 
-  it("encore: roster gossip, the comparator, the target pixel", () => {
+  it("musical chairs: the plan's pixels, the neighbours' flags", () => {
+    expect(obj("musical-chairs", "p.x")).toEqual(expect.arrayContaining(["x", "y", "r", "g", "b"]));
+    expect(obj("musical-chairs", "q.x")).toEqual(expect.arrayContaining(["x", "y", "r", "g", "b"]));
+    expect(obj("musical-chairs", "n.data.parked")).toEqual(["parked"]);
+  });
+
+  it("encore: roster gossip, the faces, the target pixel", () => {
     expect(obj("encore", "home.x")).toEqual(["x", "y"]);
     expect(inCode(solution("encore"), "n.data.roster", envOf("encore"))?.kind).toBe("object");
-    expect(obj("encore", "d.id")).toEqual(["id", "x", "y"]);
-    expect(obj("encore", "b.y")).toEqual(expect.arrayContaining(["id", "x", "y", "r"])); // drones and pixels
+    expect(obj("encore", "plan().faces", 1)).toContain("faces"); // #0 is in a comment
     expect(obj("encore", "target.x")).toEqual(expect.arrayContaining(["x", "y", "r", "g", "b"]));
-    expect(inCode(solution("encore"), "plan().slice", envOf("encore"))?.kind).toBe("array");
+    expect(inCode(solution("encore"), "plan().faces[drones.length].slice", envOf("encore"))?.kind).toBe("array");
   });
 });

@@ -21,9 +21,10 @@ const H = 630;
 /** Candidate scenes: a level, its solution, the camera (see the view below). */
 const SCENES = {
   "first-light": { level: "first-light", solution: "first_light.js", view: [20, 48, 1.7, 0.2, -0.12] },
-  encore: { level: "encore", solution: "encore.js", view: [20, 52, 2.05, 0.21, -0.17] },
+  // the clock face (1-12 Musical chairs; it was 1-12 Encore until the split of 2026-12-19)
+  "musical-chairs": { level: "musical-chairs", solution: "musical_chairs.js", view: [20, 52, 2.05, 0.21, -0.17] },
 };
-const CHOSEN = "encore";
+const CHOSEN = "musical-chairs";
 
 const server = spawn("node", ["/harness/tests/serve.mjs"], { env: { ...process.env, APP_DIR: "/app" }, stdio: "inherit" });
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });

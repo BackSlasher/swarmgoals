@@ -20,6 +20,10 @@ const solution = (name: string) => read(`solutions/${name}.js`);
 const solutionFor = (l: Level) => solution(l.starter.replace(/\.js$/, ""));
 
 const verify = (l: Level, source: string) => verifySolution({ level: l.config, source, tests: l.tests, runtime: createJsRuntime() });
+const spawnCells = (l: Level, t: TestCase) => {
+  const run = applyTestCase(l.config, t);
+  return placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed));
+};
 
 describe("level registry", () => {
   it("every level says how to proceed: at least two nudges, gentlest first", () => {
@@ -30,7 +34,7 @@ describe("level registry", () => {
   });
 
   it("loads Act 1 and then Act 2 in order, all marked as drafts, with plan data and no per-level view", () => {
-    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "encore", "night-shift", "pick-and-place"]);
+    expect(LEVELS.map((l) => l.id)).toEqual(["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "on-the-beat", "right-of-way", "dibs", "centre-stage", "wake-up-call", "the-show-must-go-on", "musical-chairs", "encore", "night-shift", "pick-and-place"]);
     expect(LEVELS.map((l) => `${l.act}-${l.order}`).slice(-2)).toEqual(["2-1", "2-2"]);
     for (const l of LEVELS) {
       expect(l.meta.draft, l.id).toBe(true);
@@ -41,7 +45,7 @@ describe("level registry", () => {
     }
   });
 
-  it("Act 1 launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
+  it("Act 1 launch pads are row 0, the near edge (y grows forward), in every test; Musical chairs' and Encore's staging areas are rows 0 to 2", () => {
     // Right of way and Merge (id dibs) are the exceptions: the wind left the drones over the water, and row 0 is where they land.
     for (const l of LEVELS.filter((x) => x.act === 1 && x.id !== "right-of-way" && x.id !== "dibs")) {
       for (const t of l.tests) {
@@ -49,7 +53,7 @@ describe("level registry", () => {
         const lo = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y);
         const hi = s.mode === "fixed" ? s.cells.map((c) => c.y) : s.zones.map((z) => z.y + z.h - 1);
         expect(Math.min(...lo), `${l.id} ${t.name}`).toBe(0);
-        expect(Math.max(...hi), `${l.id} ${t.name}`).toBeLessThanOrEqual(l.id === "encore" ? 2 : 0);
+        expect(Math.max(...hi), `${l.id} ${t.name}`).toBeLessThanOrEqual(l.id === "musical-chairs" || l.id === "encore" ? 2 : 0);
       }
     }
   });
@@ -88,7 +92,7 @@ describe("level registry", () => {
     type Slot = { x: number; y: number; r?: number; g?: number; b?: number };
     const slotKeys = (slots: Slot[]) =>
       slots.filter((s) => s.r === undefined || s.r || s.g || s.b).map((s) => key(s, s.r === undefined ? undefined : [s.r, s.g!, s.b!])).sort();
-    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "encore"]) {
+    for (const id of ["first-light", "crossing-paths", "out-of-the-van", "head-count", "count-off", "musical-chairs"]) {
       const l = levelById(id)!;
       const goal = cellsOf(l.config.goal!.predicate).map((c) => key(c, c.color)).sort();
       expect(slotKeys(l.config.plan as unknown as Slot[]), id).toEqual(goal);
@@ -208,7 +212,8 @@ describe("Campaign levels on the JS runtime", () => {
       "right-of-way": { codeSize: 120, ticks: 23, drones: 8, energy: 61 },
       dibs: { codeSize: 251, ticks: 24, drones: 8, energy: 94 },
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
-      encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
+      "musical-chairs": { codeSize: 908, ticks: 57, drones: 12, energy: 658 },
+      encore: { codeSize: 398, ticks: 141, drones: 12, energy: 444 },
       "night-shift": { codeSize: 144, ticks: 10, drones: 4, energy: 30 },
       "pick-and-place": { codeSize: 270, ticks: 120, drones: 4, energy: 96 },
     });
@@ -608,14 +613,10 @@ describe("Campaign levels on the JS runtime", () => {
     });
   });
 
-  it("Encore: a heap in the staging area, comm-connected in every test, and Head count's rank crashes in every test", () => {
-    const l = levelById("encore")!;
+  it("Musical chairs: Encore's old heap in the staging area, comm-connected in every test, and Head count's rank crashes in every test", () => {
+    const l = levelById("musical-chairs")!;
     expect(l.config.comm.range).toBe(3);
-    const cellsOf = (t: TestCase) => {
-      const run = applyTestCase(l.config, t);
-      return placeSpawns(normalizeLevel(run.level), Xoshiro128ss.fromSeed(run.seed));
-    };
-    const layouts = l.tests.map((t) => cellsOf(t));
+    const layouts = l.tests.map((t) => spawnCells(l, t));
     for (const [i, cells] of layouts.entries()) {
       expect(commConnected(cells, 3), l.tests[i]!.name).toBe(true);
       for (const c of cells) expect(c.x >= 2 && c.x <= 13 && c.y >= 0 && c.y <= 2, `${l.tests[i]!.name} (${c.x},${c.y})`).toBe(true);
@@ -628,8 +629,92 @@ describe("Campaign levels on the JS runtime", () => {
     const plan = l.config.plan as unknown as { x: number; y: number }[];
     expect(plan.map((p) => p.x)).not.toEqual(plan.map((p) => p.x).sort((a, b) => a - b));
     expect(plan.map((p) => p.y)).not.toEqual(plan.map((p) => p.y).sort((a, b) => a - b));
-    const r = verify(l, read("decoys/encore/crash-count-the-crowd.js"));
+    const r = verify(l, read("decoys/musical-chairs/crash-count-the-crowd.js"));
     expect(r.tests.map((s) => s.outcome?.kind)).toEqual(l.tests.map(() => "crash"));
+  });
+
+  it("Musical chairs: flying straight at the pixel gets stuck behind parked drones; the routed greedy is fast", () => {
+    const l = levelById("musical-chairs")!;
+    const straight = verify(l, read("decoys/musical-chairs/straight-at-the-pixel.js"));
+    expect(straight.tests.filter((t) => t.outcome?.kind === "timeout").length).toBeGreaterThanOrEqual(4);
+    const ref = verify(l, solutionFor(l));
+    expect(ref.tests.map((t) => t.ticks)).toEqual([51, 57, 43, 38, 45, 34]);
+  });
+
+  it("Musical chairs, the other way: Encore's gossip and turns from before the split still pass (saved code moved here)", () => {
+    const l = levelById("musical-chairs")!;
+    const r = verify(l, OLD_ENCORE);
+    expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+    expect(r.tests.map((t) => t.ticks)).toEqual([247, 249, 250, 251, 251, 250]);
+  });
+
+  it("Encore: six to twelve drones, a heap wider than the radio in every test, one plan for every count", () => {
+    const l = levelById("encore")!;
+    expect(l.config.comm.range).toBe(2);
+    const counts = l.tests.map((t) => t.droneCount!);
+    expect(new Set(counts).size).toBe(l.tests.length); // every test a different count
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...counts)).toBe(12);
+    // the plan is the same in every test (it can't give the count away), and each test's goal is plan().faces[count]
+    const faces = (l.config.plan as unknown as { faces: { x: number; y: number; r: number; g: number; b: number }[][] }).faces;
+    expect(faces.length).toBe(13);
+    expect(faces[0]).toEqual([]);
+    for (const t of l.tests) {
+      expect(t.plan, t.name).toBeUndefined();
+      const cells = (t.goal!.predicate as Extract<GoalPredicate, { type: "picture" }>).cells;
+      expect(cells.map((c) => `${c.x},${c.y}:${c.color}`).sort(), t.name).toEqual(faces[t.droneCount!]!.map((p) => `${p.x},${p.y}:${[p.r, p.g, p.b]}`).sort());
+    }
+    // every face: the centre (8, 8), a hand out to its hour's mark (the red tip), and the 12 o'clock mark
+    for (let h = 1; h <= 12; h++) {
+      const f = faces[h]!;
+      expect(f.filter((p) => p.x === 8 && p.y === 8), `face ${h}`).toHaveLength(1);
+      expect(f.filter((p) => p.g === 90), `face ${h}`).toHaveLength(1); // one red tip
+      expect(f.some((p) => p.x === 8 && p.y === 12), `face ${h}`).toBe(true);
+    }
+    expect(new Set(faces.map((g) => JSON.stringify(g))).size).toBe(13); // every hour a different picture
+    for (const [i, t] of l.tests.entries()) {
+      const cells = spawnCells(l, t);
+      expect(commConnected(cells, 2), t.name).toBe(true);
+      for (const c of cells) expect(c.y >= 0 && c.y <= 2, `${t.name} (${c.x},${c.y})`).toBe(true);
+      // nobody hears the whole swarm: the heap is wider than the radio in every test
+      for (const a of cells) expect(cells.filter((b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 2).length, `${l.tests[i]!.name}`).toBeLessThan(cells.length);
+    }
+  });
+
+  it("Encore: every count that skips the gossip fails, and so does gossip that stops early; the reference has room to spare", () => {
+    const l = levelById("encore")!;
+    const ref = verify(l, solutionFor(l));
+    const ticks = ref.tests.map((t) => t.ticks);
+    expect(ticks).toEqual([116, 118, 141, 140, 124, 126]);
+    expect(Math.max(...ticks) * 1.25).toBeLessThanOrEqual(l.config.maxTicks);
+    const fails = (name: string) => verify(l, read(`decoys/encore/${name}.js`)).tests.filter((t) => !t.passed).length;
+    expect(fails("guess-twelve")).toBe(5);
+    expect(fails("greedy-for-twelve")).toBe(5);
+    expect(fails("chain-round-the-rim")).toBe(6);
+    expect(fails("crash-count-the-crowd")).toBe(6);
+    expect(fails("crash-max-id-in-sight")).toBe(6);
+    expect(fails("crash-short-gossip")).toBe(6);
+    expect(fails("crash-max-id-stop-when-quiet")).toBe(5);
+  });
+
+  it("Encore, other ways to count: flooding the largest id for twelve ticks, or stopping the roster gossip on the first quiet tick", () => {
+    const l = levelById("encore")!;
+    const ref = solutionFor(l);
+    const maxFlood = ref
+      .replace("let t = 0;\n", "let t = 0;\nlet top = id();\n")
+      .replace('  broadcast("roster", roster);\n', '  broadcast("roster", roster);\n  for (const n of neighbors()) if ((n.data.top ?? -1) > top) top = n.data.top;\n  broadcast("top", top);\n')
+      .replace("plan().faces[drones.length]", "plan().faces[top + 1]");
+    expect(maxFlood).toContain("faces[top + 1]");
+    const quiet = ref
+      .replace("let t = 0;\n", "let t = 0;\nlet known = 1;\nlet done = 0; // the tick my roster stopped growing\n")
+      .replace("  // 1. Gossip\n  for", "  // 1. Gossip\n  if (done === 0) for")
+      .replace('  broadcast("roster", roster);\n  if (t <= MAX) return;', '  broadcast("roster", roster);\n  const k = roster.filter((c) => c !== null).length;\n  if (done === 0 && t > 1 && k === known) done = t;\n  known = k;\n  if (done === 0) return;')
+      .replace("  if (t <= MAX + turn * GAP) return;", "  if (t <= MAX + turn * GAP) return; // launch times as the reference: only the count is earlier");
+    expect(quiet).toContain("done = t");
+    for (const src of [maxFlood, quiet]) {
+      const r = verify(l, src);
+      expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
+    }
   });
 
   it("verification is deterministic: identical reports across reruns", () => {
@@ -839,3 +924,77 @@ function step() {
 }
 `;
 const PREDICT_TICKS = [25, 23, 21, 20, 22, 23];
+
+/** Encore before the split (2026-12-19): gossip a roster, match front row first to the farthest pixel, fly in turn. Saved Encore code moved to Musical chairs, where this still passes. */
+const OLD_ENCORE = `// Encore: reference solution.
+//
+// 1. Gossip. Every drone keeps a roster: roster[i] is where drone i started,
+//    packed as x + 16 * y (null until heard of). Each tick it copies in what
+//    its neighbours know and says the whole roster again. The heap is
+//    connected and has N drones, so after N ticks every roster is complete,
+//    and they are all the same.
+// 2. Match. Everyone sorts the same roster the same way: front row (largest
+//    y) first, then left to right. That is the launch order. The pixels are
+//    sorted the same way, farthest first. The k-th drone to launch takes the
+//    k-th pixel. Same data, same code, same answer: nobody has to negotiate.
+// 3. Fly in turn, GAP ticks apart: forward to travel row 3, along it to the
+//    pixel's column, forward into the pixel. The front row leaves first, so
+//    the cells ahead of a waiting drone are already empty; far pixels fill
+//    first, so nobody flies through a filled pixel; and GAP is longer than
+//    any flight, so only one drone is in the air at a time.
+
+const N = plan().length; // twelve pixels, so twelve drones
+const GAP = 20; // ticks between launches: longer than the longest flight
+const TRAVEL_ROW = 3;
+const home = pos();
+
+const roster = [];
+for (let i = 0; i < N; i++) roster.push(null);
+roster[id()] = home.x + 16 * home.y;
+
+let t = 0;
+let turn = null; // my place in the launch order, counting from 0
+let target = null; // my pixel
+
+// front row first, then left to right
+const byRowThenX = (a, b) => b.y - a.y || a.x - b.x;
+
+function step() {
+  t += 1;
+
+  // 1. Gossip
+  for (const n of neighbors()) {
+    const theirs = n.data.roster ?? null;
+    if (theirs === null) continue;
+    for (let i = 0; i < N; i++) {
+      if (roster[i] === null) roster[i] = theirs[i];
+    }
+  }
+  broadcast("roster", roster);
+  if (t <= N) return;
+
+  // 2. Match, once
+  if (target === null) {
+    const drones = roster.map((c, i) => ({ id: i, x: c % 16, y: Math.floor(c / 16) }));
+    drones.sort(byRowThenX);
+    turn = drones.findIndex((d) => d.id === id());
+    const pixels = plan().slice().sort(byRowThenX);
+    target = pixels[turn];
+  }
+
+  // 3. Fly in turn
+  if (t <= N + turn * GAP) return;
+  const { x, y } = pos();
+  if (x !== target.x) {
+    if (y < TRAVEL_ROW) {
+      move(0, 1);
+    } else {
+      move(x < target.x ? 1 : -1, 0);
+    }
+  } else if (y < target.y) {
+    move(0, 1);
+  } else {
+    light(target.r, target.g, target.b);
+  }
+}
+`;

@@ -99,8 +99,18 @@ export const MIGRATIONS_KEY = "swarmgoals.migrations.v1";
  * would spoil it. Each step runs once per browser.
  * Dibs became Merge (2026-12-19) with no rename: same id, map and tests, and
  * a reservation saved there still passes, so nothing moves.
+ * The Encore split (2026-12-19): the level saved as "encore" before it is
+ * today's Musical chairs (same clock face, heap and tests), and the new
+ * Encore (count the swarm by gossip) is a different puzzle. So what was saved
+ * under "encore" moves to "musical-chairs", where that code still passes, and
+ * the new Encore starts fresh.
+ * Steps are done in order and each is recorded by name, so a browser that has
+ * already run a step never runs it again.
  */
-const RENAMES: readonly { step: string; from: string; to: string }[] = [{ step: "dibs-split-2026-12-18", from: "dibs", to: "right-of-way" }];
+const RENAMES: readonly { step: string; from: string; to: string }[] = [
+  { step: "dibs-split-2026-12-18", from: "dibs", to: "right-of-way" },
+  { step: "encore-split-2026-12-19", from: "encore", to: "musical-chairs" },
+];
 
 export function migrateSavedLevels(store: JsonStore = appStore()): void {
   const raw = store.get(MIGRATIONS_KEY);
