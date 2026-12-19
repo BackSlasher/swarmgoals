@@ -30,6 +30,7 @@ import {
   PlaneGeometry,
   RingGeometry,
   Scene,
+  Texture,
   Vector3,
   WebGLRenderer,
 } from "three";
@@ -81,7 +82,8 @@ import {
 import { NEON_NIGHT, rgb01, type ScenePalette } from "./palette";
 import { InstancePool } from "./pool";
 import { Scenery } from "./scenery";
-import { animalTexture, axisAtlas, digitAtlas, displayFontReady, solvedTexture } from "./textures";
+import type { Decal } from "../../levels/schema";
+import { animalTexture, axisAtlas, decalTexture, digitAtlas, displayFontReady, solvedTexture } from "./textures";
 import { heldTargets, LOST_FX_MS, neighboursOf, SnapshotTimeline } from "./timeline";
 
 ColorManagement.enabled = false; // colours are display values throughout the scene
@@ -155,6 +157,11 @@ export class SceneRenderer implements Renderer {
   private lastFrame = 0;
   private readonly solvedMat: ReturnType<typeof decalMaterial>;
   private readonly solved: Mesh;
+  /** Floor scenery from the level file (src/ui/decals.ts): one textured quad over the field. */
+  private decals: Decal[] = [];
+  private decalKey = "";
+  private readonly decalMat = decalMaterial(new Texture());
+  readonly decalMesh: Mesh;
   /** The selected drone's comm range: one flat square on the floor, under the tiles. */
   private readonly rangeMat = rangeMaterial();
   private readonly range: Mesh;
@@ -246,6 +253,10 @@ export class SceneRenderer implements Renderer {
     this.solved.renderOrder = 2;
     this.solved.visible = false;
     this.world.add(this.solved);
+    this.decalMesh = new Mesh(flat(), this.decalMat);
+    this.decalMesh.renderOrder = 1.2; // over the field, under the comm range, tiles and everything else
+    this.decalMesh.visible = false;
+    this.world.add(this.decalMesh);
     this.range = new Mesh(flat(), this.rangeMat);
     this.range.renderOrder = 1.5; // over the field, under the tiles, pad and crash cells
     this.range.visible = false;
@@ -326,6 +337,7 @@ export class SceneRenderer implements Renderer {
       const oldA = this.axisGlyphMat.uniforms.uAtlas!.value as { dispose(): void };
       this.axisGlyphMat.uniforms.uAtlas!.value = axisAtlas();
       oldA.dispose();
+      this.decalKey = ""; // repaint the numbers in the display font
       this.dirty = true;
     });
 
@@ -511,6 +523,25 @@ export class SceneRenderer implements Renderer {
     this.dirty = true;
   }
 
+  /** Floor scenery for the loaded level (LevelFile.decals; empty for none). */
+  setDecals(decals: readonly Decal[]): void {
+    this.decals = [...decals];
+    this.dirty = true;
+  }
+
+  /** (Re)paint the decal texture when the decals or the field size changed. */
+  private syncDecals(s: WorldSnapshot): void {
+    const key = this.decals.length ? `${s.width}x${s.height}|${JSON.stringify(this.decals)}` : "";
+    if (key === this.decalKey) return;
+    this.decalKey = key;
+    (this.decalMat.uniforms.uMap!.value as Texture).dispose();
+    const t = key ? decalTexture(this.decals, s.width, s.height) : null;
+    this.decalMat.uniforms.uMap!.value = t ?? new Texture();
+    this.decalMesh.visible = !!t;
+    this.decalMesh.scale.set(s.width, 1, s.height);
+    this.decalMesh.position.set(0, 0.002, 0);
+  }
+
   /** Swap colours (theme change). */
   setPalette(p: ScenePalette): void {
     this.palette = p;
@@ -532,6 +563,8 @@ export class SceneRenderer implements Renderer {
     }
     this.scenery.setPalette(p);
     setVec(this.solvedMat.uniforms.uColor!, p.solved);
+    setVec(this.decalMat.uniforms.uColor!, p.axis);
+    this.decalMat.uniforms.uAlpha!.value = 0.5;
     setVec(this.rangeMat.uniforms.uColor!, p.commRange);
     (this.links.material as LineBasicMaterial).color.setRGB(...rgb01(p.link));
     (this.axisArrows.material as MeshBasicMaterial).color.setRGB(...rgb01(p.axis));
@@ -623,6 +656,7 @@ export class SceneRenderer implements Renderer {
       if (viewed) this.layoutWorld(s);
       if (fresh) this.lastVersion = this.tl.version;
       if (viewed) this.buildStatic(s); // tile animals depend on the zoom
+      this.syncDecals(s);
       this.buildDrones(s, now, crashT);
       this.solved.visible = solvedT !== null;
       if (solvedT !== null) this.solvedMat.uniforms.uAlpha!.value = Math.min(1, solvedT / 450) * (0.85 + 0.15 * Math.sin(solvedT / 260));

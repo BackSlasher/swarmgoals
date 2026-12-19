@@ -64,12 +64,58 @@ export interface LevelFile {
    * Results and the level list hide the Drones score (it is still computed).
    */
   scoreDrones?: boolean;
+  /**
+   * Scenery painted on the floor (presentation only): the renderers draw it
+   * under the goal tiles and drones; the engine never sees it (no collisions,
+   * not in sense(), neighbors() or plan()). Omitted: a plain floor.
+   */
+  decals?: Decal[];
   /** File name of the starter code (JavaScript) in src/levels/starter/. */
   starter: string;
   /** The fixed, named test cases; a solution must win every one. */
   tests: TestCase[];
   meta: LevelMeta;
   config: LevelConfig;
+}
+
+/**
+ * A clock dial painted on the floor: a ring of `radius` cells round the cell
+ * (x, y), a tick at each of the twelve hours (12 forward, at (x, y + radius);
+ * 3 to the right), the numbers 1 to 12 just outside the ring (inside it where
+ * the field ends first), and a hub at the centre. The whole ring must lie on
+ * the field.
+ */
+export interface DialDecal {
+  kind: "dial";
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** Floor scenery (LevelFile.decals). */
+export type Decal = DialDecal;
+
+const DECAL_FIELDS: Record<Decal["kind"], readonly string[]> = { dial: ["kind", "x", "y", "radius"] };
+
+/** Validate `decals` against the field size. Throws LevelError with the file name. */
+export function validateDecals(v: unknown, width: number, height: number, file = "level"): Decal[] {
+  if (!Array.isArray(v)) fail(file, 'decals must be an array of decals such as {"kind": "dial", "x": 8, "y": 8, "radius": 4}');
+  for (const [i, d] of v.entries()) {
+    const where = `decals[${i}]`;
+    if (!d || typeof d !== "object" || Array.isArray(d)) fail(file, `${where} must be an object`);
+    const o = d as Record<string, unknown>;
+    const fields = DECAL_FIELDS[o.kind as Decal["kind"]];
+    if (!fields) fail(file, `${where}.kind must be one of: ${Object.keys(DECAL_FIELDS).join(", ")}`);
+    for (const k of Object.keys(o)) if (!fields.includes(k)) fail(file, `${where}: unknown field "${k}"`);
+    const num = (k: string) => {
+      if (typeof o[k] !== "number" || !Number.isFinite(o[k])) fail(file, `${where}.${k} must be a number`);
+      return o[k] as number;
+    };
+    const [x, y, r] = [num("x"), num("y"), num("radius")];
+    if (r < 1) fail(file, `${where}.radius must be at least 1`);
+    if (x - r < 0 || y - r < 0 || x + r > width - 1 || y + r > height - 1) fail(file, `${where}: the dial (radius ${r} round (${x}, ${y})) must lie on the ${width} x ${height} field`);
+  }
+  return v as Decal[];
 }
 
 /** A level ready to play: the file plus its starter code. */
@@ -155,6 +201,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
       if (!Array.isArray(run.plan) || run.plan.length !== run.droneCount) fail(file, `${t ? `${t.name}: ` : ""}planIndex "id" needs config.plan to be an array with one entry per drone`);
     }
   }
+  if (o.decals !== undefined) validateDecals(o.decals, config.width, config.height, file);
   if (o.scoreDrones !== undefined && typeof o.scoreDrones !== "boolean") fail(file, "scoreDrones must be a boolean (or omitted)");
   return o as unknown as LevelFile;
 }

@@ -152,6 +152,30 @@ describe("level registry", () => {
     expect(() => validateLevelFile({ ...good, config: { ...good.config, plan: { x: Infinity } } }, "x.json")).toThrow(/finite/);
   });
 
+  it("validates floor decals: a known kind, numbers, no stray fields, on the field", () => {
+    const good = JSON.parse(JSON.stringify(levelById("encore")!));
+    expect(good.decals).toEqual([{ kind: "dial", x: 8, y: 8, radius: 4 }]);
+    expect(() => validateLevelFile(good, "x.json")).not.toThrow();
+    expect(() => validateLevelFile({ ...good, decals: undefined }, "x.json")).not.toThrow();
+    expect(() => validateLevelFile({ ...good, decals: [] }, "x.json")).not.toThrow();
+    const dial = (extra: object) => ({ ...good, decals: [{ kind: "dial", x: 8, y: 8, radius: 4, ...extra }] });
+    expect(() => validateLevelFile({ ...good, decals: { kind: "dial" } }, "x.json")).toThrow(/x\.json: decals must be an array/);
+    expect(() => validateLevelFile({ ...good, decals: [null] }, "x.json")).toThrow(/decals\[0\] must be an object/);
+    expect(() => validateLevelFile(dial({ kind: "clock" }), "x.json")).toThrow(/decals\[0\]\.kind must be one of: dial/);
+    expect(() => validateLevelFile(dial({ labels: true }), "x.json")).toThrow(/decals\[0\]: unknown field "labels"/);
+    expect(() => validateLevelFile(dial({ x: "8" }), "x.json")).toThrow(/decals\[0\]\.x must be a number/);
+    expect(() => validateLevelFile(dial({ radius: Infinity }), "x.json")).toThrow(/radius must be a number/);
+    expect(() => validateLevelFile(dial({ radius: 0.5 }), "x.json")).toThrow(/radius must be at least 1/);
+    expect(() => validateLevelFile(dial({ radius: 5 }), "x.json")).toThrow(/decals\[0\]: the dial \(radius 5 round \(8, 8\)\) must lie on the 16 x 13 field/);
+    expect(() => validateLevelFile(dial({ x: 3 }), "x.json")).toThrow(/must lie on the 16 x 13 field/);
+  });
+
+  it("decals are scenery only: the engine's config never carries them", () => {
+    const l = levelById("encore")!;
+    expect(Object.keys(l.config)).not.toContain("decals");
+    for (const other of LEVELS) if (other.id !== "encore") expect(other.decals, other.id).toBeUndefined();
+  });
+
   it("validates each test's own config: drone count, goal and plan overrides", () => {
     const good = JSON.parse(JSON.stringify(levelById("head-count")!));
     const cells = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i, y: 0 }));

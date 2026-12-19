@@ -18,6 +18,7 @@
     "broadcast(key, value) is heard next tick, in neighbors()[i].data[key]. A value may be an array of up to 256 bytes as JSON; a roster of twelve small numbers and nulls fits. A neighbour that hasn't broadcast yet sent nothing: read `n.data.roster ?? null`.",
     "xs.sort((a, b) => ...) sorts in place: a negative result puts a first. plan() is read-only, so sort a copy: plan().faces[n].slice()."
   ],
+  "decals": [{"kind": "dial", "x": 8, "y": 8, "radius": 4}],
   "starter": "encore.js",
   "tests": [
     {

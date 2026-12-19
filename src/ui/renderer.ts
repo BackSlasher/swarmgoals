@@ -16,6 +16,8 @@
 import type { DroneSnapshot, WorldSnapshot } from "../engine/types";
 import { ARROW_GAP, ARROW_HEAD, axisFontPx, type DrawnAxes, gutter2d, LABEL_GAP, ORIGIN_LABEL } from "./axes";
 import { ATLAS_SLOT, animalAtlas, animalIndex, animalsOverride, atlasSlot, showAnimals } from "./animals";
+import type { Decal } from "../levels/schema";
+import { paintDecals } from "./decals";
 import { type CellRect, commRangeRect, type Highlight, type Renderer } from "./rendererApi";
 import { currentTheme, type ScenePalette } from "./theme/index";
 import { LOST_FX_MS } from "./scene3d/timeline";
@@ -92,6 +94,10 @@ export class GridRenderer implements Renderer {
   drawnAxes: DrawnAxes | null = null;
   /** The x / y arrows and the "(0, 0)" label (off in demo mode). */
   showAxes = true;
+  /** Floor scenery from the level file, painted under everything on the field. */
+  private decals: readonly Decal[] = [];
+  /** How many decals the last frame painted; read by tests. */
+  drawnDecals = 0;
 
   // layout (CSS pixels)
   private cell = 10;
@@ -216,10 +222,15 @@ export class GridRenderer implements Renderer {
     this.pushes++;
   }
 
+  /** Floor scenery for the loaded level (LevelFile.decals; empty for none). */
+  setDecals(decals: readonly Decal[]): void {
+    this.decals = [...decals];
+  }
+
   /** Everything a still frame depends on. Mid-glide and crash pulses always redraw. */
   private signature(cssW: number, cssH: number, dpr: number): string {
     const fonts = typeof document !== "undefined" ? document.fonts?.status : "";
-    return [this.pushes, cssW, cssH, dpr, this.selected, this.pausedDrone, this.showLinks, JSON.stringify(this.highlight), this.insets.top, this.insets.bottom, this.showAxes, this.animals, currentTheme().id, this.still, fonts].join("|");
+    return [this.pushes, cssW, cssH, dpr, this.selected, this.pausedDrone, this.showLinks, JSON.stringify(this.highlight), this.insets.top, this.insets.bottom, this.showAxes, this.animals, currentTheme().id, this.still, fonts, JSON.stringify(this.decals)].join("|");
   }
 
   private drawnPos(d: DroneSnapshot, now: number): { x: number; y: number } {
@@ -368,6 +379,14 @@ export class GridRenderer implements Renderer {
     }
     if (this.showAxes) this.drawAxes(s, rim, pal);
     else this.drawnAxes = null;
+
+    // floor scenery (a clock dial...): faint paint under everything else on the field
+    this.drawnDecals = 0;
+    if (this.decals.length && cell >= 8) {
+      const at = (x: number, y: number): [number, number] => [ox + (x + 0.5) * cell, top(y) + 0.5 * cell];
+      paintDecals(ctx, this.decals, { at, cell, width: s.width, height: s.height, font: currentTheme().fonts.display }, { color: pal.axis, alpha: 0.55, glow: pal.glow ? Math.max(4, cell * 0.18) : 0 });
+      this.drawnDecals = this.decals.length;
+    }
 
     // the selected drone's comm range: a faint square under everything else on the field
     this.drawCommRange(s, now, top, pal);

@@ -3,6 +3,8 @@
 
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter } from "three";
 import { animalAtlas } from "../animals";
+import type { Decal } from "../../levels/schema";
+import { paintDecals } from "../decals";
 import { AXIS_GLYPHS } from "./axes3d";
 
 const FONT_STACK = `"Fredoka", "Outfit", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif`;
@@ -95,5 +97,45 @@ export function animalTexture(): CanvasTexture {
   t.magFilter = LinearFilter;
   t.anisotropy = 4;
   t.premultiplyAlpha = false;
+  return t;
+}
+
+/**
+ * The level's floor scenery (src/ui/decals.ts) for a width x height field, as a
+ * two-channel mask like solvedTexture's (red = crisp paint, green = blurred
+ * glow), laid over the whole field. Null when there is nothing to paint.
+ */
+export function decalTexture(decals: readonly Decal[], width: number, height: number): CanvasTexture | null {
+  if (decals.length === 0) return null;
+  const S = Math.max(16, Math.min(96, Math.floor(2048 / Math.max(width, height)))); // px per cell
+  const w = width * S;
+  const h = height * S;
+  const draw = (blur: number) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d")!;
+    if (blur) g.filter = `blur(${blur}px)`;
+    paintDecals(g, decals, { at: (x, y) => [(x + 0.5) * S, (height - 0.5 - y) * S], cell: S, width, height, font: FONT_STACK }, { color: "#fff", alpha: 1, glow: 0 });
+    return g.getImageData(0, 0, w, h).data;
+  };
+  const core = draw(0);
+  const glow = draw(Math.round(S * 0.12));
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const og = out.getContext("2d")!;
+  const img = og.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    img.data[i * 4] = core[i * 4 + 3]!;
+    img.data[i * 4 + 1] = Math.min(255, glow[i * 4 + 3]! * 1.4);
+    img.data[i * 4 + 3] = 255;
+  }
+  og.putImageData(img, 0, 0);
+  const t = new CanvasTexture(out);
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.anisotropy = 4;
   return t;
 }

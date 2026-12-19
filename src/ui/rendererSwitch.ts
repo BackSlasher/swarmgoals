@@ -11,6 +11,7 @@
 
 import "./scene3d/scene3d.css";
 import type { Cell, WorldSnapshot } from "../engine/types";
+import type { Decal } from "../levels/schema";
 import type { Highlight, Renderer } from "./rendererApi";
 import { GridRenderer } from "./renderer";
 import type { ScenePalette3D } from "./scene3d/palette";
@@ -45,6 +46,7 @@ export class RendererSwitch implements Renderer {
   private loading: Promise<boolean> | null = null;
   private last: { snap: WorldSnapshot; glideMs: number } | null = null;
   private pad: Cell[] = [];
+  private decals: Decal[] = [];
   private palette: ScenePalette3D | null = null;
   private readonly button: HTMLButtonElement;
   private readonly resetButton: HTMLButtonElement;
@@ -221,6 +223,7 @@ export class RendererSwitch implements Renderer {
     r.highlight = this._highlight;
     r.insets = this._insets;
     r.setPad(this.pad);
+    r.setDecals(this.decals);
     if (this.palette) r.setPalette(this.palette);
     if (this.last) r.push(this.last.snap, performance.now(), 1);
     r.onViewChange = () => {
@@ -266,6 +269,13 @@ export class RendererSwitch implements Renderer {
   setPad(cells: readonly Cell[]): void {
     this.pad = [...cells];
     this.r3?.setPad(this.pad);
+  }
+
+  /** Floor scenery for the loaded level (LevelFile.decals; empty for none). Both views paint it. */
+  setDecals(decals: readonly Decal[]): void {
+    this.decals = [...decals];
+    this.r2.setDecals(this.decals);
+    this.r3?.setDecals(this.decals);
   }
 
   /** The 2D layout (tests use it to find cells on the 2D canvas). */
