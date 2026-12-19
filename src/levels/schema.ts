@@ -57,6 +57,13 @@ export interface LevelFile {
    * Omitted when rows aren't tied to drone ids.
    */
   planIndex?: "id";
+  /**
+   * True when the number of drones a solution uses can differ between
+   * solutions (fleet size or placement is the player's choice), so the Drones
+   * score means something. Omitted: every solution flies the same fleet, and
+   * Results and the level list hide the Drones score (it is still computed).
+   */
+  scoreDrones?: boolean;
   /** File name of the starter code (JavaScript) in src/levels/starter/. */
   starter: string;
   /** The fixed, named test cases; a solution must win every one. */
@@ -148,6 +155,7 @@ export function validateLevelFile(json: unknown, file = "level"): LevelFile {
       if (!Array.isArray(run.plan) || run.plan.length !== run.droneCount) fail(file, `${t ? `${t.name}: ` : ""}planIndex "id" needs config.plan to be an array with one entry per drone`);
     }
   }
+  if (o.scoreDrones !== undefined && typeof o.scoreDrones !== "boolean") fail(file, "scoreDrones must be a boolean (or omitted)");
   return o as unknown as LevelFile;
 }
 

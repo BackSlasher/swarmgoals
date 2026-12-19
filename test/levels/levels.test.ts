@@ -141,6 +141,7 @@ describe("level registry", () => {
     expect(() => validateLevelFile({ ...good, tests: [{ name: "Test 1", spawn: tooFew }] }, "x.json")).toThrow(/Test 1: fixed spawn lists 1 cells for 8 drones/);
     expect(() => validateLevelFile({ ...good, meta: {} }, "x.json")).toThrow(/meta\.draft/);
     expect(() => validateLevelFile({ ...good, planIndex: "pad" }, "x.json")).toThrow(/planIndex must be "id"/);
+    expect(() => validateLevelFile({ ...good, scoreDrones: "yes" }, "x.json")).toThrow(/scoreDrones must be a boolean/);
     expect(() => validateLevelFile({ ...good, planIndex: "id", config: { ...good.config, plan: { a: 1 } } }, "x.json")).toThrow(/one entry per drone/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, goal: undefined } }, "x.json")).toThrow(/goal is required/);
     expect(() => validateLevelFile({ ...good, config: { ...good.config, droneCount: 9 } }, "x.json")).toThrow(/fixed spawn lists 8 cells for 9 drones/);

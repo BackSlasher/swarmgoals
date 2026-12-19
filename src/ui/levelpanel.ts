@@ -68,9 +68,10 @@ export function limitsLine(l: Pick<Level, "config" | "tests">): string {
   return `${drones}, comm range ${c.comm.range}${radio}${sensor}, time limit ${c.maxTicks} ticks, ${c.vm.instructionBudget.toLocaleString("en")} instructions per tick, ${Math.round(c.vm.memoryCap / 1024)} KiB memory, ${l.tests.length} test${l.tests.length === 1 ? "" : "s"}.`;
 }
 
-function scoreLine(s: Scores | null): string {
+/** A best-scores line; the Drones score only where the level shows it (LevelFile.scoreDrones). */
+function scoreLine(s: Scores | null, scoreDrones = true): string {
   if (!s) return "no score yet";
-  return `${s.codeSize} tok  ${s.ticks} ticks  ${s.drones} drones  ${s.energy} energy`;
+  return `${s.codeSize} tok  ${s.ticks} ticks  ${scoreDrones ? `${s.drones} drones  ` : ""}${s.energy} energy`;
 }
 
 export interface LevelListItem {
@@ -88,7 +89,7 @@ export interface LevelListItem {
 export function levelListModel(levels: readonly Level[], progress: ProgressMap, activeId: string | null): LevelListItem[] {
   return levels.map((l) => {
     const p: LevelProgress | undefined = progress[l.id];
-    return { id: l.id, label: `${l.act}-${l.order}  ${l.title}`, num: `${l.act}-${l.order}`, title: l.title, solved: !!p?.solved, active: l.id === activeId, best: p?.best ? `best: ${scoreLine(p.best)}` : "" };
+    return { id: l.id, label: `${l.act}-${l.order}  ${l.title}`, num: `${l.act}-${l.order}`, title: l.title, solved: !!p?.solved, active: l.id === activeId, best: p?.best ? `best: ${scoreLine(p.best, !!l.scoreDrones)}` : "" };
   });
 }
 

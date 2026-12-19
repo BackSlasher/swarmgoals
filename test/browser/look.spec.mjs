@@ -121,7 +121,7 @@ test("look: solved toast", async ({ page, openApp, shot }) => {
   await expect(toast.locator(".toast-title")).toHaveText("Solved!");
   // the toast announces; the score pills are in the Results tab's verdict card
   await expect(toast).toContainText("Scores are in Results");
-  await expect(page.locator('[data-role="results"] [data-role="verdict"] .score-pill')).toHaveCount(4);
+  await expect(page.locator('[data-role="results"] [data-role="verdict"] .score-pill')).toHaveCount(3); // no Drones score: it can't vary here
   await page.waitForTimeout(300);
   await shot("look-solved-toast");
 });

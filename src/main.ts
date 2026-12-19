@@ -12,6 +12,7 @@
 // crash and goal / actions / rendering / layout / keyboard / start-up.
 
 import { buildBadge } from "./ui/buildInfo";
+import { shownScoreKeys } from "./engine/scoring";
 import { applyTestCase, DEFAULT_TEST_SEED, implicitTest, type TestCase, testTitle } from "./engine/testcase";
 import type { DroneInspect, FailureEvent, LevelConfig, PauseInfo, WorldSnapshot } from "./engine/types";
 import { LEVELS as PUZZLES, type Level, levelById } from "./levels/index";
@@ -776,7 +777,8 @@ function verifyFailed(message: string): void {
 
 /** Record a Submit result: progress (solved, best scores), the level list, the results and the verdict toast. */
 function onVerifyResult(job: { level: Level; auto: string | null }, report: VerifyReport): void {
-  const rec = progress.record(job.level.id, report);
+  const keys = shownScoreKeys(job.level.scoreDrones);
+  const rec = progress.record(job.level.id, report, keys);
   if (job.level === puzzle()) {
     lastResults = report.tests;
     renderTests();
@@ -785,7 +787,7 @@ function onVerifyResult(job: { level: Level; auto: string | null }, report: Veri
   renderWhere();
   // Progress is recorded even if the player already moved on; the verdict is only shown on its own level.
   if (job.level !== puzzle()) return;
-  resultsPanel.showReport(report, rec.progress.best, rec.improved);
+  resultsPanel.showReport(report, rec.progress.best, rec.improved, keys);
   renderTests();
   showTab("results");
   if (report.passed) {

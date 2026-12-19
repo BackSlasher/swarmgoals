@@ -31,7 +31,7 @@ describe("solved-state update", () => {
     expect(rec.progress.solved).toBe(true);
     const item = levelListModel(LEVELS, store.all(), l.id)[0]!;
     expect(item.solved).toBe(true);
-    expect(item.best).toMatch(/^best: \d+ tok/);
+    expect(item.best).toMatch(/^best: \d+ tok  \d+ ticks  \d+ energy$/); // no Drones score: every solution flies the same fleet
     expect(firstUnsolved(LEVELS, store.all())).toBe(LEVELS[1]);
 
     // a later failing submission never un-solves it

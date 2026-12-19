@@ -61,6 +61,12 @@ export interface Scores {
 
 export const SCORE_KEYS: (keyof Scores)[] = ["codeSize", "ticks", "drones", "energy"];
 
+/** The scores a level shows: the Drones score only where it can vary
+ *  (LevelFile.scoreDrones); elsewhere it is every solution's fleet size. */
+export function shownScoreKeys(scoreDrones: boolean | undefined): (keyof Scores)[] {
+  return scoreDrones ? SCORE_KEYS : SCORE_KEYS.filter((k) => k !== "drones");
+}
+
 export const SCORE_LABELS: Record<keyof Scores, string> = {
   codeSize: "Code size (tokens)",
   ticks: "Ticks (worst seed)",

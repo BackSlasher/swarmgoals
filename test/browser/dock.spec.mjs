@@ -141,7 +141,10 @@ test("auto-switch: reaching the goal checks every test in Results; solved shows 
   const verdict = page.locator('#results [data-role="verdict"]');
   await expect(verdict).toContainText("Solved! Every test passes.", { timeout: 30_000 });
   await expect.poll(() => selected(page)).toBe("results");
-  await expect(verdict.locator(".score-pill")).toHaveCount(4);
+  // code size, ticks and energy: no Drones score, since every solution flies the same fleet
+  await expect(verdict.locator(".score-pill")).toHaveCount(3);
+  await expect(verdict.locator(".score-pills")).not.toContainText("drones");
+  await expect(verdict.locator(".best-badge")).toHaveText("new best ×3");
   await expect(page.locator("#resultsBadge")).toHaveText("✓ 1/1");
   await expect(page.locator('#tests [data-test="test-1"]')).toHaveClass(/passed/);
 });

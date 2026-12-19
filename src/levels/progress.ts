@@ -3,7 +3,7 @@
 // a JsonStore (src/storage.ts), localStorage by default; a missing or broken
 // store degrades to "nothing saved" and never throws.
 
-import { bestOf, type Scores } from "../engine/scoring";
+import { bestOf, SCORE_KEYS, type Scores } from "../engine/scoring";
 import { appStore, type JsonStore, MemoryStore } from "../storage";
 import { CodeStore } from "../ui/codeStore";
 import { NUDGES_KEY } from "../ui/levelpanel";
@@ -56,15 +56,16 @@ export class ProgressStore {
     return this.all()[levelId] ?? { solved: false, best: null, attempts: 0 };
   }
 
-  /** Record a submission. Returns the updated progress and which metrics improved. */
-  record(levelId: string, report: VerifyReport): { progress: LevelProgress; improved: (keyof Scores)[] } {
+  /** Record a submission. Returns the updated progress and which of `keys`
+   *  (the scores the level shows; default all) improved. Every score is kept. */
+  record(levelId: string, report: VerifyReport, keys: readonly (keyof Scores)[] = SCORE_KEYS): { progress: LevelProgress; improved: (keyof Scores)[] } {
     const map = this.all();
     const prev = map[levelId] ?? { solved: false, best: null, attempts: 0 };
     const improved: (keyof Scores)[] = [];
     let best = prev.best;
     if (report.passed && report.scores) {
       const s = report.scores;
-      for (const k of ["codeSize", "ticks", "drones", "energy"] as const) if (!prev.best || s[k] < prev.best[k]) improved.push(k);
+      for (const k of keys) if (!prev.best || s[k] < prev.best[k]) improved.push(k);
       best = bestOf(prev.best, s);
     }
     const progress: LevelProgress = { solved: prev.solved || report.passed, best, attempts: prev.attempts + 1 };

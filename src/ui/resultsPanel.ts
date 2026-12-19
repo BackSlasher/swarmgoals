@@ -46,7 +46,7 @@ export interface LiveRun {
 
 type Verdict =
   | { kind: "running"; total: number; why: string | null; done: { r: TestResult; index: number }[] }
-  | { kind: "done"; report: VerifyReport; best: Scores | null; improved: (keyof Scores)[] }
+  | { kind: "done"; report: VerifyReport; best: Scores | null; improved: (keyof Scores)[]; keys: readonly (keyof Scores)[] }
   | { kind: "failed"; message: string };
 
 const UNITS: Record<keyof Scores, string> = { codeSize: "tok", ticks: "ticks", drones: "drones", energy: "energy" };
@@ -189,8 +189,9 @@ export class ResultsPanel {
     this.render();
   }
 
-  showReport(report: VerifyReport, best: Scores | null, improved: (keyof Scores)[]): void {
-    this.verdict = { kind: "done", report, best, improved };
+  /** `keys`: the scores the level shows (shownScoreKeys); default all. */
+  showReport(report: VerifyReport, best: Scores | null, improved: (keyof Scores)[], keys: readonly (keyof Scores)[] = SCORE_KEYS): void {
+    this.verdict = { kind: "done", report, best, improved, keys };
     this.results = [...report.tests];
     this.crashNewer = false;
     this.render();
@@ -334,7 +335,7 @@ export class ResultsPanel {
     if (r.passed) {
       const c = card("ok", `★ ${currentTheme().words.solvedKicker.split("·")[0]!.trim()}`, `${total} of ${plural(total, "test")}`, "Solved! Every test passes.");
       c.dataset.role = "verdict";
-      if (r.scores) c.append(scorePills(r.scores, v.best, v.improved));
+      if (r.scores) c.append(scorePills(r.scores, v.best, v.improved, v.keys));
       return [c];
     }
     const first = failed[0]!;
@@ -387,9 +388,9 @@ export class ResultsPanel {
   }
 }
 
-/** The score pills: code size, ticks, drones and energy; new bests marked in colour and in words. */
-export function scorePills(s: Scores, best: Scores | null, improved: readonly (keyof Scores)[]): HTMLElement {
-  const pills: Node[] = SCORE_KEYS.map((k) => {
+/** The score pills: code size, ticks, drones and energy (or the level's `keys`); new bests marked in colour and in words. */
+export function scorePills(s: Scores, best: Scores | null, improved: readonly (keyof Scores)[], keys: readonly (keyof Scores)[] = SCORE_KEYS): HTMLElement {
+  const pills: Node[] = keys.map((k) => {
     const isBest = improved.includes(k);
     const tip = `${SCORE_LABELS[k]}: ${s[k]}${isBest ? " (new best)" : best ? ` (best ${best[k]})` : ""}`;
     return h("span", { class: `score-pill${isBest ? " best" : ""}`, title: tip }, h("b", null, String(s[k])), UNITS[k]);

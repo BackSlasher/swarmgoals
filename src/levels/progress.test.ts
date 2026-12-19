@@ -40,6 +40,14 @@ describe("ProgressStore", () => {
     expect(new ProgressStore(s["store"]).get("a").best?.ticks).toBe(20);
   });
 
+  it("counts improvements only among the scores the level shows, but keeps every best", () => {
+    const s = new ProgressStore(memStore());
+    const keys = ["codeSize", "ticks", "energy"] as const;
+    expect(s.record("a", pass(80, 20, 200), keys).improved).toEqual(["codeSize", "ticks", "energy"]);
+    expect(s.record("a", pass(90, 20, 150), keys).improved).toEqual(["energy"]);
+    expect(s.get("a").best).toEqual({ codeSize: 80, ticks: 20, drones: 8, energy: 150 });
+  });
+
   it("stores code per level, through the shared CodeStore keys", () => {
     const s = new ProgressStore(memStore());
     expect(s.loadCode("a")).toBeNull();

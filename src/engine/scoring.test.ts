@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestOf, codeSize, energyOf, jsTokens } from "./scoring";
+import { bestOf, codeSize, energyOf, jsTokens, shownScoreKeys } from "./scoring";
 
 describe("JS token count (code size)", () => {
   it("counts names, keywords, numbers, strings and operators; skips comments and whitespace", () => {
@@ -62,5 +62,11 @@ describe("scores", () => {
     const b = { codeSize: 70, ticks: 80, drones: 8, energy: 310 };
     expect(bestOf(null, a)).toEqual(a);
     expect(bestOf(a, b)).toEqual({ codeSize: 50, ticks: 80, drones: 8, energy: 300 });
+  });
+
+  it("the Drones score is shown only where a level says it can vary", () => {
+    expect(shownScoreKeys(undefined)).toEqual(["codeSize", "ticks", "energy"]);
+    expect(shownScoreKeys(false)).toEqual(["codeSize", "ticks", "energy"]);
+    expect(shownScoreKeys(true)).toEqual(["codeSize", "ticks", "drones", "energy"]);
   });
 });
