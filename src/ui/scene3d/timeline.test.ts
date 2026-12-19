@@ -131,7 +131,7 @@ describe("launch pad", () => {
     expect(padFor(scattered, undefined)).toEqual([]);
   });
 
-  it("a scattered start with a berth each on one row (Dibs) draws the rest of that row as the pier", () => {
+  it("a scattered start with a berth each on one row (Merge) draws the rest of that row as the pier", () => {
     const scattered = { mode: "random_in_zone" as const, zones: [{ x: 0, y: 2, w: 8, h: 7 }] };
     const berths = { predicate: { type: "picture" as const, cells: [{ x: 1, y: 0, drone: 0 }, { x: 3, y: 0, drone: 1 }] }, holdTicks: 5 };
     expect(padFor(scattered, berths, 5)).toEqual([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }]);

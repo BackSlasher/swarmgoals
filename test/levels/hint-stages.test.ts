@@ -137,18 +137,17 @@ describe("hint stages", () => {
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 
-  it("1-8 Dibs: the starter crashes; the last nudge's code, pasted over the starter's move, solves it", () => {
+  it("1-8 Merge: the starter crashes; giving way looking west in both lanes still crashes; the last nudge's line, in place of the TODO, solves it", () => {
     const l = levelById("dibs")!;
     expect(run("dibs", (s) => s).tests[0]!.outcome?.kind).toBe("crash");
     const last = l.nudges!.at(-1)!;
     const code = last.slice(last.lastIndexOf("`", last.length - 2) + 1, -1);
-    expect(code).toMatch(/^if \(t % 2 === 1\)/);
-    const MOVE = `  const c = next(x, y);
-  if (!taken(c.x, c.y)) {
-    move(c.x - x, c.y - y);
-  }
-`;
-    const r = run("dibs", (s) => patch(s, MOVE, `  ${code}\n`));
+    expect(code).toBe("if (c.x === x && ((c.y === 1 && taken(c.x - 1, 1)) || (c.y === 2 && taken(c.x + 1, 2)))) return;");
+    const TODO = "  // TODO: coming down into a lane (c.x === x)? Wait if a lane drone could take c first\n";
+    // the second nudge's warning: look the wrong way and the traffic hits you from the other side
+    const west = run("dibs", (s) => patch(s, TODO, `  ${code.replace("taken(c.x + 1, 2)", "taken(c.x - 1, 2)")}\n`));
+    expect(firstFailure(west)).toBe("crash");
+    const r = run("dibs", (s) => patch(s, TODO, `  ${code}\n`));
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 

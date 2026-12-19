@@ -1,4 +1,4 @@
-// decoy: no radio: waits while any lower-id drone (not yet landed) is within 2 cells; safe, and nearly everyone waits for nearly everyone
+// decoy: priority by id instead of by lane: waits while any lower-id drone (not yet landed) is within 2 cells; safe, and nearly everyone waits for nearly everyone
 const me = plan()[id()];
 
 function next(x, y) {

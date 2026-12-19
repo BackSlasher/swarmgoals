@@ -1,4 +1,4 @@
-// decoy: claims a cell and backs off whenever anyone else wants it too; with no tie-break both drones back off every round and nobody gets it
+// decoy: the radio done wrong: claims a cell and backs off whenever anyone else wants it too; with no tie-break both drones back off every round and nobody gets it
 const me = plan()[id()];
 
 function next(x, y) {

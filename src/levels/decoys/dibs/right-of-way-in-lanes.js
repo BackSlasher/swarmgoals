@@ -1,4 +1,4 @@
-// decoy: Right of way's rule on the lane route: a drone in a lane waits whenever someone is above the next cell, even a drone that is going along its own lane, and the lanes jam
+// decoy: Right of way's rule on the lane route: the lane waits for the drone above (down goes first), but a drone above a row 1 cell is often flying along row 2, and the lanes jam
 const me = plan()[id()];
 
 function next(x, y) {

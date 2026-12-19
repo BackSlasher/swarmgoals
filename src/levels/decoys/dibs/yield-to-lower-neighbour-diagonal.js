@@ -1,4 +1,4 @@
-// decoy: no radio: never moves into a cell that a lower-id drone (not yet landed) touches, diagonals included; even more waiting, and the swarm jams
+// decoy: priority by id instead of by lane: never moves into a cell that a lower-id drone (not yet landed) touches, diagonals included; even more waiting, and the swarm jams
 const me = plan()[id()];
 
 function next(x, y) {

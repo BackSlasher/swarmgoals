@@ -1,4 +1,4 @@
-// decoy: claims a cell and moves on the same tick; the claim reaches the neighbours a tick too late to stop them
+// decoy: the radio done wrong: claims a cell and moves on the same tick; the claim reaches the neighbours a tick too late to stop them
 const me = plan()[id()];
 
 function next(x, y) {

@@ -91,7 +91,7 @@ export function padFromSpawn(spawn: SpawnConfig | undefined): Pos[] {
  * The pad to draw for a level: its launch pad, or, when the drones start
  * scattered (no pad) and land on one row, that row: the pier. An inZone goal
  * one cell high (Right of way) is the pier itself. A picture goal all on one
- * row (Dibs: each drone's own berth) makes the whole row of the field, `width`
+ * row (Merge: each drone's own berth) makes the whole row of the field, `width`
  * cells, the pier, less the berths, which are drawn as goal tiles.
  */
 export function padFor(spawn: SpawnConfig | undefined, goal: GoalConfig | undefined, width = 0): Pos[] {

@@ -1,4 +1,4 @@
-// decoy: the starter: takes the next cell of its route whenever it is free, so two drones that both see the same empty cell take it together
+// decoy: lanes with no give-way, as the starter ships: takes the next cell of its route whenever it is free, so a lane drone and one coming down into the lane take the same cell
 const me = plan()[id()];
 
 function next(x, y) {

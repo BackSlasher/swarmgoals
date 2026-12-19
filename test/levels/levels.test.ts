@@ -42,7 +42,7 @@ describe("level registry", () => {
   });
 
   it("Act 1 launch pads are row 0, the near edge (y grows forward), in every test; Encore's staging area is rows 0 to 2", () => {
-    // Right of way and Dibs are the exceptions: the wind left the drones over the water, and row 0 is where they land.
+    // Right of way and Merge (id dibs) are the exceptions: the wind left the drones over the water, and row 0 is where they land.
     for (const l of LEVELS.filter((x) => x.act === 1 && x.id !== "right-of-way" && x.id !== "dibs")) {
       for (const t of l.tests) {
         const s = applyTestCase(l.config, t).level.spawn;
@@ -205,7 +205,7 @@ describe("Campaign levels on the JS runtime", () => {
       "wake-up-call": { codeSize: 296, ticks: 152, drones: 10, energy: 1430 },
       "the-show-must-go-on": { codeSize: 241, ticks: 63, drones: 11, energy: 493 },
       "right-of-way": { codeSize: 120, ticks: 23, drones: 8, energy: 61 },
-      dibs: { codeSize: 287, ticks: 46, drones: 8, energy: 94 },
+      dibs: { codeSize: 251, ticks: 24, drones: 8, energy: 94 },
       "centre-stage": { codeSize: 228, ticks: 23, drones: 13, energy: 179 },
       encore: { codeSize: 367, ticks: 251, drones: 12, energy: 1548 },
       "night-shift": { codeSize: 144, ticks: 10, drones: 4, energy: 30 },
@@ -341,7 +341,7 @@ describe("Campaign levels on the JS runtime", () => {
       }
     });
 
-    it("Dibs's reservation (claim on odd ticks, move on even ones) passes too, more slowly", () => {
+    it("the old Dibs reservation (claim on odd ticks, move on even ones) passes too, more slowly", () => {
       const r = verify(l, TWO_PHASE);
       expect(r.passed).toBe(true);
       expect(r.tests.map((t) => t.ticks)).toEqual(TWO_PHASE_TICKS);
@@ -363,7 +363,7 @@ describe("Campaign levels on the JS runtime", () => {
     });
   });
 
-  describe("Dibs", () => {
+  describe("Merge (id dibs)", () => {
     const l = levelById("dibs")!;
     const decoy = (name: string) => read(`decoys/dibs/${name}.js`);
     const spawnOf = (t: TestCase) => placeSpawns(normalizeLevel(applyTestCase(l.config, t).level), Xoshiro128ss.fromSeed(applyTestCase(l.config, t).seed));
@@ -392,10 +392,25 @@ describe("Campaign levels on the JS runtime", () => {
       expect(l.config.goal).toEqual(l.tests[0]!.goal);
     });
 
-    it("the reference (two-phase reservation) beats curfew by at least 25% on every test", () => {
+    it("the reference (one-way lanes, give way at the merge, no radio) beats curfew by at least 25% on every test", () => {
       const r = verify(l, solutionFor(l));
-      expect(r.tests.map((t) => t.ticks)).toEqual(DIBS_TICKS);
+      expect(r.tests.map((t) => t.ticks)).toEqual(MERGE_TICKS);
       for (const t of r.tests) expect(t.ticks * 1.25, t.name).toBeLessThanOrEqual(l.config.maxTicks);
+      expect(solutionFor(l)).not.toMatch(/broadcast/);
+    });
+
+    it("the starter (lanes, no give-way) crashes on Test 1 at tick 3, where a lane drone and one coming down into row 2 take the same cell", () => {
+      for (const src of [l.starterCode, decoy("crash-no-give-way")]) {
+        const t1 = verify(l, src).tests[0]!;
+        expect(t1.outcome?.kind).toBe("crash");
+        expect(t1.reason).toBe("crash at tick 3: drones 2, 5 all moved into (4,2)");
+      }
+    });
+
+    it("giving way while looking west in both lanes crashes in row 2 on most tests", () => {
+      const r = verify(l, decoy("crash-give-way-looking-west"));
+      expect(r.tests.filter((t) => t.outcome?.kind === "crash").length).toBeGreaterThanOrEqual(4);
+      expect(r.tests[0]!.outcome?.kind).toBe("crash");
     });
 
     it("Right of way's rule crashes on every test; on the lane route it jams instead; its code as is lands on the wrong berths", () => {
@@ -407,13 +422,11 @@ describe("Campaign levels on the JS runtime", () => {
       expect(pasted.passed).toBe(false);
     });
 
-    it("moving without a claim, or claiming and moving on the same tick, crashes on Test 1", () => {
-      for (const src of [l.starterCode, decoy("crash-just-go"), decoy("crash-claim-and-go")]) {
-        expect(verify(l, src).tests[0]!.outcome?.kind).toBe("crash");
-      }
+    it("the radio done wrong: claiming and moving on the same tick crashes on Test 1", () => {
+      expect(verify(l, decoy("crash-claim-and-go")).tests[0]!.outcome?.kind).toBe("crash");
     });
 
-    it("no radio, yielding to any lower id near the cell: the swarm locks up on every test, even with no curfew", () => {
+    it("priority by id instead of by lane, yielding to any lower id near the cell: the swarm locks up, even with no curfew", () => {
       for (const name of ["yield-to-lower-neighbour", "yield-to-lower-neighbour-diagonal", "yield-to-lower-within-two"]) {
         const r = verify(relaxed, decoy(name));
         expect(r.tests.every((t) => t.outcome?.kind !== "crash"), name).toBe(true); // safe...
@@ -432,9 +445,9 @@ describe("Campaign levels on the JS runtime", () => {
       expect(verify(l, turns).tests.every((t) => t.outcome?.kind === "timeout")).toBe(true);
     });
 
-    it("known ways past the lesson (measured, for the designer): lane traffic first, or predicting a neighbour from plan()[n.id]", () => {
-      // Neither uses the radio. Both pass, faster than the reference: see docs/levels-plan.md, 1-8 Dibs.
-      for (const [src, ticks] of [[LANES_FIRST, LANES_FIRST_TICKS], [PREDICT, PREDICT_TICKS]] as const) {
+    it("accepted alternatives (measured, for the designer): the old Dibs reservation, giving way to anyone beside the cell, predicting a neighbour from plan()[n.id]", () => {
+      // The reservation passes, about twice as slow as the lanes; see docs/levels-plan.md, 1-8 Merge.
+      for (const [src, ticks] of [[RESERVATION, RESERVATION_TICKS], [LANES_FIRST, LANES_FIRST_TICKS], [PREDICT, PREDICT_TICKS]] as const) {
         const r = verify(l, src);
         expect(r.passed).toBe(true);
         expect(r.tests.map((t) => t.ticks)).toEqual(ticks);
@@ -712,7 +725,7 @@ function step() {
 
 // Measured goal ticks per test (update deliberately when a level changes).
 const ROW_TICKS = [16, 20, 23, 21, 20, 21];
-const DIBS_TICKS = [46, 42, 38, 36, 40, 42];
+const MERGE_TICKS = [24, 22, 20, 20, 22, 23];
 
 // Right of way, the other way: Dibs's two-phase reservation from before the split (2026-12-18).
 const TWO_PHASE = `let t = 0;
@@ -739,9 +752,42 @@ function step() {
 `;
 const TWO_PHASE_TICKS = [28, 36, 42, 38, 36, 38];
 
-// Dibs without the radio (1): lane traffic first. A drone going down waits while
-// anyone not yet home is beside the cell below; a drone in a lane never waits for
-// one above. Each cell has at most one entrant from the side, so this is safe.
+// Merge, the old 1-8 Dibs reference (2026-12-18 to 2026-12-19): two-phase
+// reservation on a shared clock. Odd ticks: claim the next cell and broadcast it;
+// even ticks: move unless a lower id claimed the same cell.
+const RESERVATION = `const me = plan()[id()];
+let t = 0;
+let want = null;
+function next(x, y) {
+  if (x === me.x) return { x: x, y: y - 1 };
+  const east = me.x > x;
+  const lane = east ? 1 : 2;
+  if (y > lane) return { x: x, y: y - 1 };
+  return { x: east ? x + 1 : x - 1, y: y };
+}
+function step() {
+  t += 1;
+  const { x, y } = pos();
+  if (x === me.x && y === me.y) return;
+  const nbs = neighbors();
+  const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
+  if (t % 2 === 1) {
+    const c = next(x, y);
+    want = taken(c.x, c.y) ? null : c;
+    broadcast("want", want);
+  } else if (want !== null) {
+    for (const n of nbs) {
+      const w = n.data.want ?? null;
+      if (w !== null && w.x === want.x && w.y === want.y && n.id < id()) return;
+    }
+    move(want.x - x, want.y - y);
+  }
+}
+`;
+const RESERVATION_TICKS = [46, 42, 38, 36, 40, 42];
+
+// Merge, the cautious way: a drone going down waits while anyone not yet home
+// is on either side of the cell below (not only the side its lane comes from).
 const LANES_FIRST = `const me = plan()[id()];
 function next(x, y) {
   if (x === me.x) return { x: x, y: y - 1 };
@@ -763,7 +809,7 @@ function step() {
 `;
 const LANES_FIRST_TICKS = [28, 22, 25, 25, 24, 23];
 
-// Dibs without the radio (2): plan() lists every berth, so a neighbour's next
+// Merge by prediction: plan() lists every berth, so a neighbour's next
 // cell can be worked out from plan()[n.id]; give way to a lower id that will want mine.
 const PREDICT = `function next(b, x, y) {
   if (x === b.x) return { x: x, y: y - 1 };

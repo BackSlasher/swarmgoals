@@ -96,6 +96,8 @@ export const MIGRATIONS_KEY = "swarmgoals.migrations.v1";
  * "right-of-way", where it still fits, and the new Dibs starts fresh: no
  * "solved" tick for a level they haven't played, and no revealed nudges that
  * would spoil it. Each step runs once per browser.
+ * Dibs became Merge (2026-12-19) with no rename: same id, map and tests, and
+ * a reservation saved there still passes, so nothing moves.
  */
 const RENAMES: readonly { step: string; from: string; to: string }[] = [{ step: "dibs-split-2026-12-18", from: "dibs", to: "right-of-way" }];
 

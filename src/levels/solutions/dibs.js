@@ -1,18 +1,15 @@
-// Dibs: reference solution.
+// Merge: reference solution.
 // Each drone has its own berth, plan()[id()], and flies a fixed route to it:
 // down its column to its lane (row 1 going east, row 2 going west), along
-// the lane to the berth's column, then down. A neighbour's berth is its own
-// business, so I can't tell from where it is which cell it wants next; it
-// has to say. Two-phase reservation on a shared clock: on odd ticks each
-// drone claims the next cell of its route, if it is free, and broadcasts the
-// claim. On even ticks it moves there, unless a neighbour with a lower id
-// claimed the same cell; then it waits and claims again. Nobody moves on odd
-// ticks, so a cell seen free when claiming is still free when moving, and
-// the lower id always wins, so each cell gets one drone.
+// the lane to the berth's column, then down. No radio: the lanes are one-way,
+// so where a drone is says which cell it can take next. A cell can be entered
+// from above, or, in a lane, from the cell before it (west of it in row 1,
+// east of it in row 2). The lane goes first: a drone coming down into a lane
+// waits while a drone is on the cell before its own. Each cell then has one
+// drone that may enter it on any tick, and the lane never waits, so nothing
+// jams.
 
 const me = plan()[id()]; // my berth
-let t = 0;
-let want = null; // the cell I claimed this round: {x, y}, or null
 
 function next(x, y) {
   if (x === me.x) return { x: x, y: y - 1 };
@@ -23,20 +20,13 @@ function next(x, y) {
 }
 
 function step() {
-  t += 1;
   const { x, y } = pos();
   if (x === me.x && y === me.y) return; // home
   const nbs = neighbors();
   const taken = (cx, cy) => nbs.some((n) => x + n.dx === cx && y + n.dy === cy);
-  if (t % 2 === 1) {
-    const c = next(x, y);
-    want = taken(c.x, c.y) ? null : c;
-    broadcast("want", want);
-  } else if (want !== null) {
-    for (const n of nbs) {
-      const w = n.data.want ?? null;
-      if (w !== null && w.x === want.x && w.y === want.y && n.id < id()) return;
-    }
-    move(want.x - x, want.y - y);
-  }
+  const c = next(x, y);
+  if (taken(c.x, c.y)) return;
+  if (c.x === x && c.y === 1 && taken(c.x - 1, 1)) return; // row 1 runs east: give way to the drone west of c
+  if (c.x === x && c.y === 2 && taken(c.x + 1, 2)) return; // row 2 runs west: give way to the drone east of c
+  move(c.x - x, c.y - y);
 }

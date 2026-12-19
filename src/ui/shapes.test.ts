@@ -192,11 +192,10 @@ describe("shapes: the reference solutions", () => {
     expect(obj("centre-stage", "n.data.v")).toEqual(["v"]);
   });
 
-  it("dibs: neighbours in a closure, the claimed cell", () => {
+  it("merge (id dibs): neighbours in a closure, the route's next cell", () => {
     expect(obj("dibs", "n.dx")).toEqual(NEIGHBOR);
-    expect(obj("dibs", "n.data.want")).toEqual(["want"]);
-    expect(obj("dibs", "w.x")).toEqual(["x", "y"]);
-    expect(obj("dibs", "want.x")).toEqual(["x", "y"]);
+    expect(obj("dibs", "c.x")).toEqual(["x", "y"]);
+    expect(obj("dibs", "me.x")).toEqual(["x", "y"]);
   });
 
   it("on the beat and wake-up call: frames, slots, the helper's result", () => {

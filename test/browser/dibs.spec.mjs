@@ -1,7 +1,7 @@
-// 1-7 Right of way in the browser: the drones start scattered over the water (random
-// spawn in a zone), the starter crashes on Test 1, and the reference solution
-// lands everyone on the pier before curfew. Screenshots of the start, mid-run
-// and the end, in 3D and 2D: dibs-*.png.
+// 1-8 Merge (id dibs) and 1-7 Right of way in the browser: the drones start
+// scattered over the water (random spawn in a zone), Merge's starter crashes on
+// Test 1, and the references land everyone on the pier before curfew.
+// Screenshots of the start, mid-run and the end, in 3D and 2D: dibs-*.png.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures.mjs";
 
@@ -22,7 +22,7 @@ const setSpeed = (page, v) =>
     s.dispatchEvent(new Event("input"));
   }, v);
 
-test("Dibs: the starter crashes on Test 1", async ({ page, openApp, shot }) => {
+test("Merge: the starter crashes on Test 1", async ({ page, openApp, shot }) => {
   test.setTimeout(60_000);
   await openDibs(page, openApp, "3d");
   // scattered over the water, nobody on the pier
@@ -37,7 +37,7 @@ test("Dibs: the starter crashes on Test 1", async ({ page, openApp, shot }) => {
 });
 
 for (const mode of ["3d", "2d"]) {
-  test(`Dibs (${mode}): the reference lands everyone on the pier before curfew`, async ({ page, openApp, shot }) => {
+  test(`Merge (${mode}): the reference lands everyone on the pier before curfew`, async ({ page, openApp, shot }) => {
     test.setTimeout(90_000);
     await openDibs(page, openApp, mode);
     await shot(`dibs-${mode}-start`);

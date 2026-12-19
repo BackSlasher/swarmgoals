@@ -2,21 +2,21 @@
   "id": "dibs",
   "act": 1,
   "order": 8,
-  "title": "Dibs",
+  "title": "Merge",
   "client": "Office of the Harbour Master",
-  "briefing": "The Harbour Master was glad to have the drones back before curfew. She was less glad about where they ended up: wherever there was room. Tonight each drone has its own berth on the pier, marked with its mascot, and the berth list is in the plan: plan()[id()] is yours. The wind has scattered them over the west end of the harbour again, differently in every test.\n\nWhat is different: a drone's berth is its own business. A drone hovering above a cell may be about to come down into it, or about to fly on along its lane to a berth somewhere else, and you can't tell which by looking at it. Every drone needs a cell of its own: two on one cell is a crash. Curfew is tick 60.",
+  "briefing": "The Harbour Master was glad to have the drones back before curfew. She was less glad about where they ended up: wherever there was room. Tonight each drone has its own berth on the pier, marked with its mascot, and the berth list is in the plan: plan()[id()] is yours. The wind has scattered them over the west end of the harbour again, differently in every test.\n\nThe harbour has two flight lanes along the pier, and they are one-way: row 1 for drones heading east, row 2 for drones heading west. Each drone comes down its column into its lane, flies along it and drops onto its berth. Where a drone comes down into a lane, it joins whatever is already flying along it. Curfew is tick 60.",
   "goal": "Every drone is on its own berth (its mascot is on the tile) by tick 60, and stays there for 5 ticks. A drone on someone else's berth doesn't count. Any collision ends the run.",
   "nudges": [
-    "The approach: call dibs before you move, on a shared clock. Every drone starts on the same tick, so the starter's `t` is the same everywhere. On odd ticks, nobody moves: each drone picks the next cell of its route, `next(x, y)`, if it is free, and broadcasts it. On even ticks, each drone moves to its cell, unless a neighbour with a lower id wanted the same cell; then it stays put and tries again next round. Nobody moves while the claims are made, so a cell you saw free is still free when you move, and the lower id always wins, so each cell gets one drone. Run the starter first: it moves without asking, and in Test 1 two drones take the same cell. Right of way's rule (down goes first) doesn't help here: the drone above a cell is often flying along its lane instead, and waiting for it jams the lanes. Taking turns by id is safe, but eight turns don't fit before curfew.",
-    "Odd ticks (`t % 2 === 1`): set `want` to `next(x, y)` if that cell is free, or `null` if it isn't, and `broadcast(\"want\", want)`. Even ticks, if `want !== null`: look at each neighbour's claim, `n.data.want ?? null` (a drone that is home says nothing). If a claim is the same cell as yours (`w.x === want.x && w.y === want.y`) and `n.id < id()`, `return` without moving. Otherwise `move(want.x - x, want.y - y)`.",
-    "Replace the starter's last four lines (from `const c = next(x, y);` down to the closing `}` of the `if`) with: `if (t % 2 === 1) { const c = next(x, y); want = taken(c.x, c.y) ? null : c; broadcast(\"want\", want); } else if (want !== null) { for (const n of nbs) { const w = n.data.want ?? null; if (w !== null && w.x === want.x && w.y === want.y && n.id < id()) return; } move(want.x - x, want.y - y); }`"
+    "The approach: a rule of the road for merging, no radio needed. Run the starter first: in Test 1, at tick 3, a drone flying west along row 2 and a drone coming down into row 2 take the same cell. The lanes are one-way, so where a drone is tells you where it can go next: a cell in a lane can only be entered from above, or from the cell before it in the lane. Let the lane go first. Before you come down into a lane, look at the cell before yours in that lane; if a drone is there, it may step into your cell on this very tick, so wait.",
+    "Coming down means `c.x === x`. Row 1 runs east, so its traffic comes from the west: coming down into row 1 (`c.y === 1`), wait if `taken(c.x - 1, 1)`. Row 2 runs west, so its traffic comes from the east: coming down into row 2 (`c.y === 2`), wait if `taken(c.x + 1, 2)`. Look the wrong way and the traffic hits you from the other side. A drone already in a lane never waits for one above it: that is what keeps the lanes moving.",
+    "Replace the starter's TODO line with: `if (c.x === x && ((c.y === 1 && taken(c.x - 1, 1)) || (c.y === 2 && taken(c.x + 1, 2)))) return;`"
   ],
   "hints": [
     "plan()[id()] is this drone's berth, {x, y} with y = 0; ids and plan rows both count from 0. Each berth belongs to one drone: its tile shows that drone's mascot, and any other drone there doesn't count.",
-    "The starter's route, next(x, y), only ever goes down, east along row 1 or west along row 2, so no two drones meet head-on and nobody waits for ever. You don't need to change it.",
+    "The starter's route, next(x, y), goes down your column to your lane, along it to your berth's column, then down. It only ever goes down, east along row 1 or west along row 2, so no two drones meet head-on. You don't need to change it.",
     "neighbors() lists the drones within 3 cells: {id, dx, dy, dist, data}. A neighbour is on cell (x + n.dx, y + n.dy), where {x, y} is your pos().",
-    "broadcast(key, value) is heard by your neighbours on the next tick, in n.data[key]. The value can be an object such as {x: 3, y: 1}, or null. A neighbour that sent nothing has no key: read `n.data.want ?? null`.",
-    "Two cells are the same when both x and y match. `same(a, b)` checks that for you: `same(n.data.want ?? null, want)` is true when a neighbour claims your cell. (`===` on two different objects with the same contents is an error.)",
+    "Every cell has at most two ways in: from above, and, in a lane, from the cell before it. Row 0 and the rows above row 2 are only entered from above. If one of the two always goes first and the other always waits, no two drones ever step into the same cell.",
+    "Why the lane, and not the drone above? In Right of way, down went first. Here a drone above a row 1 cell is often just flying along row 2, and if row 1 waits for it, the lanes jam.",
     "Following a drone into the cell it leaves on the same tick is fine. Two drones moving into one cell, or a drone moving into a cell whose drone stays put, is a crash."
   ],
   "planIndex": "id",
@@ -29,9 +29,9 @@
     {"name": "Test 5", "label": "high over the water", "seed": 150, "plan": [{"x": 15, "y": 0},{"x": 11, "y": 0},{"x": 0, "y": 0},{"x": 3, "y": 0},{"x": 2, "y": 0},{"x": 1, "y": 0},{"x": 8, "y": 0},{"x": 7, "y": 0}], "goal": {"predicate": {"type": "picture", "cells": [{"x": 15, "y": 0, "drone": 0},{"x": 11, "y": 0, "drone": 1},{"x": 0, "y": 0, "drone": 2},{"x": 3, "y": 0, "drone": 3},{"x": 2, "y": 0, "drone": 4},{"x": 1, "y": 0, "drone": 5},{"x": 8, "y": 0, "drone": 6},{"x": 7, "y": 0, "drone": 7}]}, "holdTicks": 5}},
     {"name": "Test 6", "label": "two columns apart", "seed": 155, "plan": [{"x": 15, "y": 0},{"x": 8, "y": 0},{"x": 0, "y": 0},{"x": 11, "y": 0},{"x": 14, "y": 0},{"x": 7, "y": 0},{"x": 5, "y": 0},{"x": 2, "y": 0}], "goal": {"predicate": {"type": "picture", "cells": [{"x": 15, "y": 0, "drone": 0},{"x": 8, "y": 0, "drone": 1},{"x": 0, "y": 0, "drone": 2},{"x": 11, "y": 0, "drone": 3},{"x": 14, "y": 0, "drone": 4},{"x": 7, "y": 0, "drone": 5},{"x": 5, "y": 0, "drone": 6},{"x": 2, "y": 0, "drone": 7}]}, "holdTicks": 5}}
   ],
-  "meta": {"draft": true, "note": "Draft content: briefing, scatters, berths and numbers await designer review. The second half of the Dibs split of 2026-12-18."},
+  "meta": {"draft": true, "note": "Draft content: briefing, scatters, berths and numbers await designer review. The second half of the Dibs split of 2026-12-18; reworked from Dibs (radio reservation) into Merge (one-way lanes, give way at the merge) on 2026-12-19. The id stays dibs for saved progress."},
   "config": {
-    "name": "Dibs",
+    "name": "Merge",
     "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
     "width": 16,
     "height": 10,
