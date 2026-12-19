@@ -27,7 +27,20 @@ test("completion: a neighbour's fields after n.", async ({ page, openApp, shot }
   expect(got).not.toContain("map");
   expect(got).not.toContain("push");
   await page.mouse.move(5, 5); // no hover tooltip over the code
-  await page.waitForTimeout(400); // the info panel
+  // the info panel beside the list shows the selected field's doc, fully visible (not clipped by the list's tooltip)
+  const info = page.locator(".cm-tooltip-autocomplete .cm-completionInfo");
+  await expect(info).toBeVisible();
+  await expect(info).not.toBeEmpty();
+  const [list, panel] = await Promise.all([page.locator(".cm-tooltip-autocomplete").boundingBox(), info.boundingBox()]);
+  expect(panel.width).toBeGreaterThan(60);
+  expect(panel.x >= list.x + list.width - 2 || panel.x + panel.width <= list.x + 2).toBe(true); // beside the list
+  const visible = await info.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(12, r.height / 2));
+    return hit !== null && el.contains(hit);
+  });
+  expect(visible).toBe(true); // painted, not clipped away
+  await page.waitForTimeout(400);
   await shot("complete-neighbor", { locator: page.locator("#side") });
   await shot("complete-neighbor-full");
   // n.data: the keys this code broadcasts

@@ -16,6 +16,7 @@
     "The starter's route, next(x, y), only ever goes down, east along row 1 or west along row 2, so no two drones meet head-on and nobody waits for ever. You don't need to change it.",
     "neighbors() lists the drones within 3 cells: {id, dx, dy, dist, data}. A neighbour is on cell (x + n.dx, y + n.dy), where {x, y} is your pos().",
     "broadcast(key, value) is heard by your neighbours on the next tick, in n.data[key]. The value can be an object such as {x: 3, y: 1}, or null. A neighbour that sent nothing has no key: read `n.data.want ?? null`.",
+    "Two cells are the same when both x and y match. `same(a, b)` checks that for you: `same(n.data.want ?? null, want)` is true when a neighbour claims your cell. (`===` on two different objects with the same contents is an error.)",
     "Following a drone into the cell it leaves on the same tick is fine. Two drones moving into one cell, or a drone moving into a cell whose drone stays put, is a crash."
   ],
   "planIndex": "id",

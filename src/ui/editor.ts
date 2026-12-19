@@ -594,7 +594,10 @@ const pageTheme = EditorView.theme(
     ".cm-tooltip .cm-tooltip-arrow:before": { borderTopColor: v("line"), borderBottomColor: v("line") },
     ".cm-tooltip .cm-tooltip-arrow:after": { borderTopColor: v("surface"), borderBottomColor: v("surface") },
     ".cm-tooltip-hover": { borderColor: "color-mix(in srgb, var(--accent2) 45%, transparent)" },
-    ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: v("font-mono"), fontSize: "12.5px", maxHeight: "15em", padding: "4px" },
+    // the info panel (.cm-completionInfo) is a child of the autocomplete tooltip, positioned beside it: that tooltip must
+    // not clip (the rounded list clips itself)
+    ".cm-tooltip.cm-tooltip-autocomplete": { overflow: "visible" },
+    ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: v("font-mono"), fontSize: "12.5px", maxHeight: "15em", padding: "4px", borderRadius: "12.5px" },
     ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "2px 10px 2px 6px", borderRadius: "8px", lineHeight: "20px" },
     ".cm-tooltip-autocomplete ul li[aria-selected]": { background: "color-mix(in srgb, var(--accent2) 22%, transparent)", color: v("text") },
     ".cm-completionIcon": { color: v("code-function"), opacity: "1", width: "1.1em", paddingRight: "8px" },
