@@ -1,9 +1,9 @@
 // Merge
 // Run it: each drone takes the next cell of its route whenever it is free, and
 // in Test 1 a drone flying along row 2 and one coming down into it take the same cell.
-// The approach: the lanes are one-way, so traffic already in a lane goes first.
-// A drone coming down into a lane waits while a drone is on the cell before its
-// own in that lane. TODO: give way at the merge, then move.
+// The approach: the route keeps to one-way lanes (row 1 east, row 2 west), so the
+// lane goes first: coming down into a lane, wait while a drone is on the cell
+// before yours in it. TODO: give way at the merge, then move.
 
 const me = plan()[id()]; // my berth: {x, y}, with y = 0
 
