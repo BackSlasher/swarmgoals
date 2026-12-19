@@ -16,8 +16,9 @@ export const OBJ_PROTO: object = Object.freeze(Object.create(null) as object);
 /** A new empty script object. (`Object.create` with a non-null prototype keeps V8's fast maps.) */
 export const newObject = (): Record<string, unknown> => Object.create(OBJ_PROTO) as Record<string, unknown>;
 
-/** Kinds of runtime error, named after the JS error a JS engine would throw. */
-export type ErrKind = "TypeError" | "ReferenceError" | "RangeError" | "SyntaxError" | "Unsupported" | "Host";
+/** Kinds of runtime error, named after the JS error a JS engine would throw.
+ *  "AssertionError" is the player's own `assert()` failing (as Node's assert names it). */
+export type ErrKind = "TypeError" | "ReferenceError" | "RangeError" | "SyntaxError" | "Unsupported" | "Host" | "AssertionError";
 
 export class RuntimeErr extends Error {
   constructor(

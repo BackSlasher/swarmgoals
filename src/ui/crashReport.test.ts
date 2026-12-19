@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RunOutcome } from "../engine/types";
-import { crashDrones, crashSentence, crashSummary } from "./crashReport";
+import type { DroneSnapshot, RunOutcome } from "../engine/types";
+import { crashDoing, crashDrones, crashSentence, crashSummary } from "./crashReport";
 
 describe("crash summary", () => {
   it("words each crash reason", () => {
@@ -20,6 +20,13 @@ describe("crash summary", () => {
     const err = o("error", [3], [{ x: 4, y: 0 }]);
     Object.assign((err as { crashes: object[] }).crashes[0]!, { message: "drone:12: cannot read `x` of undefined (`me` is undefined)", line: 12 });
     expect(crashSummary(err)).toBe("Crash at tick 42: drone 3's code failed at line 12: cannot read `x` of undefined (`me` is undefined)");
+    const d = {} as DroneSnapshot;
+    expect(crashDoing(d, err.kind === "crash" ? err.crashes[0]! : (null as never))).toBe("stopped: its step() raised an error");
+    // the player's own assert(): marked as such
+    const asserted = o("error", [3], [{ x: 4, y: 0 }]);
+    Object.assign((asserted as { crashes: object[] }).crashes[0]!, { message: "drone:6: assert failed: lost my berth", line: 6 });
+    expect(crashSummary(asserted)).toBe("Crash at tick 42: drone 3's code failed at line 6: assert failed: lost my berth");
+    expect(crashDoing(d, asserted.kind === "crash" ? asserted.crashes[0]! : (null as never))).toBe("stopped: its own assert() failed");
     const oom = o("memory", [5], [{ x: 1, y: 0 }]);
     Object.assign((oom as { crashes: object[] }).crashes[0]!, { message: "not enough memory", line: 4 });
     expect(crashSummary(oom)).toBe("Crash at tick 42: drone 5 ran out of memory at line 4");

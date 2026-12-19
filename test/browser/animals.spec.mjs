@@ -2,6 +2,7 @@
 // - Crossing paths in 3D and 2D shows an animal on every drone and on every assigned tile;
 // - a drone on someone else's pixel doesn't count (goal progress and status say so);
 // - a runtime error ends the run with the crash toast, and Inspect points at the drone and line;
+// - a failed assert() does the same, quoting its message;
 // - frame times at 500 drones with the animals forced on.
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures.mjs";
@@ -147,6 +148,30 @@ function step() {
     await expect(page.locator("#inspector")).toContainText("line 5");
     await page.waitForTimeout(300);
     await shot("error-crash-inspect");
+  });
+
+  test("a failed assert() ends the run, and the toast and Results quote its message", async ({ page, openApp, shot }) => {
+    await open(page, openApp, "first-light", "3d");
+    await setCode(page, `// drone 3 checks itself: on tick 4 its assert fails
+let t = 0;
+
+function step() {
+  t++;
+  assert(id() !== 3 || t < 4, "lost my berth");
+  move(0, 1);
+}
+`);
+    await page.locator("#run").click();
+    const toast = page.locator('[data-toast="crash"]');
+    await expect(toast).toBeVisible();
+    await expect(toast.locator(".toast-title")).toHaveText("Crash at tick 4: drone 3's code failed at line 6: assert failed: lost my berth");
+    const o = await page.evaluate(() => window.swarm.state.snap.outcome);
+    expect(o.crashes).toEqual([expect.objectContaining({ reason: "error", drones: [3], line: 6 })]);
+    await page.getByRole("tab", { name: /Results/ }).click();
+    await expect(page.locator("#results")).toContainText("Drone 3's code failed at line 6: assert failed: lost my berth.");
+    await expect(page.locator("#results")).toContainText("stopped: its own assert() failed");
+    await page.waitForTimeout(1600); // past the burst
+    await shot("assert-failure");
   });
 
   for (const animals of ["on", "off"]) {

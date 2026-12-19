@@ -44,6 +44,9 @@ describe("API docs", () => {
     expect(names).toContain("Math.floor");
     expect(apiDoc("random", early)).toBeUndefined();
     expect(apiDoc("Math.floor", early)).toBeDefined();
+    expect(names).toContain("assert");
+    expect(apiNameAt("assert(ok, \"why\");", 2, early)?.doc.signature).toBe("assert(cond, msg?)");
+    expect(apiDocText(apiDoc("assert", early)!)).toMatch(/assert failed: msg[\s\S]*lost my berth[\s\S]*Costs 1 instruction/);
     expect(apiNameAt("const r = random();", 11, early)).toBeNull();
     expect(apiNameAt("const r = random();", 11)?.name).toBe("random");
     expect(languageRejected(early).join("\n")).not.toMatch(/`random`/);

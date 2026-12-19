@@ -153,7 +153,7 @@ const BUILTIN_RENAMES: Record<string, string> = {
   broadcast: "`msg` or `sent`", light: "`color` or `rgb`", status: "`label` or `state`", log: "`entry` or `note`",
   plan: "`p` or `layout`", random: "`r` or `roll`", Math: "`m` or `maths`", Object: "`obj` or `o`", Array: "`arr` or `list`",
   Number: "`n` or `num`", String: "`s` or `str`", JSON: "`json` or `text`", parseInt: "`toInt` or `n`", parseFloat: "`toFloat` or `x`",
-  same: "`equal` or `isSame`",
+  same: "`equal` or `isSame`", assert: "`check` or `ensure`",
 };
 
 function fail(node: N, message: string, whole = false): never {

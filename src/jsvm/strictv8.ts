@@ -21,7 +21,7 @@
 //     where the result is used and by `__cb` around array-method callbacks),
 //     undefined in arithmetic or a comparison (`__bin`, `__un`, `__nu`), and
 //     `===`/`!==` on different objects with the same contents (`__eq`, with a
-//     `same()` like ours).
+//     `same()` like ours). `assert()` is defined like ours (an "AssertionError").
 //
 // Destructuring is checked at the top level of a pattern in declarations,
 // assignments, `for ... of` and parameters (a parameter pattern is bound in the
@@ -164,6 +164,13 @@ function same(a, b) {
     return kx.length === Object.keys(y).length && kx.every((k) => Object.prototype.hasOwnProperty.call(y, k) && walk(x[k], y[k]));
   };
   return walk(a, b);
+}
+// assert(cond, msg) (docs/jsvm.md, "Assertions"): the player's own check; an AssertionError when cond is falsy
+function assert(cond, msg) {
+  if (cond) return undefined;
+  const e = new Error(msg === undefined ? "assert failed" : "assert failed: " + (typeof msg === "string" ? msg : JSON.stringify(msg)));
+  e.name = "AssertionError";
+  throw e;
 }
 const __eq = (op, a, b) => {
   if (a !== b && a !== null && b !== null && typeof a === "object" && typeof b === "object" && same(a, b)) throw new TypeError("strict: " + op + " on different objects with the same contents");

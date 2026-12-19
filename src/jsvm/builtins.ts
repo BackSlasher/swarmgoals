@@ -398,6 +398,16 @@ export const NATIVES: readonly NativeDef[] = [
       return sameContents(c, c.s[b], c.s[b + 1]);
     },
   },
+  {
+    // assert(cond, msg?): the player's own check. Truthiness as `if`; the message is formatted as log() does.
+    // Costs the call's 1 instruction; a failure ends the run, so formatting it is not charged.
+    name: "assert",
+    impl: (c, b, n) => {
+      if (n > 0 && c.s[b]) return undefined;
+      const msg = n > 1 ? c.s[b + 1] : undefined;
+      c.fail(msg === undefined ? "assert failed" : `assert failed: ${show(msg)}`, "AssertionError");
+    },
+  },
   { name: "Array.isArray", impl: (c, b, n) => Array.isArray(arg(c, b, n, 0)) },
   { name: "Number", impl: (c, b, n) => (n === 0 ? 0 : numArg(c, b, n, 0)) },
   { name: "Number.isInteger", impl: (c, b, n) => Number.isInteger(arg(c, b, n, 0)) },

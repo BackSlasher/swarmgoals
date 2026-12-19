@@ -1,6 +1,6 @@
 // Per-level API gating: which game built-ins a level's robots have
 // (LevelConfig.api). Language built-ins (Math, Object, Array, Number, String,
-// JSON, parseInt, parseFloat, same) are never gated. A script that names a game
+// JSON, parseInt, parseFloat, same, assert) are never gated. A script that names a game
 // built-in its level lacks doesn't load: the compiler (src/jsvm/compile.ts)
 // rejects it with apiMissingMessage(). The editor's completion, hover and the
 // Brief's reference hide what the level lacks.

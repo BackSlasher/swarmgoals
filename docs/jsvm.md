@@ -51,7 +51,7 @@ Library:
 - **Object:** `keys`, `values`, `entries`.
 - **Array:** `Array.isArray`.
 - **Number:** `Number(x)`, `isInteger`, `isFinite`, `isNaN`, `MAX_SAFE_INTEGER`, `MIN_SAFE_INTEGER`, `EPSILON`, `POSITIVE_INFINITY`, `NEGATIVE_INFINITY`.
-- **Global functions:** `String(x)`, `parseInt`, `parseFloat`, and `same(a, b)` (ours: compares contents; section 2, "Comparing contents").
+- **Global functions:** `String(x)`, `parseInt`, `parseFloat`, `same(a, b)` (ours: compares contents; section 2, "Comparing contents") and `assert(cond, msg)` (ours; section 2, "Assertions").
 - **JSON:** `JSON.stringify(v, null, indent)` and `JSON.parse(text)`.
 - **Strings:** `length`, `s[i]`, `at`, `charAt`, `charCodeAt`, `codePointAt`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `slice`, `substring`, `split`, `toUpperCase`, `toLowerCase`, `trim`, `trimStart`, `trimEnd`, `padStart`, `padEnd`, `repeat`, `concat`, `toString`.
 - **Numbers:** `toString(radix)` and `toFixed(digits)`. **Booleans:** `toString`.
@@ -163,11 +163,15 @@ Arithmetic and `Math` take numbers. JS would convert an array, a string, `null` 
 
 This only rejects: a program that runs means the same in a browser (with a `same` function defined as above).
 
+### Assertions
+
+`assert(cond)` and `assert(cond, msg)` (a builtin of ours, always there, never gated by `LevelConfig.api`; its name is reserved like every builtin's) do nothing when `cond` is truthy, as `if` sees it, and return `undefined`. When it is falsy, the run stops at that line with a runtime error of class `AssertionError`: `assert failed: <msg>`, or `assert failed` without a message (or with `undefined`). `msg` may be any value and is formatted as `log()` formats it. The error is the player's own: it ends the run like any other runtime error (`onError` unchanged), and the crash reads "drone 3's code failed at line 12: assert failed: lost my berth" (the Results card says the drone "stopped: its own assert() failed"). It costs 1 instruction (the call); formatting the message on a failure is not charged, since the run ends there. The fuzzer's V8 side defines the same `assert` (an `Error` named `AssertionError`).
+
 Template literals, `String(x)`, `Number(x)`, `parseInt` and the other explicit conversions are unchanged: converting is fine when the code says so. As with the missing-value rules, the checks are on the slow paths only: two numbers take the same fast path as before, and the instruction counts are unchanged (section 3).
 
 **Display.** The inspector, the "Top-level variables" view, the call stack's locals and `log()` show `NaN`, `Infinity` and `-Infinity` as themselves: values reach the page by structured clone (`postMessage`), which keeps them. The debug report is JSON, so it writes them as the strings `"NaN"`, `"Infinity"` and `"-Infinity"` rather than `null`.
 
-**Errors** carry a JS class (`TypeError`, `ReferenceError`, `RangeError`, `SyntaxError` for compile errors), or our own `Unsupported` (section 1), `Memory`, or `Budget`. Messages name the expression and suggest fixes, for example ``cannot read `x` of undefined (`me` is undefined)``. `JsDroneVM.lastErrorKind` exposes the class, for the fuzzer.
+**Errors** carry a JS class (`TypeError`, `ReferenceError`, `RangeError`, `SyntaxError` for compile errors), or our own `Unsupported` (section 1), `AssertionError` (a failed `assert()`), `Memory`, or `Budget`. Messages name the expression and suggest fixes, for example ``cannot read `x` of undefined (`me` is undefined)``. `JsDroneVM.lastErrorKind` exposes the class, for the fuzzer.
 
 ## 3. Cost model (frozen)
 
@@ -309,7 +313,7 @@ All are deliberate and tested:
 - destructuring with defaults and rest, spread, optional chaining, `switch`, `do…while`, `for…of`, and functions with defaults;
 - block scoping. Callback parameters whose body nests other expressions get unique names, because shadowing is refused (section 1).
 
-It covers the number rules: operators and `Math` given every type, `Math` with too few arguments, `xs.map(Math.floor)` and `xs.map(Math.max)`, comparators that return a boolean or a string, and the compile-time checks (an array passed to `Math`, directly or through a `const`, and `===` against a literal). It also generates `same(a, b)` on mixed values and `xs.slice() === xs` (the identity check's error). Mixing types is now mostly an error, so the generator keeps "any" operands rare elsewhere and keeps number-typed fields (`a`, `x`, `y`) apart from the others, so that programs still get far.
+It covers the number rules: operators and `Math` given every type, `Math` with too few arguments, `xs.map(Math.floor)` and `xs.map(Math.max)`, comparators that return a boolean or a string, and the compile-time checks (an array passed to `Math`, directly or through a `const`, and `===` against a literal). It also generates `same(a, b)` on mixed values and `xs.slice() === xs` (the identity check's error), and a rare `assert(cond, msg?)` statement with a mixed condition. Mixing types is now mostly an error, so the generator keeps "any" operands rare elsewhere and keeps number-typed fields (`a`, `x`, `y`) apart from the others, so that programs still get far.
 
 It also covers the missing-value rules: strict reads of missing properties and out-of-range indexes, soft reads under `??`, `?.` and `typeof`, `in`, calls with too few arguments, functions that return nothing (used, dropped, and as `map` callbacks), short array patterns and object patterns with and without defaults, and reads of `pos()`, `neighbors()` and `plan()` (stubs that match `fuzzHost()` and `FUZZ_PLAN` in `testutil.ts`).
 
@@ -324,6 +328,8 @@ Each program runs in our VM and in V8 (`node:vm`, a fresh context, strict mode).
 - `npm run fuzz:jsvm`: 20,000 seeds; set `FUZZ_N` and `FUZZ_SEED` to change that. It prints every divergence with its program.
 
 With the identity check and `same()` (section 2, "Comparing contents"): 3,000 programs from seed 1, **0 divergences**; 19 ended in the identity check's error on both sides.
+
+With `assert()` (section 2, "Assertions"): 3,000 programs from seed 1, **0 divergences**; 35 ended in an `AssertionError` on both sides.
 
 Last long run (with the number rules and the compile-time checks): 20,000 programs, **0 divergences**; 17 skipped on budget, 36 as Unsupported. 2,889 ran to the end, 14,663 ended in the same TypeError on both sides and 2,395 in a compile error (SyntaxError in V8). Our messages by rule: missing property 4,412, non-number operand 3,689, index out of range 1,380, `Math` argument 1,351, compile-time array to `Math` 1,232, compile-time comparison with a literal 1,163, reading a property of undefined 1,008, short array pattern 614, no return value 431, too few arguments 331, undefined operand 171, sort comparator 96. Fewer programs run to the end than before (about 14% against 28%) because mixing types is now an error; the generator keeps such mixing rare.
 

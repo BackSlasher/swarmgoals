@@ -255,6 +255,7 @@ export const HELPER_API: readonly ApiDoc[] = [
   helper("parseInt", "parseInt(s, base?)", "The whole number at the start of string s: parseInt(\"42px\") is 42.", "a number (NaN if there is none)"),
   helper("parseFloat", "parseFloat(s)", "The number at the start of string s: parseFloat(\"1.5m\") is 1.5.", "a number (NaN if there is none)"),
   helper("same", "same(a, b)", "Whether a and b have the same contents: arrays element by element, objects key by key (in any order), all the way down. `===` only says whether they are the very same array or object.", "true or false", ["Example: `if (same(n.data.want, want))`.", "Numbers, strings and the rest compare like `===`; functions only equal themselves."]),
+  helper("assert", "assert(cond, msg?)", "Your own check: if cond is falsy (as `if` sees it: false, 0, \"\", null, undefined, NaN), the run stops here with `assert failed: msg`, like any error in your code.", "nothing", ["Example: `assert(same(pos(), want) || moving, \"lost my berth\")`.", "msg can be any value; it is shown as `log()` shows it. Costs 1 instruction."]),
   helper("JSON.stringify", "JSON.stringify(v)", "v written out as JSON text.", "a string"),
   helper("JSON.parse", "JSON.parse(s)", "The value that JSON text s describes.", "a value"),
 ];
@@ -316,7 +317,7 @@ export const LANGUAGE = {
     "default parameter values `function f(a, b = 1)`, spread `[...xs]`, `{ ...o }`, rest `function f(...args)`",
     "`switch`, `do … while`",
     "`===`, `!==`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `??`, `?.`, `a ? b : c`, `+ - * / % **`, `+=` and friends, `++`, `--`, `typeof`, `\"key\" in obj`",
-    "Math (floor, ceil, round, trunc, abs, sign, sqrt, min, max, PI), Object.keys/values, Array.isArray, String(x), Number(x), JSON.stringify and JSON.parse, same(a, b)",
+    "Math (floor, ceil, round, trunc, abs, sign, sqrt, min, max, PI), Object.keys/values, Array.isArray, String(x), Number(x), JSON.stringify and JSON.parse, same(a, b), assert(cond, msg)",
     "array methods: length, push, pop, includes, indexOf, slice, join, map, filter, find, findIndex, some, every, forEach, reduce",
   ],
   rejected: [

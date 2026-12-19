@@ -21,6 +21,8 @@ const STRICT_KINDS: [string, RegExp][] = [
   ["sort comparator", /given to `sort\(\)` must return a number/],
   // "Comparing contents"
   ["=== on same contents", /compares identity: .* with the same contents/],
+  // "Assertions"
+  ["assert failed", /assert failed/],
   // compile-time checks (section 1, "Certain mistakes")
   ["lint: array to Math", /^\d+:\d+: Math\.\w+ takes/],
   ["lint: always false/true", /this is always (false|true)/],

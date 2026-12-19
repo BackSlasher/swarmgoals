@@ -126,6 +126,8 @@ export class Gen {
     const pad = "  ".repeat(d);
     const k = r.int(d > 1 ? 7 : 14);
     const L = (s: string): void => void this.lines.push(pad + s);
+    // assert(): rare, and its condition mostly true, so most programs still run to the end
+    if (r.chance(0.01)) return L(`assert(${this.expr(r.pick(["bool", "num", "arr", "any"] as const))}${r.chance(0.5) ? `, ${this.expr(r.pick(["str", "num", "arr", "obj"] as const))}` : ""});`);
     switch (k) {
       case 0:
       case 1:

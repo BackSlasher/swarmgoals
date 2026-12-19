@@ -71,7 +71,7 @@ export function crashDrones(o: RunOutcome | null | undefined): number[] {
 
 /** What a crashed drone was doing: "tried to move right into (3, 4)", "stayed put"... */
 export function crashDoing(d: DroneSnapshot, c: CrashReport): string {
-  if (c.reason === "error") return "stopped: its step() raised an error";
+  if (c.reason === "error") return stripLocation(c.message ?? "").startsWith("assert failed") ? "stopped: its own assert() failed" : "stopped: its step() raised an error";
   if (c.reason === "memory") return "dead: over the memory cap";
   if (!d.alive) return "fried: not moving";
   if (!d.idx && !d.idy) return "stayed put";
