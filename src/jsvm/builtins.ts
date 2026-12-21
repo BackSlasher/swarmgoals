@@ -40,6 +40,8 @@ export interface DroneApi {
   neighbors(): unknown[];
   /** Fresh array of frozen {kind, dx, dy} entries ("shelf" entries also have a name). */
   sense(): unknown[];
+  /** route(x, y, avoid): `avoid` flat (x0, y0, x1, y1, ...), already checked. The steps and the cells explored. */
+  route(x: number, y: number, avoid: readonly number[]): { steps: [number, number][]; explored: number };
   lift(): void;
   drop(): void;
   carrying(): string | null;
@@ -258,6 +260,30 @@ function fromJson(c: NativeCtx, v: unknown): [unknown, number] {
   return [r, bytes];
 }
 
+// ---------------------------------------------------------------- route()
+
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/** One entry of route()'s avoid list: {x, y} (a plan() entry, a pos()) or [x, y]. */
+function avoidCell(c: NativeCtx, e: unknown, i: number): [number, number] {
+  const what = `route(x, y, avoid): avoid[${i}]`;
+  let ex: unknown, ey: unknown;
+  if (Array.isArray(e)) {
+    if (e.length !== 2) c.fail(`${what} is an array of ${e.length}; a cell is [x, y] or {x, y}`);
+    [ex, ey] = e;
+  } else if (e !== null && typeof e === "object" && !(e instanceof Fn)) {
+    const o = e as Record<string, unknown>;
+    if (!own(o, "x") || !own(o, "y")) {
+      if (own(o, "dx") && own(o, "dy")) c.fail(`${what} has dx and dy but no x and y: avoid takes map cells, not offsets. For a neighbour n, use {x: me.x + n.dx, y: me.y + n.dy}`);
+      c.fail(`${what} is an object without ${own(o, "x") ? "y" : "x"}; a cell is {x, y} or [x, y]`);
+    }
+    ex = o.x;
+    ey = o.y;
+  } else c.fail(`${what} is ${describeType(e)}; a cell is {x, y} or [x, y]`);
+  if (typeof ex !== "number" || typeof ey !== "number" || !Number.isInteger(ex) || !Number.isInteger(ey)) c.fail(`${what} is (${show(ex)}, ${show(ey)}); a cell's x and y are whole numbers`);
+  return [ex as number, ey as number];
+}
+
 // ---------------------------------------------------------------- globals and namespaces
 
 export const NATIVES: readonly NativeDef[] = [
@@ -291,6 +317,30 @@ export const NATIVES: readonly NativeDef[] = [
       const r = c.api.sense();
       c.charge(r.length); // 1 per entry, like an array method touching it
       return r;
+    },
+  },
+  {
+    // route(x, y, avoid?): the autopilot's path planner, a read (src/engine/route.ts).
+    // Costs 1, plus 1 per cell in avoid, plus 1 per cell the search explores.
+    name: "route",
+    host: true,
+    impl: (c, b, n) => {
+      const x = arg(c, b, n, 0),
+        y = arg(c, b, n, 1),
+        avoid = arg(c, b, n, 2);
+      if (typeof x !== "number" || typeof y !== "number") c.fail(`route(x, y, avoid) expects two numbers for the cell to go to, got ${describeType(x)} and ${describeType(y)}`);
+      if (!Number.isInteger(x) || !Number.isInteger(y)) c.fail(`route(x, y, avoid) takes a whole-number cell; got route(${show(x)}, ${show(y)}). Round first, e.g. Math.round`);
+      const flat: number[] = [];
+      if (avoid !== undefined) {
+        if (!Array.isArray(avoid)) c.fail(`route(x, y, avoid): avoid is a list of cells, such as [{x: 3, y: 4}] or [[3, 4]], but got ${describeType(avoid)}`);
+        const cells = avoid as unknown[];
+        c.charge(cells.length);
+        for (let i = 0; i < cells.length; i++) flat.push(...avoidCell(c, cells[i], i));
+      }
+      const r = c.api.route(x as number, y as number, flat);
+      c.charge(r.explored);
+      c.alloc(arrBytes(r.steps.length) + r.steps.length * arrBytes(2));
+      return r.steps.map(([dx, dy]) => [dx, dy]);
     },
   },
   { name: "lift", host: true, impl: (c) => (c.api.lift(), undefined) },

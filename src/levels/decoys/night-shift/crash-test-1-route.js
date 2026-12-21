@@ -11,7 +11,7 @@ const ROUTES = [
 let t = 0; // counting from 0
 
 function step() {
-  const route = ROUTES[id()];
-  if (t < route.length) move(route[t][0], route[t][1]);
+  const mine = ROUTES[id()];
+  if (t < mine.length) move(mine[t][0], mine[t][1]);
   t += 1;
 }

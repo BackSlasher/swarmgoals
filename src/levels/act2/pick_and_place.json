@@ -28,7 +28,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, orders and numbers await designer review. The first level with shelves, lift()/drop() and named orders."},
   "config": {
     "name": "Pick and place",
-    "api": ["id", "pos", "move", "stop", "neighbors", "sense", "lift", "drop", "carrying", "broadcast", "light", "status", "log", "plan", "random"],
+    "api": ["id", "pos", "move", "stop", "neighbors", "sense", "route", "lift", "drop", "carrying", "broadcast", "light", "status", "log", "plan", "random"],
     "chassis": "ground",
     "width": 8,
     "height": 8,

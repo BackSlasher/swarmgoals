@@ -9,6 +9,7 @@
 // stable iteration order (e.g. neighbours sorted by id).
 
 import type { SenseEntry } from "./types";
+import type { RouteResult } from "./route";
 
 /** Values that can cross between drone code and the host. Objects are plain
  *  (string keys) or arrays; nesting is allowed but the VM may cap depth/size. */
@@ -47,6 +48,9 @@ export interface HostBridge {
   /** What is physically within sensor range (walls, pallets, the map edge), in a
    *  fixed order (see World.sense). Robots are never in it: neighbors() lists them. */
   sense(drone: number): SenseEntry[];
+  /** route(x, y, avoid): first steps on a shortest way to (x, y), round the level's fixed
+   *  obstacles and the cells in `avoid` (flat: x0, y0, x1, y1, ...). A read. See World.route. */
+  route(drone: number, x: number, y: number, avoid: readonly number[]): RouteResult;
   /** Lift the resting shelf in the robot's cell: its action for the tick, like move(). */
   lift(drone: number): void;
   /** Put down the shelf it carries, in its cell: its action for the tick. */

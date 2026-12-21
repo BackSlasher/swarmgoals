@@ -3,6 +3,7 @@
 // a JsonStore (src/storage.ts), localStorage by default; a missing or broken
 // store degrades to "nothing saved" and never throws.
 
+import { Fnv1a, hex32 } from "../engine/hash";
 import { bestOf, SCORE_KEYS, type Scores } from "../engine/scoring";
 import { appStore, type JsonStore, MemoryStore } from "../storage";
 import { CodeStore } from "../ui/codeStore";
@@ -137,4 +138,37 @@ export function migrateSavedLevels(store: JsonStore = appStore()): void {
     changed = true;
   }
   if (changed) store.set(MIGRATIONS_KEY, done);
+  dropStaleStarters(store);
+}
+
+/** A starter's fingerprint: its length and FNV-1a hash, line endings and trailing space ignored. */
+export function starterFingerprint(code: string): string {
+  const t = code.replace(/\r\n?/g, "\n").trimEnd();
+  return `${t.length}:${hex32(new Fnv1a().string(t).digest())}`;
+}
+
+/**
+ * Starters a level has since replaced, by level id. Running a level saves the
+ * code as it is, so a player who ran the starter without changing it has it
+ * saved, and would keep seeing the old one. Saved code that is exactly an old
+ * starter (fingerprints, not the texts, so the bundle stays small) is dropped,
+ * with its breakpoints, and the level shows today's starter. Anything the
+ * player changed, even one character, is kept. Checked on every start, so it
+ * also catches an old starter saved later by a tab still open on an old build.
+ * - musical-chairs (2026-12-21, route() arrived): the starter of 2026-12-19,
+ *   which flew straight at the pixel with a TODO to write the search; and the
+ *   old Encore's starters (2026-12-16 and 2026-12-18), which the Encore split
+ *   moved here.
+ */
+const STALE_STARTERS: Readonly<Record<string, readonly string[]>> = {
+  "musical-chairs": ["2577:3c0a44b0", "1604:9fd1a8bf", "1938:49c00f71"],
+};
+
+export function dropStaleStarters(store: JsonStore = appStore()): void {
+  for (const [level, stale] of Object.entries(STALE_STARTERS)) {
+    const code = store.get(`swarmgoals:code:${level}`);
+    if (typeof code !== "string" || !stale.includes(starterFingerprint(code))) continue;
+    store.remove(`swarmgoals:code:${level}`);
+    store.remove(`swarmgoals:breakpoints:${level}`);
+  }
 }

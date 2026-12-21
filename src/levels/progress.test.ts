@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type KeyValueBackend, KeyValueJsonStore, MemoryStore } from "../storage";
 import type { VerifyReport } from "../verify/verify";
+import { levelById } from "./index";
 import { MIGRATIONS_KEY, migrateSavedLevels, PROGRESS_KEY, ProgressStore } from "./progress";
 import { NUDGES_KEY } from "../ui/levelpanel";
 
@@ -147,5 +149,36 @@ describe("migrateSavedLevels", () => {
     migrateSavedLevels(store);
     expect(now.loadCode("encore")).toBe("// my count");
     expect(now.loadCode("musical-chairs")).toBe("// my gossip");
+  });
+
+  it("Musical chairs' old starters, saved unchanged, give way to today's (route()); edited code is kept", () => {
+    const old = (f: string) => readFileSync(new URL(`../../test/levels/old-starters/${f}.js`, import.meta.url), "utf8");
+    const starter = levelById("musical-chairs")!.starterCode;
+    // run once with the old starter as it was: the run saved it, with a breakpoint
+    const store = memStore();
+    store.set(MIGRATIONS_KEY, ["dibs-split-2026-12-18", "encore-split-2026-12-19"]);
+    const p = new ProgressStore(store);
+    p.saveCode("musical-chairs", old("musical-chairs-2026-12-19").replace(/\n/g, "\r\n") + "\n\n");
+    p.record("musical-chairs", fail);
+    store.set("swarmgoals:breakpoints:musical-chairs", [40]);
+    migrateSavedLevels(store);
+    expect(p.loadCode("musical-chairs")).toBeNull(); // the level shows today's starter
+    expect(store.get("swarmgoals:breakpoints:musical-chairs")).toBeNull();
+    expect(p.get("musical-chairs").attempts).toBe(1); // progress is untouched
+    // the old Encore's starters, moved here by the Encore split, go too
+    for (const f of ["encore-2026-12-16", "encore-2026-12-18"]) {
+      const s = memStore();
+      s.set(MIGRATIONS_KEY, ["dibs-split-2026-12-18"]);
+      new ProgressStore(s).saveCode("encore", old(f));
+      migrateSavedLevels(s);
+      expect(new ProgressStore(s).loadCode("musical-chairs"), f).toBeNull();
+      expect(new ProgressStore(s).loadCode("encore"), f).toBeNull();
+    }
+    // a change of one character, the new starter, or other code: kept
+    for (const code of [old("musical-chairs-2026-12-19").replace("let blocked = 0;", "let blocked = 1;"), starter, "// my gossip"]) {
+      p.saveCode("musical-chairs", code);
+      migrateSavedLevels(store);
+      expect(p.loadCode("musical-chairs")).toBe(code);
+    }
   });
 });

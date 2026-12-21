@@ -64,7 +64,27 @@ test("Musical chairs: the greedy reference fills the clock face; 2D and 3D, mid-
   await open(page, openApp, "musical-chairs", "musical-chairs", "3d");
   await shot("musical-chairs-start-3d");
   const end = await goalAndMidRun(page, shot, { name: "musical-chairs", solution: "musical_chairs.js", pixels: 12, mid: 22 });
-  expect(end).toBe(51);
+  expect(end).toBe(46);
+});
+
+test("Musical chairs: a fresh player gets the route() starter; the Brief lists route(), and The show must go on doesn't have it", async ({ page, openApp, shot }) => {
+  await open(page, openApp, "musical-chairs", "musical-chairs", "2d");
+  const code = await page.evaluate(() => window.swarm.editor.code);
+  expect(code.startsWith("// Musical chairs\n// Run Test 2: ")).toBe(true);
+  expect(code).toContain("const wants = route(p.x, p.y, []); // TODO: the cells to avoid, in place of []");
+  await page.waitForTimeout(800); // the live check runs 400 ms after an edit
+  await expect(page.locator("#editor .cm-lintRange-error")).toHaveCount(0);
+  const ref = () => page.evaluate(() => document.querySelector('[data-role="reference"]')?.textContent ?? "");
+  expect(await ref()).toContain("route(x, y, avoid)");
+  await shot("musical-chairs-starter");
+  await openApp("the-show-must-go-on");
+  await expect.poll(() => page.evaluate(() => window.swarm.ctx?.level?.id)).toBe("the-show-must-go-on");
+  await page.evaluate(() => window.swarm.editor.setCode("function step() {\n  const s = route(1, 2, []);\n}\n"));
+  const under = page.locator("#editor .cm-lintRange-error");
+  await expect(under).toHaveText("route");
+  await under.hover();
+  await expect(page.locator(".cm-tooltip-lint")).toContainText("`route()` isn't available yet: it arrives in 1-12 Musical chairs");
+  expect(await ref()).not.toContain("route(x, y, avoid)");
 });
 
 test("Encore: the drone count follows the test, the plan holds a face per count, and the reference points the hand at the count", async ({ page, openApp, shot }) => {

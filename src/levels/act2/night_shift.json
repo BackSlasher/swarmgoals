@@ -29,7 +29,7 @@
   "meta": {"draft": true, "note": "Draft content: briefing, pallet layouts and numbers await designer review. The first Act 2 level."},
   "config": {
     "name": "Night shift",
-    "api": ["id", "pos", "move", "stop", "neighbors", "sense", "broadcast", "light", "status", "log", "plan", "random"],
+    "api": ["id", "pos", "move", "stop", "neighbors", "sense", "route", "broadcast", "light", "status", "log", "plan", "random"],
     "chassis": "ground",
     "width": 13,
     "height": 8,

@@ -476,6 +476,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         this.alloc(arrBytes(es.length)); // the array is the drone's own; the entries are shared and frozen
         return es.map((e) => this.senseEntry(e.kind, e.dx, e.dy, e.name));
       },
+      route: (x, y, avoid) => h.route(d, x, y, avoid),
       broadcast: (key, value) => {
         this.acting("broadcast");
         if (containsFunction(value)) this.fail("functions cannot be broadcast");

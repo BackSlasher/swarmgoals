@@ -106,7 +106,7 @@
   "meta": {"draft": true, "note": "Draft content (2026-12-19): the new act finale, a count by gossip; awaiting designer review."},
   "config": {
     "name": "Encore",
-    "api": ["id", "pos", "move", "stop", "neighbors", "broadcast", "light", "status", "log", "plan", "random"],
+    "api": ["id", "pos", "move", "stop", "neighbors", "route", "broadcast", "light", "status", "log", "plan", "random"],
     "width": 16,
     "height": 13,
     "droneCount": 12,

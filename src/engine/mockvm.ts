@@ -25,6 +25,8 @@ export interface MockApi {
   stop(): void;
   neighbors(): Neighbor[];
   sense(): SenseEntry[];
+  /** route(x, y, avoid) as [x, y] pairs: the steps only. */
+  route(x: number, y: number, avoid?: readonly (readonly [number, number])[]): [number, number][];
   lift(): void;
   drop(): void;
   carrying(): string | null;
@@ -72,6 +74,7 @@ class MockDroneVM implements DroneVM {
       stop: () => host.stop(i),
       neighbors: () => host.neighbors(i),
       sense: () => host.sense(i),
+      route: (x, y, avoid = []) => host.route(i, x, y, avoid.flat()).steps,
       lift: () => host.lift(i),
       drop: () => host.drop(i),
       carrying: () => host.carrying(i),

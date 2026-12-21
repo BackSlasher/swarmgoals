@@ -419,6 +419,8 @@ class Analysis {
         return arrayOf(this.has("lift") ? SENSED_SHELVES : SENSED);
       case "carrying":
         return STRING;
+      case "route":
+        return arrayOf(arrayOf(NUMBER));
       case "plan":
         return planShape(this.env.plan);
       case "String":

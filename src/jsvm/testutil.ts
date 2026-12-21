@@ -36,6 +36,7 @@ export function testHost(overrides: Partial<HostBridge> = {}): TestHost {
     stop: () => {},
     neighbors: () => h.neighborList,
     sense: () => h.senseList,
+    route: () => ({ steps: [], explored: 0 }),
     lift: () => {},
     drop: () => {},
     carrying: () => null,

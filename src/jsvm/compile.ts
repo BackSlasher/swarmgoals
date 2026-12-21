@@ -148,7 +148,7 @@ const LOOPS = new Set(["WhileStatement", "DoWhileStatement", "ForStatement", "Fo
 
 /** Other names to suggest when a declaration would hide a builtin (the no-shadowing rule). */
 const BUILTIN_RENAMES: Record<string, string> = {
-  id: "`me` or `myId`", pos: "`p` or `here`", move: "`dir` or `delta`", stop: "`halt` or `done`", neighbors: "`ns` or `near`", sense: "`seen` or `around`",
+  id: "`me` or `myId`", pos: "`p` or `here`", move: "`dir` or `delta`", stop: "`halt` or `done`", neighbors: "`ns` or `near`", sense: "`seen` or `around`", route: "`steps` or `way`",
   lift: "`raise` or `pickUp`", drop: "`putDown` or `release`", carrying: "`load` or `cargo`",
   broadcast: "`msg` or `sent`", light: "`color` or `rgb`", status: "`label` or `state`", log: "`entry` or `note`",
   plan: "`p` or `layout`", random: "`r` or `roll`", Math: "`m` or `maths`", Object: "`obj` or `o`", Array: "`arr` or `list`",

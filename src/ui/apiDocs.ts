@@ -105,6 +105,22 @@ export const DRONE_API: readonly ApiDoc[] = [
     apply: "sense()",
   },
   {
+    name: "route",
+    signature: "route(x, y, avoid)",
+    summary: "The autopilot's path planner: which way to step to reach cell (x, y) by a shortest way, going round the walls and the cells you ask it to avoid.",
+    returns: "an array of steps [dx, dy], best first; [] if you are already there or there is no way",
+    notes: [
+      "Each step is one cell (right [1, 0], left [-1, 0], forward [0, 1], back [0, -1]) and brings you one move closer. Equally short options come in a fixed order: nearest the target as the crow flies first, then right, left, forward, back.",
+      "avoid (optional): the cells to keep out of, as {x, y} (a plan() entry or pos() will do) or [x, y]. Map cells, not offsets: for a neighbour n, `{x: me.x + n.dx, y: me.y + n.dy}`.",
+      "Other drones are not avoided unless you list them: the planner knows the map, not the traffic. Walls are always avoided. Pallets and shelves aren't on the plan: sense them and list them too.",
+      "The target and your own cell are never avoided. A target that is a wall has no way: [].",
+      "A read, like neighbors(): it doesn't move the drone. Follow it with move(dx, dy).",
+      "Costs 1 instruction per cell in avoid, and 1 per cell the search looks at (it searches out from the target and stops when it reaches you).",
+      "Example: `const steps = route(p.x, p.y, []); if (steps.length > 0) move(steps[0][0], steps[0][1]);`",
+    ],
+    apply: "route(",
+  },
+  {
     name: "lift",
     signature: "lift()",
     summary: "Lift the shelf this drone is under. It is the drone's action for the tick, like a move: the drone stays put, and from the next tick it carries the shelf.",

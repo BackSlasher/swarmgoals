@@ -201,16 +201,19 @@ describe("hint stages", () => {
     expect(firstFailure(eager)).toBe("crash");
   });
 
-  it("1-12 Musical chairs: the starter gets stuck behind parked drones; the last nudge's search solves it", () => {
+  it("1-12 Musical chairs: the starter (route() told to avoid nothing) gets stuck behind parked drones on Tests 2 and 5; the last nudge's avoid list solves it", () => {
     const l = levelById("musical-chairs")!;
     const starter = run("musical-chairs", (s) => s);
-    expect(starter.tests.filter((t) => t.outcome?.kind === "timeout").length).toBeGreaterThanOrEqual(4);
-    // the first nudge states the approach; the last nudge's code replaces the starter's straight-line wants
+    // the header names Test 2: the last two drones never get round the parked ones
+    expect(l.starterCode).toMatch(/^\/\/ Run Test 2: /m);
+    expect(starter.tests.map((t) => (t.passed ? "ok" : t.outcome?.kind))).toEqual(["ok", "timeout", "ok", "ok", "timeout", "ok"]);
+    expect(starter.tests[1]!.reason).toMatch(/10\/12 pixels right/);
+    // the first nudge states the approach; the second the rule; the last gives the avoid list, pasted over the starter's []
     expect(l.nudges![0]).toMatch(/nearest pixel it hasn't seen filled/);
-    expect(l.nudges![0]).toMatch(/route round them/);
-    const code = l.nudges![2]!.match(/in place of the starter's two `wants.push` lines: `(.*?)`\. /)![1]!;
-    const STRAIGHT = "  if (p.y !== me.y) wants.push([0, p.y > me.y ? 1 : -1]);\n  if (p.x !== me.x) wants.push([p.x > me.x ? 1 : -1, 0]);\n";
-    const r = run("musical-chairs", (s) => patch(s, STRAIGHT, `  ${code}\n`));
+    expect(l.nudges![0]).toMatch(/route\(\)/);
+    expect(l.nudges![1]).toMatch(/as good as a wall/);
+    const avoid = l.nudges![2]!.match(/^In place of the `\[\]`: `(.*?)`\. /)![1]!;
+    const r = run("musical-chairs", (s) => patch(s, "route(p.x, p.y, []); // TODO: the cells to avoid, in place of []", `route(p.x, p.y, ${avoid});`));
     expect(r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.reason}`)).toEqual([]);
   });
 

@@ -10,6 +10,7 @@ import { Fnv1a } from "./hash";
 import { CELL_PALLET, CELL_WALL, type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
 import { Xoshiro128ss } from "./prng";
 import { resolveMoves } from "./resolve";
+import { type RouteResult, routeSteps } from "./route";
 import { SpatialHash } from "./spatial";
 import type {
   MoveOverride,
@@ -286,6 +287,8 @@ export class World implements HostBridge {
   /** Resting shelves by cell: shelf index + 1, 0 for none (grid.index). */
   private restingAt: Int32Array;
   private readonly stationsFlat: number[];
+  /** route()'s solid-cell buffer, reused between calls. */
+  private routeScratch = new Uint8Array(0);
   /** The run's orders (LevelConfig.orders). */
   private orders: Order[];
   private readonly goal: GoalTracker | null;
@@ -1272,6 +1275,27 @@ export class World implements HostBridge {
       }
     }
     return out;
+  }
+
+  /** route(x, y, avoid): the autopilot's path planner (src/engine/route.ts). First
+   *  steps on a shortest way from the robot's cell to (x, y), going round the map's
+   *  walls (the floor plan the autopilot is given) and the cells in `avoid` (flat:
+   *  x0, y0, x1, y1, ...; off-map cells are ignored). Anything placed on the floor,
+   *  pallets and shelves, and other robots, is not avoided unless listed: the robot
+   *  has to sense it (2-1 Night shift) and say so. The target and the robot's own cell
+   *  are never avoided. A target that is a wall has no way: []. A read, so it works
+   *  in setup too. */
+  route(drone: number, x: number, y: number, avoid: readonly number[]): RouteResult {
+    const { grid, blocked } = this.level;
+    if (!grid.inBounds(x, y)) throw new HostError(`route(x, y): (${x}, ${y}) is off the map, which is ${grid.width} x ${grid.height} (x 0 to ${grid.width - 1}, y 0 to ${grid.height - 1})`);
+    this.drone(drone);
+    const t = grid.index(x, y);
+    if (blocked[t] === CELL_WALL) return { steps: [], explored: 0 };
+    if (this.routeScratch.length !== grid.cellCount) this.routeScratch = new Uint8Array(grid.cellCount);
+    const solid = this.routeScratch;
+    for (let k = 0; k < solid.length; k++) solid[k] = blocked[k] === CELL_WALL ? 1 : 0;
+    for (let i = 0; i + 1 < avoid.length; i += 2) if (grid.inBounds(avoid[i]!, avoid[i + 1]!)) solid[grid.index(avoid[i]!, avoid[i + 1]!)] = 1;
+    return routeSteps(grid.width, grid.height, this.xs[drone]!, this.ys[drone]!, x, y, solid);
   }
 
   broadcast(drone: number, key: string, value: DroneValue): void {

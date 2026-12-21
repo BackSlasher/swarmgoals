@@ -7,7 +7,7 @@
 
 /** Every game built-in, in the order the reference lists them. Must match the
  *  host natives of src/jsvm/builtins.ts (a test checks). */
-export const GAME_API = ["id", "pos", "move", "stop", "neighbors", "sense", "lift", "drop", "carrying", "broadcast", "light", "status", "log", "plan", "random"] as const;
+export const GAME_API = ["id", "pos", "move", "stop", "neighbors", "sense", "route", "lift", "drop", "carrying", "broadcast", "light", "status", "log", "plan", "random"] as const;
 
 export type GameApi = (typeof GAME_API)[number];
 
@@ -24,6 +24,7 @@ export const API_ARRIVES: Readonly<Partial<Record<GameApi, string>>> = {
   neighbors: "1-4 Head count",
   broadcast: "1-5 Count off",
   random: "1-7 Right of way",
+  route: "1-12 Musical chairs",
   sense: "2-1 Night shift",
   lift: "2-2 Pick and place",
   drop: "2-2 Pick and place",
