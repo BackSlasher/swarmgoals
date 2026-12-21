@@ -295,6 +295,8 @@ That is about 4 ms and 230 kB for 500 drones.
 
 The update clause of a `for` loop sets its line without an event. Parameter defaults use the same rule as statements. `debugger.test.ts` pins the exact pause sequences.
 
+**Eval while paused** (`JsDroneVM.evaluate(expr)`, the Drone tab's Eval box and watches). The expression runs as the paused drone, in the scope of the innermost frame of the player's code: its locals and upvalues are passed as the arguments of `const __eval_expr__ = (locals...) => (expr)`, compiled after the script (so the script's globals and functions keep their indexes, and the level's missing APIs fail to compile as in the script). It is read-only by construction: the VM snapshots the drone (section 6) before and restores it after, whatever the expression did, so memory, counters, the random generator and the debugger state are exactly as before; acting builtins (`move`, `stop`, `lift`, `drop`, `broadcast`, `light`, `status`, `log`) throw "eval is read-only: ..."; host reads (`pos`, `neighbors`, `sense`, `plan`, `carrying`, `id`) change nothing in the world; call sites are not reported. An assignment written in the expression itself is refused before it runs; a change made by a function it calls is undone and reported (`undone`). It has its own budget (`EVAL_BUDGET`, 200,000 instructions); errors, running out of budget or memory are its result, never the drone's. `eval.test.ts` and `host.debug.test.ts` check that runs with evals at every pause match runs without. `random()` in an eval returns the value the drone's next call will get.
+
 ## 8. Deviations from V8
 
 All are deliberate and tested:

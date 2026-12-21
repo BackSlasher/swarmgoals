@@ -4,7 +4,7 @@
 
 import { HostError } from "./vm";
 import { type Breakpoint, breakpointLinesFor, normalizeBreakpoints } from "./breakpoints";
-import type { DroneVM, HostBridge, DroneRuntime, DroneValue, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
+import type { DroneVM, HostBridge, DroneRuntime, DroneValue, EvalResult, Neighbor, RuntimeSnapshot, StepMode, StepResult } from "./vm";
 import { GoalTracker, type GoalView, isDark, noGoalState } from "./goals";
 import { Fnv1a } from "./hash";
 import { CELL_PALLET, CELL_WALL, type NormalizedLevel, normalizeLevel, placeSpawns } from "./level";
@@ -1414,9 +1414,11 @@ export class World implements HostBridge {
     const d = this.drones[i];
     if (!d) return null;
     let globals: { [name: string]: DroneValue } = {};
+    let constants: string[] | undefined;
     let memoryUsed = 0;
     try {
       globals = d.vm.inspectGlobals();
+      constants = d.vm.constantGlobals?.();
       memoryUsed = d.vm.memoryUsed();
     } catch (e) {
       globals = { "<error>": String(e) };
@@ -1440,12 +1442,27 @@ export class World implements HostBridge {
       events: d.events.toArray(),
       log: d.log.toArray(),
       globals,
+      ...(constants?.length ? { constants } : {}),
       memoryUsed,
       instructionsLastTick: d.instructionsLastTick,
       broadcasts,
       lastEnd: d.lastEnd,
       ...this.inspectDebug(i),
     };
+  }
+
+  /** Debugger eval: `expr` as drone `id`, which must be the one paused. Changes nothing
+   *  (DroneVM.evaluate), so the run goes on exactly as it would have. */
+  evaluate(id: number, expr: string): EvalResult {
+    const d = this.drones[id];
+    if (!d) return { ok: false, error: `no drone #${id}` };
+    if (this.pausedAt?.index !== id) return { ok: false, error: "eval works while this drone is paused" };
+    if (!d.vm.evaluate) return { ok: false, error: "this runtime has no eval" };
+    try {
+      return d.vm.evaluate(expr);
+    } catch (e) {
+      return { ok: false, error: `internal engine error: ${e instanceof Error ? e.message : String(e)}` };
+    }
   }
 
   /** Debugger fields of inspect(): stack and locals while suspended, mid-tick intent. */

@@ -5,7 +5,7 @@ import { UI_PREFS_KEY, UiPrefsStore } from "./uiPrefs";
 describe("UI prefs", () => {
   it("defaults when nothing is stored", () => {
     const p = new UiPrefsStore(new MemoryStore()).get();
-    expect(p).toEqual({ sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false });
+    expect(p).toEqual({ sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false, watches: {} });
   });
 
   it("reads prefs saved by the accordion layout: widths and routes kept, old panel keys harmless", () => {
@@ -37,5 +37,16 @@ describe("UI prefs", () => {
     expect(prefs.get().fullGame).toBe(false);
     prefs.update({ fullGame: true });
     expect(prefs.get().fullGame).toBe(true);
+  });
+
+  it("keeps the Drone tab's watches per level and its section folds, dropping malformed entries", () => {
+    const store = new MemoryStore();
+    const prefs = new UiPrefsStore(store);
+    prefs.update({ watches: { encore: ["frame", "frames[frame]"] }, collapsed: { "insp.nb": true, "insp.constants": false } });
+    expect(prefs.get()).toMatchObject({ watches: { encore: ["frame", "frames[frame]"] }, collapsed: { "insp.nb": true, "insp.constants": false } });
+    store.set(UI_PREFS_KEY, { watches: { a: ["x", 3], b: "y" } });
+    expect(prefs.get().watches).toEqual({ a: ["x"] });
+    store.set(UI_PREFS_KEY, { watches: ["x"] });
+    expect(prefs.get().watches).toEqual({});
   });
 });

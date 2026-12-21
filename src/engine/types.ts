@@ -1,7 +1,7 @@
 // Engine-side data types. Everything here is plain data (structured-cloneable),
 // so level configs and snapshots can cross the worker boundary unchanged.
 
-import type { LocalVar, DroneErrorInfo, DroneValue, PauseReason, StackFrame, VMLimits } from "./vm";
+import type { LocalVar, DroneErrorInfo, DroneValue, EvalResult, PauseReason, StackFrame, VMLimits } from "./vm";
 
 /** A grid cell on the horizontal plane: x grows to the right, y grows forward
  *  (away from the viewer). Integer coordinates. A `z` (altitude layer) may be added later;
@@ -467,6 +467,8 @@ export interface DroneInspect {
   events: DroneEvent[];
   log: LogLine[];
   globals: { [name: string]: DroneValue };
+  /** Top-level consts still as they were at the end of setup (the inspector folds them away). */
+  constants?: string[];
   memoryUsed: number;
   instructionsLastTick: number;
   broadcasts: { [key: string]: DroneValue };
@@ -480,6 +482,8 @@ export interface DroneInspect {
   paused?: PauseInfo | null;
   /** Where this drone's last completed step() ended its work (null before its first tick). */
   lastEnd: StepEnd | null;
+  /** While paused at this drone: the pinned watch expressions, evaluated (SimHost fills it). */
+  watches?: { expr: string; result: EvalResult }[];
 }
 
 /** Where a drone's step() ended its work in a tick: the line of its last
@@ -510,4 +514,4 @@ export interface PauseInfo {
   booting?: true;
 }
 
-export type { DroneErrorInfo };
+export type { DroneErrorInfo, EvalResult };

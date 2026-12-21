@@ -1,9 +1,11 @@
 // The drone inspector panel (DOM). Renders a DroneInspect: current action,
 // status, LED, resources, call stack and locals when paused, top-level variables,
 // broadcasts, errors with clickable line links, neighbours and the log.
+// Every section folds (InspectorUi keeps which); arrays and objects show as a
+// summary that opens one level per click; while paused, an eval box and watches.
 
 import { isSilentStay, moveText } from "./diagnostics";
-import type { DroneEvent, DroneInspect, SenseEntry, WorldSnapshot } from "../engine/types";
+import type { DroneEvent, DroneInspect, EvalResult, SenseEntry, WorldSnapshot } from "../engine/types";
 import type { DroneValue } from "../engine/vm";
 import { animalOf, mascotLabel } from "./animals";
 import { orderFields } from "./planView";
@@ -30,6 +32,26 @@ export interface InspectorContext {
   onSelectDrone(id: number): void;
   /** Source text of a line of the code the drones are running, if known. */
   sourceLine?(line: number): string | null;
+  /** Folds, value trees, the eval box and watches. Without it: everything open, values as text. */
+  ui?: InspectorUi;
+}
+
+/** What the player has opened and typed in the pane; main.ts keeps it across re-renders (every tick). */
+export interface InspectorUi {
+  /** Is section `key` folded ("tick", "stack", "nb", "globals", "constants", "eval", "watches", ...)? */
+  folded(key: string): boolean;
+  toggleFold(key: string): void;
+  /** Open value-tree paths: "g/frames", "g/frames/0", "l/step/w", "w/<expr>". */
+  expanded: ReadonlySet<string>;
+  toggleExpand(path: string): void;
+  /** The eval box: one element for the page's life, so what is typed (and focus) survives re-renders. */
+  evalInput: HTMLInputElement;
+  /** The last eval of this pause. */
+  evalResult: { expr: string; result: EvalResult } | null;
+  /** Pinned expressions (this level's). */
+  watches: readonly string[];
+  pin(expr: string): void;
+  unpin(expr: string): void;
 }
 
 /** "last tick ended at line 14: move(1, 0)" as text, or null. */
@@ -54,7 +76,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
 
 /** Strings the VM's inspection view uses for what it doesn't copy: functions, and values
  *  nested too deep. Shown as they are, not quoted. */
-const VIEW_MARKER = /^(function [\w$]*\(\)|\[\.\.\.\]|\{\.\.\.\}|<\w+>)$/;
+const VIEW_MARKER = /^(function [\w$]*\(\)|\[\.\.\.\]|\{\.\.\.\}|<\w+>|\[\+\d+ more\])$/;
+const MORE = /^\[\+(\d+) more\]$/;
 const IDENT = /^([A-Za-z_$][\w$]*|0|[1-9]\d*)$/;
 
 /** A drone's value as JavaScript would write it: `[1, 2]`, `{x: 3, y: 4}`, `"text"`, `null`,
@@ -74,6 +97,93 @@ function jsLiteral(v: DroneValue[] | { [k: string]: DroneValue }): string {
   // fields in the plan table's order: x, y, then r, g, b, then the rest alphabetically
   const parts = orderFields(Object.keys(v)).map((k) => `${IDENT.test(k) ? k : JSON.stringify(k)}: ${formatValue(v[k], 40)}`);
   return `{${parts.join(", ")}}`;
+}
+
+// ---- value trees: big arrays and objects start as a summary that opens one level per click
+
+/** Arrays and objects up to this long (as text, with nothing nested) show in full. */
+const INLINE_MAX = 24;
+
+const isObj = (v: DroneValue | undefined): v is DroneValue[] | { [k: string]: DroneValue } => v !== null && typeof v === "object";
+
+/** A folded array or object's label: `Array(3)`, `{x, y, r, g, b}`; null for values shown in full
+ *  (primitives, and short arrays and objects of primitives such as `[1, 2]` or `{x: 3, y: 4}`). */
+export function summarize(v: DroneValue | undefined): string | null {
+  if (!isObj(v)) return null;
+  const vals = Array.isArray(v) ? v : Object.values(v);
+  if (!vals.some(isObj) && formatValue(v, INLINE_MAX + 2).length <= INLINE_MAX) return null;
+  if (Array.isArray(v)) {
+    const more = typeof v.at(-1) === "string" ? MORE.exec(v.at(-1) as string) : null;
+    return `Array(${more ? v.length - 1 + Number(more[1]) : v.length})`;
+  }
+  const keys = orderFields(Object.keys(v));
+  return `{${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ", …" : ""}}`;
+}
+
+/** One line of a value tree: a leaf's text, or a summary (closed or open, its children below it). */
+export interface TreeLine {
+  depth: number;
+  /** Index or field name; null at the root. */
+  key: string | null;
+  text: string;
+  path: string;
+  state: "leaf" | "closed" | "open";
+}
+
+/** The lines `v` shows as, with the paths in `expanded` open. */
+export function valueTree(v: DroneValue | undefined, path: string, expanded: ReadonlySet<string>, key: string | null = null, depth = 0, out: TreeLine[] = []): TreeLine[] {
+  const sum = summarize(v);
+  if (sum === null || !isObj(v)) {
+    out.push({ depth, key, text: formatValue(v), path, state: "leaf" });
+    return out;
+  }
+  const open = expanded.has(path);
+  out.push({ depth, key, text: sum, path, state: open ? "open" : "closed" });
+  if (!open) return out;
+  if (Array.isArray(v)) v.forEach((x, i) => (typeof x === "string" && MORE.test(x) ? out.push({ depth: depth + 1, key: "…", text: x.slice(1, -1), path: `${path}/…`, state: "leaf" }) : valueTree(x, `${path}/${i}`, expanded, String(i), depth + 1, out)));
+  else for (const k of orderFields(Object.keys(v))) valueTree(v[k], `${path}/${k}`, expanded, k, depth + 1, out);
+  return out;
+}
+
+/** A value in the pane: as text, or (with ctx.ui) a tree. Hovering shows it in full. */
+function valueNode(v: DroneValue | undefined, path: string, ctx: InspectorContext): Node {
+  const title = formatValue(v, 2000);
+  const ui = ctx.ui;
+  const lines = ui ? valueTree(v, path, ui.expanded) : [];
+  if (!ui || (lines.length === 1 && lines[0]!.state === "leaf")) return h("span", { title }, formatValue(v));
+  const box = h("div", { class: "tv" });
+  for (const l of lines) {
+    const row = h("div", { class: "tv-row", ...(l.depth ? { style: `padding-left:${l.depth * 1.2}em` } : {}) }, l.key !== null ? h("span", { class: "tv-k" }, `${l.key}: `) : null);
+    if (l.state === "leaf") row.append(h("span", null, l.text));
+    else {
+      const t = h("span", { class: "tv-toggle", role: "button", tabindex: "0", "aria-expanded": String(l.state === "open"), "data-path": l.path }, `${l.text} ${l.state === "open" ? "▾" : "▸"}`);
+      t.onclick = () => ui.toggleExpand(l.path);
+      t.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          ui.toggleExpand(l.path);
+        }
+      };
+      row.append(t);
+    }
+    box.append(row);
+  }
+  box.title = title;
+  return box;
+}
+
+/** Top-level variables split for the pane: those that change, and the constants (DroneInspect.constants). */
+export function splitGlobals(d: Pick<DroneInspect, "globals" | "constants">): { vars: string[]; constants: string[] } {
+  const all = Object.keys(d.globals).sort();
+  const c = new Set(d.constants ?? []);
+  return { vars: all.filter((k) => !c.has(k)), constants: all.filter((k) => c.has(k)) };
+}
+
+/** An eval's result: the value, or the error in red. */
+function evalNode(r: EvalResult, path: string, ctx: InspectorContext): Node {
+  if (!r.ok) return h("span", { class: "eval-err" }, r.error);
+  const v = valueNode(r.value, path, ctx);
+  return r.undone ? h("span", null, v, h("span", { class: "muted", title: "The expression changed the drone's memory (a function it called did); eval undid it" }, " (changes undone)")) : v;
 }
 
 // The field is a horizontal plane: y grows forward, away from the viewer.
@@ -138,8 +248,20 @@ function bar(used: number, cap: number | undefined, unit: string, approx = false
 /** What the memory figure is: the JS VM estimates what the drone's values hold. */
 export const MEMORY_TITLE = "An estimate of the bytes this drone's values hold: its variables' strings, arrays and objects (plan() data and garbage don't count). Over the cap, the drone dies.";
 
-function section(title: string, ...children: Child[]): HTMLElement {
-  return h("section", { class: "insp-sec" }, h("h4", null, title), ...children);
+/** A section of the pane; with ctx.ui its heading folds it (`key` names it in the fold state). */
+function section(ctx: InspectorContext, key: string, title: string, ...children: Child[]): HTMLElement {
+  const ui = ctx.ui;
+  if (!ui) return h("section", { class: "insp-sec" }, h("h4", null, title), ...children);
+  const folded = ui.folded(key);
+  const head = h("h4", { class: "insp-fold", role: "button", tabindex: "0", "aria-expanded": String(!folded), title: folded ? "Show" : "Hide" }, h("span", { class: "fold-arrow" }, folded ? "▸" : "▾"), title);
+  head.onclick = () => ui.toggleFold(key);
+  head.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      ui.toggleFold(key);
+    }
+  };
+  return h("section", { class: `insp-sec${folded ? " folded" : ""}`, "data-sec": key }, head, ...(folded ? [] : children));
 }
 
 function kv(rows: ([string, Node | string] | [string, Node | string, string])[]): HTMLElement {
@@ -178,6 +300,10 @@ export function describeSensed(sensed: readonly SenseEntry[]): string {
  *  this tick (action, status, LED, instructions, memory) and the rest; otherwise this tick first. */
 export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: InspectorContext): void {
   const scroll = el.scrollTop;
+  // the eval box is moved, not rebuilt: keep its focus and caret
+  const input = ctx.ui?.evalInput;
+  const typing = !!input && typeof document !== "undefined" && document.activeElement === input;
+  const caret = typing ? [input.selectionStart, input.selectionEnd] : null;
   el.replaceChildren();
   if (!d) {
     el.append(h("div", { class: "muted insp-empty" }, "No drone selected. Click a drone, an error, or pause at a breakpoint."));
@@ -199,6 +325,8 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
   );
 
   const thisTick = section(
+    ctx,
+    "tick",
     d.paused?.tick === 0 ? "Setup (before tick 1)" : d.paused?.booting ? `Booting (tick ${d.paused.tick}, before its first step())` : "This tick",
     kv([
       ["action", describeAction(d)],
@@ -235,43 +363,80 @@ export function renderInspector(el: HTMLElement, d: DroneInspect | null, ctx: In
       const vars = (d.locals ?? []).filter((v) => v.frame === f.frame);
       const head = h("div", { class: `frame-head${f.frame === 0 ? " top" : ""}` }, `${f.frame === 0 ? "▶ " : "  "}${f.name.startsWith("(") ? f.name : `${f.name}()`} `, f.line > 0 ? lineLink(f.line, ctx) : f.what === "C" ? "[built-in]" : `[${f.what}]`);
       const t = h("table", { class: "kv vars" });
-      for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", { title: formatValue(v.value, 2000) }, formatValue(v.value))));
+      for (const v of vars) t.append(h("tr", null, h("th", null, v.kind === "upvalue" ? `${v.name} ↑` : v.name), h("td", null, valueNode(v.value, `l/${f.name}/${v.name}`, ctx))));
       stack.append(head, vars.length ? t : h("div", { class: "muted indent" }, "(no locals in scope)"));
     }
-    stackSec = section(d.paused ? "Call stack and locals" : "Call stack (step() continues next tick)", stack);
+    stackSec = section(ctx, "stack", d.paused ? "Call stack and locals" : "Call stack (step() continues next tick)", stack);
   }
 
-  const gk = Object.keys(d.globals).sort();
-  const globals = section(
-    "Top-level variables",
-    gk.length ? kv(gk.map((k) => [k, h("span", { title: formatValue(d.globals[k]!, 2000) }, formatValue(d.globals[k]!))])) : h("div", { class: "muted" }, "(none)"),
-  );
+  // Constants: top-level consts still as they were when setup ended (the VM's rule, constantGlobals()), folded by default
+  const { vars: gk, constants: ck } = ctx.ui ? splitGlobals(d) : { vars: Object.keys(d.globals).sort(), constants: [] };
+  const gRows = (ks: string[]) => kv(ks.map((k) => [k, valueNode(d.globals[k], `g/${k}`, ctx)]));
+  const globals = section(ctx, "globals", "Top-level variables", gk.length ? gRows(gk) : h("div", { class: "muted" }, ck.length ? "(only constants)" : "(none)"));
   globals.title = "The top-level let and const variables: the drone's memory, kept from tick to tick";
+  const consts = ck.length ? section(ctx, "constants", `Constants (${ck.length})`, gRows(ck)) : null;
+  if (consts) consts.title = "Top-level consts whose value is still what it was at the end of setup";
   const nb = neighbours(d.id, ctx.snapshot);
   const nbEl = h("div", { class: "nb" });
   if (nb.length) nb.forEach((id, i) => nbEl.append(i ? " " : "", droneLink(id, ctx)));
   else nbEl.append(h("span", { class: "muted" }, "(none in comm range)"));
-  const cols = h("div", { class: "insp-cols" }, section(`Neighbours (${nb.length})`, nbEl), globals);
+  const cols = h("div", { class: "insp-cols" }, section(ctx, "nb", `Neighbours (${nb.length})`, nbEl), globals);
 
-  if (d.paused && stackSec) el.append(stackSec, cols, thisTick, ...notes);
-  else el.append(thisTick, ...notes, ...(stackSec ? [stackSec] : []), cols);
+  const dbg = debugSections(d, ctx);
+  if (d.paused && stackSec) el.append(stackSec, ...dbg, cols, ...(consts ? [consts] : []), thisTick, ...notes);
+  else el.append(thisTick, ...notes, ...(stackSec ? [stackSec] : []), ...dbg, cols, ...(consts ? [consts] : []));
 
   if (d.sensed) {
     const r = ctx.snapshot?.sensorRange ?? 2;
-    const sec = section(`sense() (within ${r} cells)`, h("div", { class: d.sensed.length ? "" : "muted" }, describeSensed(d.sensed)));
+    const sec = section(ctx, "sense", `sense() (within ${r} cells)`, h("div", { class: d.sensed.length ? "" : "muted" }, describeSensed(d.sensed)));
     sec.title = "What sense() returns for this drone now: walls, pallets, shelves, stations and the map's edge, as {kind, dx, dy}";
     el.append(sec);
   }
 
   const bk = Object.keys(d.broadcasts);
-  if (bk.length) el.append(section("Broadcasting (delivered next tick)", kv(bk.map((k) => [k, formatValue(d.broadcasts[k]!)]))));
+  if (bk.length) el.append(section(ctx, "bcast", "Broadcasting (delivered next tick)", kv(bk.map((k) => [k, valueNode(d.broadcasts[k], `b/${k}`, ctx)]))));
 
   const evs = d.events.slice(-8).reverse();
-  if (evs.length) el.append(section("Errors and events", ...evs.map((e) => eventRow(e, ctx))));
+  if (evs.length) el.append(section(ctx, "events", "Errors and events", ...evs.map((e) => eventRow(e, ctx))));
 
   const log = h("div", { class: "log" });
   if (d.log.length === 0) log.append(h("span", { class: "muted" }, "(empty)"));
   for (const l of d.log.slice(-20)) log.append(h("div", null, h("span", { class: "muted" }, `[${l.tick}] `), l.text));
-  el.append(section("Log", log));
+  el.append(section(ctx, "log", "Log", log));
   el.scrollTop = scroll;
+  if (typing && input.isConnected) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(caret![0] ?? null, caret![1] ?? null);
+  }
+}
+
+/** While paused at this drone: the eval box; and the watches whenever there are any. */
+function debugSections(d: DroneInspect, ctx: InspectorContext): HTMLElement[] {
+  const ui = ctx.ui;
+  if (!ui) return [];
+  const out: HTMLElement[] = [];
+  if (d.paused) {
+    const pin = h("button", { class: "small", title: "Keep this expression: it is evaluated again at every pause" }, "Pin");
+    pin.onclick = () => {
+      const expr = ui.evalInput.value.trim() || ui.evalResult?.expr;
+      if (expr) ui.pin(expr);
+    };
+    const r = ui.evalResult;
+    const res = r ? h("div", { class: "eval-out" }, h("code", null, r.expr), " = ", evalNode(r.result, `e/${r.expr}`, ctx)) : null;
+    const sec = section(ctx, "eval", "Eval", h("div", { class: "eval-row" }, ui.evalInput, pin), res);
+    sec.title = "Runs an expression as this drone, here: its locals, top-level variables and functions. Read-only: it can't move, broadcast or change any variable";
+    out.push(sec);
+  }
+  if (ui.watches.length) {
+    const got = new Map((d.watches ?? []).map((w) => [w.expr, w.result]));
+    const t = h("table", { class: "kv watches" });
+    for (const expr of ui.watches) {
+      const r = got.get(expr);
+      const unpin = h("button", { class: "small unpin", title: "Stop watching", "aria-label": `Stop watching ${expr}` }, "✕");
+      unpin.onclick = () => ui.unpin(expr);
+      t.append(h("tr", null, h("th", { title: expr }, expr), h("td", null, r ? evalNode(r, `w/${expr}`, ctx) : h("span", { class: "muted", title: "Watches are evaluated while this drone is paused" }, "—")), h("td", { class: "unpin-cell" }, unpin)));
+    }
+    out.push(section(ctx, "watches", "Watches", t));
+  }
+  return out;
 }

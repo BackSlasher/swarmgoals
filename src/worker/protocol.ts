@@ -1,7 +1,7 @@
 // Typed message protocol between the UI (main thread) and the simulation worker.
 // Every message carries `v: PROTOCOL_VERSION`; receivers reject other versions.
 
-import type { DroneInspect, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
+import type { DroneInspect, EvalResult, LevelConfig, PauseInfo, RunOutcome, WorldSnapshot } from "../engine/types";
 import type { TestCase } from "../engine/testcase";
 import type { Breakpoint } from "../engine/breakpoints";
 import type { TestResult, VerifyReport } from "../verify/verify";
@@ -9,8 +9,9 @@ import type { TestResult, VerifyReport } from "../verify/verify";
 /** v3: test cases replace seeds in load, ready and verify.
  *  v4: errors and memory deaths end the run: crash outcomes may carry reasons
  *  "error" and "memory" (with message and line); picture goal states carry
- *  assigned cells (`drone`), `filled` and `wrongDrone`. */
-export const PROTOCOL_VERSION = 5;
+ *  assigned cells (`drone`), `filled` and `wrongDrone`.
+ *  v6: debugger eval ("eval" / "evalResult") and watches ("setWatches", DroneInspect.watches). */
+export const PROTOCOL_VERSION = 6;
 
 /** "js": the drone JS subset interpreter (src/jsvm/), the only real runtime;
  *  "mock": scripted TypeScript programs for engine tests and ?dev. */
@@ -55,7 +56,11 @@ export type ToWorker =
    *  `droneId` (default: the first live drone) at its first line next tick. */
   | { v: number; type: "debug"; action: DebugAction; droneId?: number | null }
   /** Go to the state after `tick` ticks (0 = initial state): restores a checkpoint and re-simulates. */
-  | { v: number; type: "rewind"; tick: number };
+  | { v: number; type: "rewind"; tick: number }
+  /** Evaluate `expr` as drone `droneId`, paused (read-only: the run goes on as without it). */
+  | { v: number; type: "eval"; requestId: number; droneId: number; expr: string }
+  /** Watch expressions (kept across load/reset): evaluated into DroneInspect.watches while the inspected drone is paused. */
+  | { v: number; type: "setWatches"; exprs: string[] };
 
 // ---------------------------------------------------------------- worker -> UI
 
@@ -85,6 +90,7 @@ export type FromWorker =
       hash: string;
     }
   | { v: number; type: "inspectResult"; drone: DroneInspect | null }
+  | { v: number; type: "evalResult"; requestId: number; droneId: number; expr: string; result: EvalResult }
   | { v: number; type: "runEnded"; outcome: RunOutcome }
   | { v: number; type: "verifyProgress"; requestId: number; index: number; total: number; result: TestResult }
   | { v: number; type: "verifyResult"; requestId: number; report: VerifyReport }

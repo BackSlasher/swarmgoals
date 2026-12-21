@@ -493,6 +493,23 @@ table.vars th { font-family: var(--font-mono); font-size: 12px; color: var(--cod
 .nb .drone-link { padding: 1px 10px; }
 .ev { padding: 1px 0; font: 12px var(--font-mono); } .ev-error, .ev-load, .ev-memory { color: var(--danger); } .ev-budget, .ev-suspended { color: var(--warning); }
 .log { max-height: 220px; overflow: auto; background: var(--well); border: 1.5px solid var(--line); border-radius: 10px; padding: 4px 8px; font: 12px var(--font-mono); }
+/* folding headings, value trees, the eval box and watches */
+.insp-sec h4.insp-fold { cursor: pointer; user-select: none; }
+.insp-sec h4.insp-fold:hover { color: var(--text); }
+.insp-sec.folded h4 { margin-bottom: 0; }
+.fold-arrow { display: inline-block; width: 1.1em; }
+.tv-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-k { color: var(--muted); }
+.tv-toggle { cursor: pointer; color: var(--code-function); }
+.tv-toggle:hover { text-decoration: underline; }
+.eval-row { display: flex; gap: 6px; align-items: center; }
+.eval-input { flex: 1; min-width: 0; font: 12px var(--font-mono); }
+.eval-out { margin-top: 4px; font: 12px var(--font-mono); word-break: break-word; }
+.eval-out > code { color: var(--muted); }
+.eval-out .tv { display: inline-block; vertical-align: top; }
+.eval-err { color: var(--danger); font-family: var(--font-mono); }
+table.watches th { font-family: var(--font-mono); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.watches td.unpin-cell { width: 1%; padding-left: 6px; vertical-align: top; }
 
 /* ---------------------------------------------------------- motion */
 @media (prefers-reduced-motion: reduce) {

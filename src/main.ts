@@ -24,7 +24,7 @@ import { type Breakpoint, breakpointLine } from "./engine/breakpoints";
 import { crashSummary, isCodeDeath, primaryCrash } from "./ui/crashReport";
 import { describeLoadError, type ErrorGroup, errorsKey, groupErrors, groupOverrides } from "./ui/diagnostics";
 import { CodeEditor } from "./ui/editor";
-import { h, renderInspector } from "./ui/inspectorView";
+import { h, type InspectorUi, renderInspector } from "./ui/inspectorView";
 import { firstUnsolved, LevelPanel } from "./ui/levelpanel";
 import { PlanPanel, planSource } from "./ui/planPanel";
 import { ResultsPanel } from "./ui/resultsPanel";
@@ -165,6 +165,55 @@ onThemeChange((t) => renderer.setPalette(paletteFromTheme(t.scene)));
 const worker = new Worker(new URL("./worker/worker.ts", import.meta.url), { type: "module" });
 const send = (body: ToWorkerBody) => worker.postMessage(toWorker(body));
 
+// ---- the Drone tab's folds, value trees, eval box and watches
+
+/** Folded sections ("insp.<key>" in the prefs' collapsed map); unset: Constants folded, the rest open. */
+let folds = prefs.get().collapsed;
+/** Open value-tree paths: for this session, for every drone. */
+const expanded = new Set<string>();
+let evalSeq = 0;
+/** Whose watches: the level, or the sandbox. */
+const watchKey = (): string => (ctx.kind === "level" ? ctx.level.id : ctx.kind === "mine" ? `sandbox:${ctx.sandbox.id}` : `sandbox:${ctx.premade.id}`);
+const sendWatches = () => send({ type: "setWatches", exprs: [...inspUi.watches] });
+function setWatches(list: string[]): void {
+  prefs.update({ watches: { ...prefs.get().watches, [watchKey()]: list } });
+  sendWatches();
+  renderInspectorPanel();
+}
+const evalInput = h("input", { type: "text", class: "eval-input", placeholder: "an expression, e.g. pos() or frames[frame]", spellcheck: "false", autocomplete: "off", "aria-label": "Expression to evaluate as this drone" });
+evalInput.onkeydown = (e) => {
+  e.stopPropagation(); // the page's shortcuts (F10 etc.) are not for this box
+  if (e.key !== "Enter") return;
+  const expr = evalInput.value.trim();
+  if (!expr || !state.pause || state.selected !== state.pause.droneId) return;
+  send({ type: "eval", requestId: ++evalSeq, droneId: state.selected, expr });
+};
+const inspUi: InspectorUi = {
+  folded: (key) => folds[`insp.${key}`] ?? key === "constants",
+  toggleFold(key) {
+    folds = { ...prefs.get().collapsed, [`insp.${key}`]: !inspUi.folded(key) };
+    prefs.update({ collapsed: folds });
+    renderInspectorPanel();
+  },
+  expanded,
+  toggleExpand(path) {
+    if (!expanded.delete(path)) expanded.add(path);
+    renderInspectorPanel();
+  },
+  evalInput,
+  evalResult: null,
+  get watches() {
+    return prefs.get().watches[watchKey()] ?? [];
+  },
+  pin(expr) {
+    if (!inspUi.watches.includes(expr)) setWatches([...inspUi.watches, expr]);
+  },
+  unpin(expr) {
+    setWatches(inspUi.watches.filter((w) => w !== expr));
+  },
+};
+
+
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
   if (m.v !== PROTOCOL_VERSION) {
@@ -200,6 +249,11 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       state.inspect = m.drone;
       renderInspectorPanel();
       updateLastLine();
+      break;
+    case "evalResult":
+      if (m.requestId !== evalSeq) break; // an older eval
+      inspUi.evalResult = { expr: m.expr, result: m.result };
+      renderInspectorPanel();
       break;
     case "rewound":
       state.lastRewind = { ms: m.ms, resimulated: m.resimulated, checkpointTick: m.checkpointTick };
@@ -259,6 +313,7 @@ function onSnapshot(m: Extract<FromWorker, { type: "snapshot" }>): void {
 
 function onDebugPaused(p: PauseInfo): void {
   showTab("inspector");
+  inspUi.evalResult = null; // it was this drone's state at the last pause
   if (state.selected !== p.droneId) send({ type: "inspect", droneId: p.droneId }); // e.g. a Reset's inspect request is still on its way
   state.pause = p;
   renderer.pausedDrone = p.droneId;
@@ -900,6 +955,7 @@ function load(): void {
   renderer.pausedDrone = null;
   renderer.highlight = null;
   send({ type: "setBreakpoints", lines: editor.breakpoints });
+  sendWatches();
   const test = currentTests()[testIndex] ?? currentTests()[0]!;
   const run = applyTestCase(cfg, test).level;
   renderer.setPad(run.chassis === "ground" ? [] : padFor(run.spawn, run.goal, run.width)); // ground robots start at a dock, not a launch pad
@@ -1078,6 +1134,7 @@ function renderInspectorPanel(): void {
     onGotoLine: (line) => editor.gotoLine(line),
     onSelectDrone: selectDrone,
     sourceLine: realRuntime() ? sourceLine : undefined,
+    ui: inspUi,
   });
   $("inspectorHint").textContent = state.selected !== null ? `#${state.selected}` : "";
 }

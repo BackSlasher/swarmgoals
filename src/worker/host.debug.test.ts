@@ -119,6 +119,42 @@ describe("SimHost debugger", () => {
   });
 });
 
+describe("SimHost eval and watches", () => {
+  it("evaluates as the paused drone, fills watches at each pause, and never changes the run", async () => {
+    const run = async (withEval: boolean) => {
+      const { env: e, out } = env("js");
+      const host = new SimHost(e);
+      await host.handle(toWorker({ type: "setBreakpoints", lines: [137] })); // gather.js: move(...)
+      if (withEval) await host.handle(toWorker({ type: "setWatches", exprs: ["[x, y]", "nb.length", "move(1, 0)", "hop++"] }));
+      await host.handle(toWorker({ type: "load", level: level(), source: gather, test: { name: "Test 1", seed: 4 }, runtime: "js" }));
+      await host.handle(toWorker({ type: "debug", action: "stepInto", droneId: 0 }));
+      await host.handle(toWorker({ type: "debug", action: "continue" }));
+      const pauses: string[] = [];
+      for (let k = 0; k < 30 && last(out, "debugPaused"); k++) {
+        const p = last(out, "debugPaused")!.pause;
+        const ins = last(out, "inspectResult")!.drone!;
+        pauses.push(`${p.tick}:${p.droneId}:${lastSnap(out).hash}:${JSON.stringify(ins.globals)}:${ins.memoryUsed}`);
+        if (withEval && p.line === 137) {
+          expect(ins.watches!.map((w) => w.expr)).toEqual(["[x, y]", "nb.length", "move(1, 0)", "hop++"]);
+          expect(ins.watches![0]!.result).toEqual({ ok: true, value: [ins.x, ins.y] });
+          expect(ins.watches![2]!.result).toEqual({ ok: false, error: "eval is read-only: move() changes the world" });
+          for (const expr of ["w", "occupied(w.x, w.y)", "random()", "neighbors()", "status('x')"]) await host.handle(toWorker({ type: "eval", requestId: k, droneId: p.droneId, expr }));
+          expect(last(out, "evalResult")).toMatchObject({ requestId: k, droneId: p.droneId, expr: "status('x')", result: { ok: false } });
+        } else if (!withEval) expect(ins.watches).toBeUndefined();
+        await host.handle(toWorker({ type: "debug", action: "continue" }));
+      }
+      await host.handle(toWorker({ type: "setBreakpoints", lines: [] }));
+      for (let k = 0; k < 5; k++) await host.handle(toWorker({ type: "step" }));
+      return { pauses, hash: lastSnap(out).hash, tick: lastSnap(out).snapshot.tick };
+    };
+    const plain = await run(false);
+    const evald = await run(true);
+    expect(plain.pauses.length).toBe(30);
+    expect(evald).toEqual(plain);
+    expect(evald.hash).toBe(await freshHash("js", gather, evald.tick));
+  });
+});
+
 describe("SimHost setup phase (top-level code)", () => {
   const gatherLine = (text: string) => gather.split("\n").findIndex((l) => l.includes(text)) + 1;
 

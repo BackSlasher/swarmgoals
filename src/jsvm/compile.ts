@@ -18,7 +18,7 @@
 // before it, so pauses, errors, budget stops and the call stack all report the
 // same line.
 
-import { parse, type Node as AcornNode } from "acorn";
+import { parse, parseExpressionAt, type Node as AcornNode } from "acorn";
 import { FORBIDDEN_GLOBALS, GLOBAL_FUNCTIONS, NAMESPACE_CONSTANTS, NAMESPACES, NATIVE_ID, NATIVES } from "./builtins";
 import { MATH_ARITY, mathArgMessage } from "./values";
 import * as O from "./opcodes";
@@ -2042,6 +2042,31 @@ export function compileProgram(source: string, opts: CompileOptions = {}): Progr
   const c = new Compiler(source, an.captured, !!opts.prelude, gated);
   const main = c.program(ast);
   return { main, protos: c.protos, globals: c.globals, globalKinds: c.globalKinds };
+}
+
+/** The debugger's eval box: null if `src` is one expression that assigns nothing (outside
+ *  functions written in it), else why not. The VM still undoes any change it makes. */
+export function evalExpressionError(src: string): string | null {
+  let e: N;
+  try {
+    e = parseExpressionAt(src, 0, { ecmaVersion: 2022 });
+  } catch (err) {
+    return `syntax error: ${(err as Error).message.replace(/\s*\(\d+:\d+\)$/, "")}`;
+  }
+  if (src.slice(e.end).trim() !== "") return "type one expression, not statements";
+  const todo: N[] = [e];
+  while (todo.length) {
+    const n = todo.pop();
+    if (!n || typeof n !== "object") continue;
+    if (Array.isArray(n)) {
+      todo.push(...n);
+      continue;
+    }
+    if (n.type === "AssignmentExpression" || n.type === "UpdateExpression" || (n.type === "UnaryExpression" && n.operator === "delete")) return `eval is read-only: \`${snippet(src, n)}\` changes a variable`;
+    if (n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression") continue; // their own locals are theirs to change
+    for (const [k, v] of Object.entries(n)) if (k !== "loc" && v && typeof v === "object") todo.push(v);
+  }
+  return null;
 }
 
 /** Bytecode listing, for tests and the docs. */

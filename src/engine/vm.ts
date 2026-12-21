@@ -122,6 +122,10 @@ export interface LocalVar {
   kind: "local" | "upvalue";
 }
 
+/** What evaluate() gave: the value (an inspector view), or why it failed. `undone`: the
+ *  expression changed the drone's memory (e.g. a function it called did), and that was undone. */
+export type EvalResult = { ok: true; value: DroneValue; undone?: true } | { ok: false; error: string };
+
 export interface LoadResult {
   ok: boolean;
   error?: DroneErrorInfo;
@@ -165,6 +169,13 @@ export interface DroneVM {
   /** While step() is suspended: the locals (and upvalues) of every frame on the stack. [] otherwise.
    *  Like inspectGlobals, reading them never changes the drone's memory use. */
   getLocals?(): LocalVar[];
+  /** While paused by the debugger: evaluate a JS expression as this drone, in the paused
+   *  frame's scope (its locals and upvalues, the top-level variables, the script's functions).
+   *  Read-only: actions are refused, and every change it makes to the drone's memory is undone,
+   *  so the run goes on exactly as without it. Runs on its own instruction budget. */
+  evaluate?(expr: string): EvalResult;
+  /** The top-level `const` variables whose value is still what it was at the end of setup. */
+  constantGlobals?(): string[];
   /** Take the level's plan() data. Called before load(), only for levels with a plan. */
   loadPlan(plan: DroneValue): void;
   /** Read-only view of the drone's globals defined by the script (primitives and shallow tables), for the inspector. */

@@ -23,6 +23,7 @@ import {
   type DroneErrorInfo,
   type DroneRuntime,
   type DroneValue,
+  type EvalResult,
   type RuntimeSnapshot,
   type StackFrame,
   type StepMode,
@@ -46,7 +47,7 @@ import {
   type DroneApi,
   type NativeCtx,
 } from "./builtins";
-import { CompileError, compileProgram, suggest, type FuncProto, type Program } from "./compile";
+import { CompileError, compileProgram, evalExpressionError, suggest, type FuncProto, type Program } from "./compile";
 import { pow } from "./mathx";
 import * as O from "./opcodes";
 import { PRELUDE_SOURCE } from "./prelude";
@@ -144,6 +145,10 @@ export const MAX_FRAMES = 1000;
 /** Arguments a spread call may pass. */
 export const MAX_SPREAD_ARGS = 10_000;
 const BP_LINES = 8192;
+/** Instructions one debugger eval may use: its own allowance, never the drone's. */
+export const EVAL_BUDGET = 200_000;
+/** The eval box's expression is compiled as `const EVAL_FN = (locals...) => (expr)` after the script. */
+const EVAL_FN = "__eval_expr__";
 const NATIVE_FNS = NATIVES.map((d, i) => new NativeFn(i, d.name.replace(/^.*\./, ""))); // `Math.floor.name` is "floor"
 const NATIVE_IMPLS = NATIVES.map((d) => d.impl);
 const NATIVE_HOST = NATIVES.map((d) => !!d.host);
@@ -188,7 +193,7 @@ function frozenCopy(v: unknown, depth = 0): unknown {
 }
 
 /** Inspector view of a value. `undefined` stays undefined (the UI shows it; it survives postMessage).
- *  At most `budget` nodes, so shared sub-arrays can't blow it up. A position from pos() (an array
+ *  Arrays past 64 elements end in a "[+N more]" marker. At most `budget` nodes, so shared sub-arrays can't blow it up. A position from pos() (an array
  *  with its own `x` and `y`) shows as `{x, y}`. */
 function toView(v: unknown, depth = 0, budget = { n: 2000 }): DroneValue {
   if (v === undefined || v === TDZ) return undefined;
@@ -204,7 +209,9 @@ function toView(v: unknown, depth = 0, budget = { n: 2000 }): DroneValue {
       for (const k of named) out[k] = toView((v as unknown as Record<string, unknown>)[k], depth + 1, budget);
       return out;
     }
-    return v.slice(0, 64).map((x) => toView(x, depth + 1, budget));
+    const out = v.slice(0, 64).map((x) => toView(x, depth + 1, budget));
+    if (v.length > 64) out.push(`[+${v.length - 64} more]`); // the inspector counts it in
+    return out;
   }
   if (typeof v === "object") {
     const out: { [k: string]: DroneValue } = {};
@@ -226,6 +233,51 @@ function containsFunction(v: unknown): boolean {
     for (const y of Array.isArray(x) ? x : Object.values(x)) todo.push(y);
   }
   return false;
+}
+
+/** A print of a value's contents (for "unchanged since setup"), or null past 20000 nodes. */
+function contentsPrint(v: unknown): string | null {
+  let budget = 20_000;
+  const seen = new Map<object, number>();
+  const walk = (x: unknown): string | null => {
+    if (--budget < 0) return null;
+    if (x === TDZ) return "z";
+    if (x === null || typeof x !== "object") return typeof x === "string" ? JSON.stringify(x) : typeof x === "number" ? (Object.is(x, -0) ? "-0" : String(x)) : String(x);
+    if (x instanceof Fn) return `f:${x.name}`;
+    const at = seen.get(x);
+    if (at !== undefined) return `^${at}`;
+    seen.set(x, seen.size);
+    const parts: string[] = [];
+    if (Array.isArray(x)) {
+      for (const y of x) {
+        const p = walk(y);
+        if (p === null) return null;
+        parts.push(p);
+      }
+      return `[${parts.join(",")}]`;
+    }
+    for (const k of Object.keys(x)) {
+      const p = walk((x as Record<string, unknown>)[k]);
+      if (p === null) return null;
+      parts.push(`${JSON.stringify(k)}:${p}`);
+    }
+    return `{${parts.join(",")}}`;
+  };
+  return walk(v);
+}
+
+/** Do two snapshots of one VM hold the same values (frozen host data by identity)? */
+function sameState(a: DroneSnapshot, b: DroneSnapshot): boolean {
+  if (a.heap.length !== b.heap.length) return false;
+  const text = (v: unknown) => JSON.stringify(v, (_k, x) => (x === undefined ? "#u" : typeof x === "number" && (!Number.isFinite(x) || Object.is(x, -0)) ? `#${Object.is(x, -0) ? "-0" : x}` : x));
+  for (let i = 0; i < a.heap.length; i++) {
+    const x = a.heap[i]!;
+    const y = b.heap[i]!;
+    if (x.t === "x" || y.t === "x") {
+      if (x.t !== y.t || (x as { x: unknown }).x !== (y as { x: unknown }).x) return false;
+    } else if (text(x) !== text(y)) return false;
+  }
+  return text([a.stack, a.frames, a.globals, a.stepFn]) === text([b.stack, b.frames, b.globals, b.stepFn]);
 }
 
 /** Own enumerable keys of a spread/rest source, as JS's CopyDataProperties sees them. */
@@ -372,6 +424,13 @@ export class JsDroneVM implements DroneVM, NativeCtx {
   readonly api: DroneApi;
   /** The JS error class of the last runtime error (for tests and the fuzzer). */
   lastErrorKind: ErrKind | "Memory" | null = null;
+  // debugger eval (not drone state: snapshot() leaves it out)
+  private source = "";
+  private evaluating = false;
+  private evalPrograms = new Map<string, Program | CompileError>();
+  /** Top-level consts at the end of setup, by global index: primitives and frozen data as
+   *  themselves, anything else as a print of its contents (null: too big to tell). */
+  private setupConsts: Map<number, { v: unknown; print?: string | null }> | null = null;
 
   constructor(private readonly opts: JsVMOptions) {
     this.host = opts.host;
@@ -389,10 +448,10 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         // read-only, so the elements and `x`/`y` can't disagree
         return Object.freeze(Object.assign([x, y], { x, y }));
       },
-      move: (dx, dy) => h.move(d, dx, dy),
-      stop: () => h.stop(d),
-      lift: () => h.lift(d),
-      drop: () => h.drop(d),
+      move: (dx, dy) => (this.acting("move"), h.move(d, dx, dy)),
+      stop: () => (this.acting("stop"), h.stop(d)),
+      lift: () => (this.acting("lift"), h.lift(d)),
+      drop: () => (this.acting("drop"), h.drop(d)),
       carrying: () => h.carrying(d),
       neighbors: () => {
         const ns = h.neighbors(d);
@@ -418,21 +477,28 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         return es.map((e) => this.senseEntry(e.kind, e.dx, e.dy, e.name));
       },
       broadcast: (key, value) => {
+        this.acting("broadcast");
         if (containsFunction(value)) this.fail("functions cannot be broadcast");
         // bound the text before the engine serialises it (shared sub-arrays can multiply its size)
         jsonStringify({ charge() {}, fail: (m: string, k?: ErrKind) => this.fail(m, k) } as unknown as NativeCtx, value, "", Math.max(this.cap, 4096));
         h.broadcast(d, key, (value === undefined ? null : value) as DroneValue);
       },
-      light: (r, g, b) => h.light(d, r, g, b),
-      status: (label) => h.status(d, label),
-      log: (text) => h.log(d, text),
+      light: (r, g, b) => (this.acting("light"), h.light(d, r, g, b)),
+      status: (label) => (this.acting("status"), h.status(d, label)),
+      log: (text) => (this.acting("log"), h.log(d, text)),
       plan: () => this.planData,
       random: () => this.rng.nextFloat(),
       callSite: (fn) => {
+        if (this.evaluating) return; // an eval leaves no trace in the engine
         const f = this.nativeFrame;
         h.callSite?.(d, f ? f.proto.lines[this.nativeAt]! || null : null, fn);
       },
     };
+  }
+
+  /** An eval is read-only: the drone API calls that act (or write the log) are refused. */
+  private acting(fn: string): void {
+    if (this.evaluating) throw new RuntimeErr(`eval is read-only: ${fn}() ${fn === "log" ? "writes to the log" : "changes the world"}`, "Unsupported");
   }
 
   /** A frozen {kind, dx, dy} script object, one per distinct entry, shared by every
@@ -577,6 +643,9 @@ export class JsDroneVM implements DroneVM, NativeCtx {
       return { ok: false, error: { message: `${chunkName}:${prog.line}: ${prog.message} (column ${prog.column})`, line: prog.line } };
     }
     this.program = prog;
+    this.source = source;
+    this.evalPrograms.clear();
+    this.setupConsts = null;
     this.globals = new Array<unknown>(prog.globals.length).fill(TDZ);
     this.stepFn = null;
     this.setupPhase = "top";
@@ -622,6 +691,7 @@ export class JsDroneVM implements DroneVM, NativeCtx {
         }
       }
       this.setupPhase = "done";
+      this.recordSetupConsts();
       break;
     }
     this.inStep = false;
@@ -821,6 +891,141 @@ export class JsDroneVM implements DroneVM, NativeCtx {
       out[name] = toView(v);
     });
     return out;
+  }
+
+  // ---------------------------------------------------------------- debugger: constants and eval
+
+  /** "Unchanged since setup" for the inspector's Constants group: a top-level `const` whose
+   *  value is what it was when setup ended (a primitive or plan() data as itself, an array or
+   *  object by its contents). A const object the script fills in later is not a constant. */
+  private recordSetupConsts(): void {
+    const p = this.program;
+    if (!p) return;
+    const m = new Map<number, { v: unknown; print?: string | null }>();
+    p.globals.forEach((_, i) => {
+      const v = this.globals[i];
+      if (p.globalKinds[i] !== "const" || v === TDZ || v instanceof Fn) return;
+      m.set(i, v !== null && typeof v === "object" && !Object.isFrozen(v) ? { v, print: contentsPrint(v) } : { v });
+    });
+    this.setupConsts = m;
+  }
+
+  constantGlobals(): string[] {
+    const p = this.program;
+    const m = this.setupConsts;
+    if (!p || !m) return [];
+    const out: string[] = [];
+    for (const [i, rec] of m) {
+      const v = this.globals[i];
+      if (rec.print === undefined ? Object.is(v, rec.v) : rec.print !== null && contentsPrint(v) === rec.print) out.push(p.globals[i]!);
+    }
+    return out;
+  }
+
+  /** Evaluate `expr` as this drone, paused: in the scope of the innermost frame of the
+   *  player's code. Read-only by construction: the drone's whole state is snapshotted first
+   *  and restored after, whatever the expression did; drone API calls that act are refused
+   *  (acting()); host reads (pos(), neighbors()...) don't change the world; the engine is
+   *  not told about call sites. Its own budget (EVAL_BUDGET); every failure is its result. */
+  evaluate(expr: string): EvalResult {
+    if (this.disposed || this.dead || !this.program) return { ok: false, error: "this drone doesn't run" };
+    if (this.inStep || this.evaluating || this.midStep !== "paused") return { ok: false, error: "eval works while this drone is paused" };
+    const src = expr.trim().replace(/;$/, "");
+    if (!src) return { ok: false, error: "type an expression" };
+    const bad = evalExpressionError(src);
+    if (bad) return { ok: false, error: bad };
+    // the paused frame's scope: its upvalues, then its locals in scope (inner blocks last, so they win)
+    const scope = new Map<string, unknown>();
+    const unset = new Set<string>(); // the frame's locals not in scope at the paused line (not declared yet, or another block's)
+    let fi = this.frames.length - 1;
+    while (fi >= 0 && this.frames[fi]!.proto.prelude) fi--;
+    const f = this.frames[fi];
+    if (f) {
+      f.proto.upvalNames.forEach((name, k) => {
+        const v = f.closure[UPVALS][k]?.v;
+        if (v !== TDZ) scope.set(name, v);
+      });
+      const pc = fi === this.frames.length - 1 ? f.pc : f.pc - 1;
+      for (const l of f.proto.locals) {
+        if (pc < l.start || pc >= l.end) {
+          unset.add(l.name);
+          continue;
+        }
+        let v = this.s[f.base + l.slot];
+        if (l.boxed) v = v instanceof Box ? v.v : TDZ;
+        scope.delete(l.name);
+        if (v === TDZ) unset.add(l.name);
+        else scope.set(l.name, v);
+      }
+    }
+    const names = [...scope.keys()];
+    const prog = this.evalProgram(src, names);
+    const fail = (error: string): EvalResult => {
+      const name = /^`([\w$]+)` is not defined/.exec(error)?.[1];
+      return { ok: false, error: name !== undefined && unset.has(name) && !scope.has(name) ? `\`${name}\` has no value here: its declaration hasn't run yet, or it is in another block` : error };
+    };
+    if (prog instanceof CompileError) return fail(prog.message);
+    const proto = prog.protos.filter((p) => p.name === EVAL_FN).at(-1);
+    const main = this.program;
+    if (!proto || prog.globals.length !== main.globals.length + 1 || main.globals.some((g, i) => prog.globals[i] !== g)) return { ok: false, error: "can't evaluate that here" };
+
+    const before = this.snapshot();
+    const keep = { extra: this.extra, kind: this.lastErrorKind, result: this.result, sp: this.sp };
+    let out: EvalResult;
+    this.evaluating = true;
+    this.program = prog; // a superset of the script's: same globals and function indexes, plus the eval's
+    try {
+      const fn = new Closure(proto, []);
+      const fp = this.sp;
+      const s = this.s;
+      while (s.length < fp + names.length + 1) s.push(undefined);
+      s[fp] = fn;
+      names.forEach((n, i) => (s[fp + 1 + i] = scope.get(n)));
+      this.stopDepth = this.frames.length;
+      this.sp = this.enter(fn, fp, names.length, O.CALL_USE);
+      this.left = EVAL_BUDGET;
+      this.extra = 0;
+      setStringLimit(Math.max(this.cap, 1024));
+      const code = this.run();
+      if (code === R_DONE) {
+        const value = toView(this.result);
+        this.result = keep.result;
+        this.sp = keep.sp;
+        out = { ok: true, value, ...(sameState(before, this.snapshot()) ? {} : { undone: true as const }) };
+      } else out = { ok: false, error: `eval used up its ${EVAL_BUDGET.toLocaleString("en-US")} instructions` };
+    } catch (e) {
+      if (e instanceof MemoryErr) out = { ok: false, error: `eval ran out of memory: ${e.message}` };
+      else if (e instanceof MemoryLimitErr) out = { ok: false, error: `eval ran out of memory: ${e.message}` };
+      else if (e instanceof RuntimeErr || e instanceof HostError) out = fail(e.message);
+      else if (e instanceof TypeError && this.readOnlyWrite()) out = { ok: false, error: READ_ONLY };
+      else if (e instanceof RangeError && /call stack/i.test(e.message)) out = { ok: false, error: "too much recursion" };
+      else out = { ok: false, error: `internal engine error: ${e instanceof Error ? e.message : String(e)}` };
+    } finally {
+      this.evaluating = false;
+      this.program = main;
+      this.restore(before);
+      this.extra = keep.extra;
+      this.lastErrorKind = keep.kind;
+    }
+    return out;
+  }
+
+  /** The script plus `const EVAL_FN = (names) => (expr)` as its last statement: compiled last,
+   *  so the script's globals and functions keep their indexes. Cached per VM. */
+  private evalProgram(src: string, names: string[]): Program | CompileError {
+    const key = `${names.join(",")}\0${src}`;
+    let p = this.evalPrograms.get(key);
+    if (p === undefined) {
+      try {
+        p = compileProgram(`${this.source}\nconst ${EVAL_FN} = (${names.join(", ")}) => (\n${src}\n);\n`, { api: this.opts.api });
+      } catch (e) {
+        if (!(e instanceof CompileError)) throw e;
+        p = e;
+      }
+      if (this.evalPrograms.size >= 32) this.evalPrograms.clear();
+      this.evalPrograms.set(key, p);
+    }
+    return p;
   }
 
   /** The raw value of a global (tests, the fuzzer): script values, not inspector views. */

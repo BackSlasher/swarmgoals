@@ -15,7 +15,8 @@ export interface UiPrefs {
   sideWidth: number | null;
   /** Height of the dock under the editor in px, once the player has dragged it; null: the default. */
   dockHeight: number | null;
-  /** Collapsible id -> collapsed: "dock" (the tabbed panel under the editor); "plan" is no longer used. */
+  /** Collapsible id -> collapsed: "dock" (the tabbed panel under the editor); "insp.<section>" (the
+   *  Drone tab's sections: "insp.nb", "insp.constants"...; unset: the section's default); "plan" is no longer used. */
   collapsed: Record<string, boolean>;
   /** Last route hash in each mode, for the mode switch. */
   lastCampaign: string | null;
@@ -26,18 +27,27 @@ export interface UiPrefs {
   storyFolded: string[];
   /** "Open the full game anyway": skip demo mode on a small screen (src/demo/detect.ts). */
   fullGame: boolean;
+  /** The Drone tab's pinned eval expressions, by level id ("sandbox:<id>" for sandboxes). */
+  watches: Record<string, string[]>;
 }
 
-const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false };
+const DEFAULTS: UiPrefs = { sideWidth: null, dockHeight: null, collapsed: {}, lastCampaign: null, lastSandbox: null, view: "3d", storyFolded: [], fullGame: false, watches: {} };
 
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function watchLists(v: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, xs] of Object.entries(v)) if (Array.isArray(xs)) out[k] = xs.filter((x): x is string => typeof x === "string");
+  return out;
+}
 
 export class UiPrefsStore {
   constructor(private readonly store: JsonStore = appStore()) {}
 
   get(): UiPrefs {
     const raw = this.store.get<Partial<UiPrefs>>(UI_PREFS_KEY);
-    if (!raw || typeof raw !== "object") return { ...DEFAULTS, collapsed: {}, storyFolded: [] };
+    if (!raw || typeof raw !== "object") return { ...DEFAULTS, collapsed: {}, storyFolded: [], watches: {} };
     return {
       sideWidth: finite(raw.sideWidth),
       dockHeight: finite(raw.dockHeight),
@@ -47,6 +57,7 @@ export class UiPrefsStore {
       view: raw.view === "2d" ? "2d" : "3d",
       storyFolded: Array.isArray(raw.storyFolded) ? raw.storyFolded.filter((x): x is string => typeof x === "string") : [],
       fullGame: raw.fullGame === true,
+      watches: watchLists(raw.watches),
     };
   }
 

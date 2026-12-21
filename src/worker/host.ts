@@ -50,6 +50,7 @@ export class SimHost {
   private dirty = false;
   private loadSeq = 0;
   private breakpoints: Breakpoint[] = [];
+  private watches: string[] = [];
   /** Load errors the UI has been told about ("ready", then "setupErrors"). */
   private loadErrorsSent = 0;
   /** Rewind checkpoints of the current world, ascending by tick (runtimes with snapshot() only). */
@@ -99,6 +100,13 @@ export class SimHost {
           break;
         case "rewind":
           await this.rewind(msg.tick);
+          break;
+        case "eval":
+          this.send({ type: "evalResult", requestId: msg.requestId, droneId: msg.droneId, expr: msg.expr, result: this.world ? this.world.evaluate(msg.droneId, msg.expr) : { ok: false, error: "nothing loaded" } });
+          break;
+        case "setWatches":
+          this.watches = msg.exprs.filter((x) => typeof x === "string").slice(0, 32);
+          this.sendInspect();
           break;
         default:
           this.send({ type: "error", message: `unknown message ${(msg as { type: string }).type}` });
@@ -393,6 +401,8 @@ export class SimHost {
   private sendInspect(): void {
     if (this.inspectId === null || !this.world) return;
     this.lastInspectAt = this.env.now();
-    this.send({ type: "inspectResult", drone: this.world.inspect(this.inspectId) });
+    const d = this.world.inspect(this.inspectId);
+    if (d?.paused && this.watches.length) d.watches = this.watches.map((expr) => ({ expr, result: this.world!.evaluate(d.id, expr) }));
+    this.send({ type: "inspectResult", drone: d });
   }
 }
